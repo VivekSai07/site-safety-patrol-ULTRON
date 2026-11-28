@@ -107,7 +107,7 @@ def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
     evidence["plakette"] = {"kind": plakette.get("kind"), "literal_text": plakette.get("literal_text"),
                             "confidence": plakette.get("confidence"), **(source(plakette.get("image")) or {})}
     return {**out, "evidence": evidence, "barcodes": barcodes, "flags": flags,
-            "needs_manual_review": status != VALID or bool(flags),
+            "needs_manual_review": True,
             "notes": reading.get("notes", ""), "backend": backend, "model": model,
             "disclaimer": "Visual evidence for a qualified person; not a safe-to-use certificate."}
 

@@ -21,7 +21,8 @@ from .modes import (GROUND_TRUTH_FRAMES, MODES, ODOM_SOURCES, RECORD_OPTIONS, ST
 PKG = 'ultron_b2_bringup'
 # Arguments every sub-launch receives (the sub-launch contract for agents B-F).
 SUB_ARGS = ('run_mode', 'mode', 'odom_source', 'viz', 'record', 'bag', 'hardware_enable', 'use_sim_time',
-            'calibration_profile', 'publish_description')
+            'calibration_profile', 'publish_description', 'imu_mode', 'imu_extrinsic',
+            'imu_calibration_id', 'imu_timebase_verified')
 
 
 def declare_arguments(run_mode):
@@ -46,6 +47,14 @@ def declare_arguments(run_mode):
                               choices=['sim', 'real']),
         DeclareLaunchArgument('publish_description', default_value='true', choices=['true', 'false'],
                               description='robot_state_publisher for base_link->sensor frames'),
+        DeclareLaunchArgument('imu_mode', default_value='lidar_only', choices=['lidar_only', 'imu_lio'],
+                              description='MOLA only; imu_lio requires explicit extrinsic and timebase verification'),
+        DeclareLaunchArgument('imu_extrinsic', default_value='',
+                              description='MOLA only: x,y,z,yaw_deg,pitch_deg,roll_deg from base_link to imu_link'),
+        DeclareLaunchArgument('imu_calibration_id', default_value='',
+                              description='MOLA only: sim:<source> or measured:<record-id>'),
+        DeclareLaunchArgument('imu_timebase_verified', default_value='false', choices=['true', 'false'],
+                              description='MOLA only: affirm LiDAR point and IMU stamps share an aligned timebase'),
         DeclareLaunchArgument('tf_check', default_value='true', choices=['true', 'false'],
                               description='Run tf_authority_check; a violation shuts the launch down'),
     ]
@@ -98,6 +107,7 @@ def generate(run_mode):
              '--namespace', LaunchConfiguration('namespace'),
              '--hardware-enable', LaunchConfiguration('hardware_enable'),
              '--odom-source', LaunchConfiguration('odom_source'),
+             '--imu-mode', LaunchConfiguration('imu_mode'),
              '--launch-control', str(spec['control']).lower(),
              '--hw-token', LaunchConfiguration('hw_token')],
         output='screen')

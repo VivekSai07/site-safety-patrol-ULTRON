@@ -50,7 +50,7 @@ def check_hw_token(path, now=None):
 
 
 def check(mode, env, namespace, *, hardware_enable=False, odom_source=None, launch_control=None,
-          hw_token=None, now=None):
+          hw_token=None, now=None, imu_mode='lidar_only'):
     """Return a list of refusal reasons (empty list = pass)."""
     errors = []
     if mode not in MODES:
@@ -78,6 +78,9 @@ def check(mode, env, namespace, *, hardware_enable=False, odom_source=None, laun
 
     if odom_source is not None and odom_source not in spec['odom_sources']:
         errors.append(f'odom_source {odom_source!r} not available in mode {mode} (allowed {spec["odom_sources"]})')
+
+    if mode == 'live' and imu_mode != 'lidar_only':
+        errors.append('IMU-assisted MOLA is not validated for live bringup')
 
     if launch_control and not spec['control']:
         errors.append(f'mode {mode} must not launch control/command nodes')
@@ -107,6 +110,7 @@ def main(argv=None):
     parser.add_argument('--namespace', required=True)
     parser.add_argument('--hardware-enable', default='false')
     parser.add_argument('--odom-source', default=None)
+    parser.add_argument('--imu-mode', default='lidar_only')
     parser.add_argument('--launch-control', default=None)
     parser.add_argument('--hw-token', default=None)
     try:
@@ -115,6 +119,7 @@ def main(argv=None):
         return 64 if exc.code else 0
     errors = check(args.mode, os.environ, args.namespace, hardware_enable=_bool(args.hardware_enable),
                    odom_source=args.odom_source,
+                   imu_mode=args.imu_mode,
                    launch_control=None if args.launch_control is None else _bool(args.launch_control),
                    hw_token=args.hw_token)
     if errors:

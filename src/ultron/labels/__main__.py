@@ -54,7 +54,7 @@ def main(argv=None):
         records = []
         for ladder, paths in plan.items():
             record = pipeline.run_ladder(ladder, paths, config["vlm"], config["max_side"], args.out / name, today,
-                                         config["box_pixels"])
+                                         config["box_pixels"], config["max_images"])
             record["page1"].update(backend=name, model=model)
             (args.out / name / f"{ladder}.json").write_text(json.dumps(record, ensure_ascii=False, indent=1, default=str))
             checks = score.score(record["page1"], expected.get(ladder, {}))

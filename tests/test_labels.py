@@ -1,8 +1,10 @@
 """Label reader: Prüfplakette status rules, barcode cross-check, crop geometry and one offline run."""
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import cv2  # noqa: F401
@@ -13,6 +15,9 @@ except ImportError:
     raise unittest.SkipTest("labels extra (Pillow, numpy, opencv, zxing-cpp) not installed")
 
 from ultron.labels import fuse, locate, pipeline, score, zoom
+from ultron.labels.read import READ_SCHEMA
+from ultron.protocol.frames import Frame
+from ultron.protocol.vlm import OpenAIVlm
 
 TODAY = (2026, 11)
 
@@ -90,6 +95,12 @@ class FuseTest(unittest.TestCase):
         self.assertEqual((master["hersteller"], master["anzahl_sprossen"], master["naechste_pruefung"]),
                          ("HACA", 8, "03/2027"))
 
+    def test_valid_date_still_requires_human_review(self):
+        page = fuse.fuse({"fields": {}, "plakette": sticker(), "endkontrolle_seen": False},
+                         [], [], True, TODAY)
+        self.assertEqual(page["plakette_status"], fuse.VALID)
+        self.assertTrue(page["needs_manual_review"])
+
 
 class GeometryTest(unittest.TestCase):
     def test_padded_box_is_clipped(self):
@@ -151,6 +162,80 @@ class OfflineRunTest(unittest.TestCase):
             self.assertGreater(sharp["best_score"], blurred["best_score"])
             self.assertTrue(all((Path(tmp) / "out" / c["file"]).is_file() for c in record["crops"]))
             json.dumps(record, default=str)
+
+    def test_image_budget_covers_each_kind_and_keeps_source_indices(self):
+        class AllKindsVlm(FakeVlm):
+            def ask(self, prompt, frames, name, schema, quick=True):
+                if name == "locate":
+                    return {"detections": [
+                        {"cls": cls, "box": box, "confidence": 0.9, "note": ""}
+                        for cls, box in (
+                            ("type_instruction_label", [100, 100, 450, 900]),
+                            ("pruefplakette", [500, 300, 800, 700]),
+                            ("handwritten_id", [600, 100, 900, 250]),
+                        )]}
+                self.calls.append((name, len(frames)))
+                return {"fields": {"inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 2}},
+                        "plakette": sticker(image=1)}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "view.jpg"
+            Image.new("RGB", (600, 800), "white").save(path)
+            for budget in (3, 4):
+                vlm = AllKindsVlm()
+                record = pipeline.run_ladder("test", [path], vlm, 640, Path(tmp) / str(budget), TODAY,
+                                             max_images=budget)
+                self.assertEqual(vlm.calls[-1], ("read", budget))
+                self.assertEqual(record["read_sources"][0]["cls"], "type_instruction_label")
+                self.assertTrue(record["read_sources"][1]["cls"].startswith("pruefplakette"))
+                self.assertEqual(record["read_sources"][2]["cls"], "handwritten_id")
+                self.assertEqual(record["page1"]["evidence"]["inventar_nr"]["cls"], "handwritten_id")
+                if budget == 4:
+                    self.assertEqual(record["read_sources"][3]["cls"], "overview")
+
+    def test_no_detections_sends_overview(self):
+        class NoDetectionsVlm(FakeVlm):
+            def ask(self, prompt, frames, name, schema, quick=True):
+                if name == "locate":
+                    return {"detections": []}
+                return super().ask(prompt, frames, name, schema, quick)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "view.jpg"
+            Image.new("RGB", (600, 800), "white").save(path)
+            vlm = NoDetectionsVlm()
+            record = pipeline.run_ladder("test", [path], vlm, 640, Path(tmp) / "out", TODAY, max_images=3)
+            self.assertEqual(vlm.calls[-1], ("read", 1))
+            self.assertEqual(record["read_sources"][0]["cls"], "overview")
+
+
+class CompactPromptTest(unittest.TestCase):
+    def test_ollama_uses_compact_examples_and_separate_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            vlm = pipeline.PromptJsonVlm(model="model", triage_model="model", cache_dir=tmp)
+            frame = Frame(Image.new("RGB", (20, 20)))
+            old_key = hashlib.sha256(b"model\0read it" + frame.jpeg()).hexdigest()[:32]
+            (Path(tmp) / f"read-{old_key}.json").write_text('{"old": true}')
+            response = {"choices": [{"message": {"content": '{"fields":{}}'}}]}
+            with patch.object(OpenAIVlm, "_post", return_value=response) as post:
+                self.assertEqual(vlm.ask("read it", [frame], "read", READ_SCHEMA, quick=False), {"fields": {}})
+                body = post.call_args.args[0]
+                self.assertNotIn("response_format", body)
+                prompt = body["messages"][0]["content"][-1]["text"]
+                self.assertIn('"fields"', prompt)
+                self.assertIn('"plakette"', prompt)
+                self.assertNotIn('"properties"', prompt)
+                self.assertNotIn('"json_schema"', prompt)
+                vlm.ask("read it", [frame], "read", READ_SCHEMA, quick=False)
+                self.assertEqual(post.call_count, 1)
+            self.assertTrue(list(Path(tmp).glob("read-*.json")))
+
+    def test_backend_budgets(self):
+        ollama = pipeline.backend("ollama", None)
+        self.assertEqual((ollama["max_side"], ollama["max_images"]), (640, 3))
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "test-key"}):
+            cloud = pipeline.backend("cloud", None)
+        self.assertEqual(cloud["max_images"], 6)
 
 
 if __name__ == "__main__":

@@ -18,30 +18,47 @@ MAX_LABEL_CROPS, MAX_STICKER_CROPS, MAX_ID_CROPS = 2, 2, 1
 
 class PromptJsonVlm(OpenAIVlm):
     """For servers whose grammar-constrained decoding breaks (Ollama 0.40 + Qwen2.5-VL raises
-    "Unexpected empty grammar stack"): the schema goes into the prompt, no response_format."""
+    "Unexpected empty grammar stack"): use compact examples, not response_format."""
+
+    def _ask(self, model, prompt, frames, name, schema, detail):
+        return super()._ask(model, prompt + "\nReturn compact JSON only.", frames, name, schema, detail)
 
     def _post(self, body):
-        schema = body.pop("response_format")["json_schema"]["schema"]
+        name = body.pop("response_format")["json_schema"]["name"]
+        if name == "locate":
+            example = {"detections": [{"cls": "type_instruction_label", "box": [10, 20, 200, 300],
+                                       "confidence": 0.9, "note": ""}]}
+        elif name == "read":
+            fields = ("hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen",
+                      "leiterlaenge_m", "inventar_nr")
+            example = {"fields": {field: {"value": None, "confidence": 0, "image": None} for field in fields},
+                       "plakette": {"kind": "none_seen", "marked": False, "month": None, "year": None,
+                                    "legible": False, "damaged": False, "confidence": 0,
+                                    "literal_text": "", "image": None},
+                       "endkontrolle_seen": False, "notes": ""}
+        else:
+            raise VlmError(f"unsupported compact JSON request: {name}")
         text = body["messages"][0]["content"][-1]
-        text["text"] += ("\n\nAnswer with one JSON object only, no prose, following this JSON schema "
-                         "(every property required):\n" + json.dumps(schema, separators=(",", ":")))
+        text["text"] += ("\n\nAnswer with one JSON object only, no prose. Use these keys; "
+                         "the values are examples, not observations:\n" + json.dumps(example, separators=(",", ":")))
         body["temperature"] = 0
         return super()._post(body)
 
 
 def backend(name, cache_dir):
-    """{vlm, model, max_side, box_pixels} for 'cloud' or 'ollama'."""
+    """{vlm, model, max_side, max_images, box_pixels} for 'cloud' or 'ollama'."""
     if name == "cloud":
         if not os.environ.get("OPENAI_API_KEY"):
             raise VlmError("cloud backend needs OPENAI_API_KEY (and OPENAI_BASE_URL for Gemini or another provider)")
         vlm = OpenAIVlm(cache_dir=cache_dir, timeout=300)
-        return {"vlm": vlm, "model": f"{vlm.triage_model} / {vlm.model}", "max_side": 1568, "box_pixels": False}
+        return {"vlm": vlm, "model": f"{vlm.triage_model} / {vlm.model}", "max_side": 1568,
+                "max_images": 6, "box_pixels": False}
     if name == "ollama":
         model = os.environ.get("ULTRON_OLLAMA_MODEL", "qwen2.5vl:3b")
         vlm = PromptJsonVlm(model=model, triage_model=model, api_key="ollama", cache_dir=cache_dir, timeout=900,
                             base_url=os.environ.get("ULTRON_OLLAMA_URL", "http://localhost:11434/v1"))
         # Qwen2.5-VL is trained on absolute pixel boxes of the image it receives.
-        return {"vlm": vlm, "model": model, "max_side": 768, "box_pixels": True}
+        return {"vlm": vlm, "model": model, "max_side": 640, "max_images": 3, "box_pixels": True}
     raise ValueError(f"unknown backend {name!r}")
 
 
@@ -58,8 +75,10 @@ def annotate(image, detections, view_crops):
     return image
 
 
-def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False):
+def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False, max_images=6):
     """Process one ladder's photos; write crops/annotated images; return the full record."""
+    if max_images < 1:
+        raise ValueError("max_images must be at least one")
     started = time.time()
     out_dir = Path(out_dir)
     (out_dir / "crops").mkdir(parents=True, exist_ok=True)
@@ -90,13 +109,26 @@ def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False):
 
     label_seen = any(c["cls"] != "handwritten_id" for c in all_crops)
     ranked = sorted(all_crops, key=lambda c: c["score"], reverse=True)
-    chosen = ([c for c in ranked if c["cls"] == "type_instruction_label"][:MAX_LABEL_CROPS]
-              + [c for c in ranked if c["cls"].startswith("pruefplakette")][:MAX_STICKER_CROPS]
-              + [c for c in ranked if c["cls"] == "handwritten_id"][:MAX_ID_CROPS])
+    groups = [
+        [c for c in ranked if c["cls"] == "type_instruction_label"][:MAX_LABEL_CROPS],
+        [c for c in ranked if c["cls"].startswith("pruefplakette")][:MAX_STICKER_CROPS],
+        [c for c in ranked if c["cls"] == "handwritten_id"][:MAX_ID_CROPS],
+    ]
     best_view = max(views, key=lambda v: (v["best_score"], v["sharpness"]))
-    read_images = [c["image"] for c in chosen] + [images[best_view["photo"]]]
-    sources = [{"photo": c["photo"], "cls": c["cls"], "box": c["box"], "crop": c["file"]} for c in chosen]
-    sources.append({"photo": best_view["photo"], "cls": "overview", "box": None, "crop": best_view["annotated"]})
+    selected = [group.pop(0) for group in groups if group]
+    selected.append(None)  # overview after the best available crop of each kind
+    while any(groups):
+        selected.extend(group.pop(0) for group in groups if group)
+    selected = selected[:max_images]
+    read_images, sources = [], []
+    for crop in selected:
+        if crop is None:
+            read_images.append(images[best_view["photo"]])
+            sources.append({"photo": best_view["photo"], "cls": "overview", "box": None,
+                            "crop": best_view["annotated"]})
+        else:
+            read_images.append(crop["image"])
+            sources.append({"photo": crop["photo"], "cls": crop["cls"], "box": crop["box"], "crop": crop["file"]})
 
     label_images = [img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])]
     codes = barcode.read(label_images + list(images.values()))

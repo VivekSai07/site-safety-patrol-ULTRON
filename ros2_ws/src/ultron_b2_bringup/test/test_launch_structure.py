@@ -8,6 +8,7 @@ from ultron_b2_bringup.launch_common import SUB_ARGS, build_stack, declare_argum
 from ultron_b2_bringup.modes import CONTROL_SUB_LAUNCHES, SUB_LAUNCHES
 
 LAUNCH = Path(__file__).resolve().parents[1] / 'launch'
+MOLA_IMU_ARGS = ('imu_mode', 'imu_extrinsic', 'imu_calibration_id', 'imu_timebase_verified')
 
 
 def _load(path):
@@ -32,6 +33,42 @@ def test_choices_match_brief():
     assert args['odom_source'].choices == ['sim', 'mola', 'kiss', 'b2']
     assert args['viz'].choices == ['none', 'foxglove', 'rviz_bridge', 'both']
     assert args['record'].choices == ['none', 'minimal', 'debug', 'full']
+
+
+@pytest.mark.parametrize('run_mode', ['sim', 'replay'])
+def test_mola_imu_arguments_are_optional_and_forwarded_to_state_estimation(run_mode):
+    from launch import LaunchContext
+
+    top_args = {arg.name: arg for arg in declare_arguments(run_mode)}
+    assert set(MOLA_IMU_ARGS) <= set(top_args)
+    assert top_args['imu_mode'].default_value[0].text == 'lidar_only'
+    assert top_args['imu_mode'].choices == ['lidar_only', 'imu_lio']
+    assert top_args['imu_timebase_verified'].default_value[0].text == 'false'
+    assert top_args['imu_timebase_verified'].choices == ['true', 'false']
+
+    state_estimation = next(action for action in build_stack(run_mode).get_sub_entities()
+                            if getattr(action, 'ultron_sub_launch', None) == 'state_estimation')
+    forwarded = dict(state_estimation.launch_arguments)
+    context = LaunchContext()
+    values = {'imu_mode': 'imu_lio', 'imu_extrinsic': '0,-0.02341,0.04927,0,0,0',
+              'imu_calibration_id': 'sim:ultron_b2_description/calibration/sim.yaml',
+              'imu_timebase_verified': 'true'}
+    context.launch_configurations.update(values)
+    assert all(forwarded[name].perform(context) == value for name, value in values.items())
+
+
+def test_state_estimation_sublaunch_forwards_mola_imu_arguments():
+    from launch import LaunchContext
+
+    ld = _load(LAUNCH / 'sub' / 'state_estimation.launch.py')
+    odometry = ld.entities[-1]
+    forwarded = dict(odometry.launch_arguments)
+    context = LaunchContext()
+    values = {'imu_mode': 'imu_lio', 'imu_extrinsic': '0,-0.02341,0.04927,0,0,0',
+              'imu_calibration_id': 'sim:ultron_b2_description/calibration/sim.yaml',
+              'imu_timebase_verified': 'true'}
+    context.launch_configurations.update(values)
+    assert all(forwarded[name].perform(context) == value for name, value in values.items())
 
 
 def test_every_sub_launch_exists_and_loads():

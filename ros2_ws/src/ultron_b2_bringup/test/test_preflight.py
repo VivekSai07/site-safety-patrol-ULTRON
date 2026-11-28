@@ -89,6 +89,12 @@ def test_odom_source_restricted_per_mode():
     assert check('live', LIVE_ENV, '/ultron/live', odom_source='sim')
 
 
+def test_unvalidated_imu_mode_refused_before_live_stack_starts():
+    assert any('not validated for live' in error for error in
+               check('live', LIVE_ENV, '/ultron/live', odom_source='mola', imu_mode='imu_lio'))
+    assert not check('replay', REPLAY_ENV, '/ultron/replay', odom_source='mola', imu_mode='imu_lio')
+
+
 def test_replay_never_launches_control():
     assert check('replay', REPLAY_ENV, '/ultron/replay', launch_control=True)
     included = sub_launches_for('replay')

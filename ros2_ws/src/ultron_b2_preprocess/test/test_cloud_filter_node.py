@@ -11,7 +11,7 @@ import rclpy
 import rclpy.executors
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
-from sensor_msgs.msg import PointCloud2, PointField
+from sensor_msgs.msg import Imu, PointCloud2, PointField
 
 from ultron_b2_preprocess import filter_core as fc
 from ultron_b2_preprocess.cloud_filter import CloudFilter
@@ -127,6 +127,26 @@ def test_cloud_without_xyz_rejected(node):
     msg.fields = [f for f in msg.fields if f.name != 'z']
     with pytest.raises(ValueError):
         node.process(msg)
+
+
+def test_nonfinite_timestamp_is_dropped_before_publish(node):
+    msg = bag_cloud([[3.0, 0.0, 0.0], [4.0, 0.0, 0.0]])
+    packed = np.frombuffer(bytes(msg.data), dtype=fc.structured_dtype(
+        [(f.name, f.offset, f.datatype, f.count) for f in msg.fields], msg.point_step)).copy()
+    packed['timestamp'][1] = np.nan
+    msg.data = packed.tobytes()
+    out, stats, _ = node.process(msg)
+    assert out.width == 1 and stats.n_invalid_time == 1
+
+
+def test_nonfinite_imu_sample_is_not_buffered(node):
+    msg = Imu()
+    msg.header.stamp.sec = int(STAMP)
+    msg.angular_velocity.x = float('nan')
+    buffered_before = len(node.imu)
+    node.on_imu(msg)
+    assert len(node.imu) == buffered_before
+    assert node.totals['invalid_imu'] == 1
 
 
 def test_pub_sub_round_trip(node):

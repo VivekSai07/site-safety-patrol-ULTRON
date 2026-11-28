@@ -41,3 +41,5 @@ mobileclip*.ts
 ros2_ws/src/*/test/.artifacts/
 .venv-labels/
 outputs/
+# Local sim acceptance/probe run artifacts (large, regenerated)
+ros2_ws/sim_*_2026*/

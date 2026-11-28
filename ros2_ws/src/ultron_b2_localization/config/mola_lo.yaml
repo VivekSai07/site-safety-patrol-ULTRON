@@ -10,6 +10,9 @@ common:
   MOLA_LIDAR_TOPIC: sensors/lidar/points_filtered
   MOLA_LIDAR_QOS_RELIABILITY: reliable
   MOLA_IMU_TOPIC: ""                # IMU not fused (bag IMU frame TO_VERIFY); empty disables the subscription
+  MOLA_DESKEW_METHOD: MotionCompensationMethod::Linear  # pinned MOLA 3.6.0 default; overridden only by guarded imu_mode:=imu_lio
+  MOLA_USE_FIXED_IMU_POSE: "false"
+  MOLA_IMU_GRAVITY_CORRECTION: "true"  # pinned MOLA 3.6.0 default; inert while no IMU topic is configured
   MOLA_GNSS_TOPIC: ""
   MOLA_GPS_FIX_TOPIC: ""
   MOLA_TF_BASE_LINK: base_link

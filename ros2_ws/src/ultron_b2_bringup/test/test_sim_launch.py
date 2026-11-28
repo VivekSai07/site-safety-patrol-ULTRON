@@ -1,4 +1,5 @@
 """Graph-level launch checks: sim/replay stubs start under their namespace; refusals start nothing."""
+import subprocess
 import time
 
 from _graph import node_list, ros_env, start, stop
@@ -76,3 +77,86 @@ def test_sim_wrong_namespace_or_hardware_enable_refused():
         out = stop(proc)
         assert 'REFUSED' in out, (extra, out)
         assert not [n for n in nodes if n.startswith('/ultron/')], (extra, nodes)
+
+
+def test_mola_lio_starts_and_subscribes_to_simulated_imu():
+    """Simulation-only runtime smoke; the assumed sim calibration is not real-sensor evidence."""
+    env = ros_env(71)
+    description = start([
+        'ros2', 'launch', 'ultron_b2_description', 'description.launch.py',
+        'calibration_profile:=sim',
+    ], env)
+    state_estimation = start([
+        'ros2', 'launch', 'ultron_b2_bringup', 'state_estimation.launch.py',
+        'run_mode:=sim', 'odom_source:=mola', 'calibration_profile:=sim',
+        'use_sim_time:=true',
+        'points_topic:=sensors/lidar/points',
+        'imu_mode:=imu_lio', 'imu_extrinsic:=0,-0.02341,0.04927,0,0,0',
+        'imu_calibration_id:=sim:ultron_b2_description/calibration/sim.yaml',
+        'imu_timebase_verified:=true',
+    ], env)
+    bridge = start([
+        'ros2', 'launch', 'ultron_b2_sim', 'sim_bridge.launch.py',
+        'odom_source:=mola', 'calibration_profile:=sim',
+        'scan_topic:=sim',
+    ], env)
+    topic_info = ''
+    odom_echo = None
+    try:
+        deadline = time.monotonic() + 50
+        while (time.monotonic() < deadline and description.poll() is None
+               and state_estimation.poll() is None and bridge.poll() is None):
+            info = subprocess.run(
+                ['ros2', 'topic', 'info', '/sensors/imu/data', '--verbose'],
+                env=env, capture_output=True, text=True, timeout=8)
+            topic_info = info.stdout + info.stderr
+            if ('Subscription count: 1' in topic_info
+                    and 'mola_lidar_odometry' in topic_info):
+                break
+            time.sleep(0.5)
+
+        if ('Subscription count: 1' in topic_info
+                and 'mola_lidar_odometry' in topic_info):
+            odom_echo = subprocess.run(
+                ['ros2', 'topic', 'echo', '--once', '/state/odom'],
+                env=env, capture_output=True, text=True, timeout=25)
+    finally:
+        all_alive = all(proc.poll() is None for proc in (description, state_estimation, bridge))
+        bridge_output = stop(bridge)
+        state_output = stop(state_estimation)
+        description_output = stop(description)
+
+    output = description_output + state_output + bridge_output
+    assert all_alive, output
+    assert 'Subscription count: 1' in topic_info, (topic_info, output)
+    assert 'mola_lidar_odometry' in topic_info, (topic_info, output)
+    assert odom_echo is not None and odom_echo.returncode == 0, (odom_echo, output)
+    assert 'header:' in odom_echo.stdout, odom_echo.stdout
+    assert 'USING THIS LIDAR-ODOMETRY PIPELINE' in state_output, state_output
+    assert 'Traceback' not in output, output
+
+
+def test_full_sim_bringup_forwards_mola_imu_opt_in():
+    proc, nodes, env = _launch(
+        'sim', 71, 'mode:=mapping', 'odom_source:=mola', 'imu_mode:=imu_lio',
+        'imu_extrinsic:=0,-0.02341,0.04927,0,0,0',
+        'imu_calibration_id:=sim:ultron_b2_description/calibration/sim.yaml',
+        'imu_timebase_verified:=true',
+        expect={'mola_lidar_odometry', 'mola_odom_planarizer', 'ultron_sim_bridge'},
+    )
+    try:
+        info = subprocess.run(
+            ['ros2', 'topic', 'info', '/ultron/sim/sensors/imu/data', '--verbose'],
+            env=env, capture_output=True, text=True, timeout=8,
+        )
+        odom = subprocess.run(
+            ['ros2', 'topic', 'echo', '--once', '/ultron/sim/state/odom'],
+            env=env, capture_output=True, text=True, timeout=25,
+        )
+        alive = proc.poll() is None
+    finally:
+        output = stop(proc)
+    assert alive, output
+    assert 'mola_lidar_odometry' in _stack_nodes(nodes, '/ultron/sim'), (nodes, output)
+    assert info.returncode == 0 and 'mola_lidar_odometry' in info.stdout, (info.stdout, output)
+    assert odom.returncode == 0 and 'header:' in odom.stdout, (odom.stdout, odom.stderr, output)

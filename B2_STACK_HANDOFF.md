@@ -53,6 +53,16 @@ assuming it is installed. `odom_source:=kiss` uses the image's pinned Python
 KISS-ICP dependency. Do not silently substitute one estimator or claim it is
 validated for the robot.
 
+MOLA defaults to **LiDAR only**. An experimental IMU-assisted deskew/gravity
+mode can be selected in simulation or replay using `imu_mode:=imu_lio`, but
+requires an explicit IMU mounting pose, calibration record and verified
+LiDAR/IMU timebase. It is not a full inertial navigation system. Live
+bringup refuses this unvalidated mode. An experimental IMU freshness relay
+inhibits odometry on faults, but a loaded-map simulation still became stale
+after a delayed odometry sample; this is not a validated motion-safety gate. The known bag
+lacks the measured mounting pose and verified alignment, so do not claim its
+replay is fused. See `ros2_ws/src/ultron_b2_localization/README.md`.
+
 For ROS package checks:
 
 ```bash

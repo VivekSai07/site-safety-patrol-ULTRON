@@ -2,6 +2,7 @@
 import math
 import os
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -45,6 +46,34 @@ def test_range_limits_and_empty():
 def test_quaternion_matrix_yaw():
     m = sc.quaternion_matrix((1, 2, 3), (0, 0, math.sin(math.pi / 4), math.cos(math.pi / 4)))
     assert np.allclose(m[:3, :3] @ [1, 0, 0], [0, 1, 0]) and np.allclose(m[:3, 3], [1, 2, 3])
+
+
+def test_malformed_cloud_is_dropped_and_later_cloud_is_processed(monkeypatch):
+    assert os.environ.get('ROS_DOMAIN_ID', '') != '0', 'never run on domain 0'
+    rclpy.init()
+    node = CloudToScan()
+    published = []
+    node.transform_for = lambda _: LIFT
+    node.pub = SimpleNamespace(publish=published.append)
+    try:
+        malformed = bag_cloud([(3.0, 0.0, 0.0)])
+        malformed.fields = [field for field in malformed.fields if field.name != 'z']
+        node.on_cloud(malformed)
+        assert published == []
+
+        node.on_cloud(bag_cloud([(3.0, 0.0, 0.0)]))
+        assert len(published) == 1
+        assert isinstance(published[0], LaserScan)
+
+        def unrelated_value_error(*_):
+            raise ValueError('unrelated conversion failure')
+
+        monkeypatch.setattr(node, 'convert', unrelated_value_error)
+        with pytest.raises(ValueError, match='unrelated conversion failure'):
+            node.on_cloud(bag_cloud([(3.0, 0.0, 0.0)]))
+    finally:
+        node.destroy_node()
+        rclpy.shutdown()
 
 
 def test_reliable_round_trip():

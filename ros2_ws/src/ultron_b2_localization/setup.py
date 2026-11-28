@@ -27,5 +27,6 @@ setup(
         'localization_monitor = ultron_b2_localization.localization_monitor_node:main',
         'map_manager = ultron_b2_localization.map_manager_node:main',
         'odom_planarizer = ultron_b2_localization.odom_planarizer:main',
+        'mola_imu_freshness_gate = ultron_b2_localization.imu_freshness:main',
     ]},
 )

@@ -12,6 +12,13 @@ Pipeline (all in the cloud frame): drop non-finite → range `[range_min, range_
 the sweep, constant-rate model; translation is not compensated; output stamp = reference time and
 `time` = 0) → voxel grid keeping the first point per voxel (real attributes, scan order).
 
+The PointCloud2 reader honors `point_step`, `row_step`, width and height (including row padding),
+and rejects malformed layouts or unsupported XYZ/time fields rather than interpreting padding as
+points. Absolute `timestamp` values are converted to seconds after the cloud header stamp; points
+with non-finite per-point times and non-finite IMU angular-velocity samples are excluded. This does
+not validate clock synchronization, IMU calibration, extrinsics or the constant-rate deskew model.
+This package does not register or fuse camera streams.
+
 Configs: `config/cloud_filter_{real,sim}.yaml`, `config/cloud_to_scan_{real,sim}.yaml`,
 selected by `calibration_profile` in `ultron_b2_bringup/launch/sub/preprocess.launch.py`. Every
 threshold is PROPOSED; the real self box is derived from the bag (see the config comments and

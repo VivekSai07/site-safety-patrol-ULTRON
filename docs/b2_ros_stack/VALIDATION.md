@@ -906,3 +906,48 @@ a stop. The stop check recorded 37 fresh odometry checks and last speed
 view results reported `NOT_SETTLED`. Artifacts are local and unshared under
 `ros2_ws/runs/yaw_aligned_e2e_20261128/`. This is not mission acceptance or
 evidence of physical robot behavior.
+
+### Sensor ingestion and mission follow-up
+
+- The opt-in MOLA IMU configuration and forwarding tests, preprocessing
+  core/ROS-node tests and launch/preflight checks passed in the Humble dev
+  container. The isolated simulation smoke started MOLA with IMU mode,
+  observed its IMU subscription and an odometry message, including through
+  the full simulation bringup, **before** the freshness relay was added.
+  It did not prove IMU contribution, sensor-loss handling or localization
+  accuracy. Live bringup refuses the new IMU mode before starting the stack.
+- A later synthetic vendor-runtime probe showed the MOLA gravity reference
+  changing with the supplied synthetic accelerometer vector; it did not
+  demonstrate deskew or a changed odometry trajectory. See
+  `ros2_ws/src/ultron_b2_tools/MOLA_IMU_PROBE.md`. A subsequently added IMU
+  freshness relay passed isolated graph tests. Subsequent timing probes found
+  aligned IMU and clock readings and intermittent delayed LiDAR odometry; the
+  relay now matches odometry against bounded IMU history while independently
+  requiring a fresh latest IMU. A moving simulation sustained gated odometry,
+  but a loaded-map run later inhibited on stale odometry and localization
+  became STALE. A separate loaded-map, zero-command simulation injected an
+  unavailable gyro sample: guarded odometry stopped, localization became
+  STALE, the autonomy gate inhibited, and explicit re-arm was needed for
+  recovery. Artifacts: `runs/imu_gate_full_sim_20261128T185634Z/`. This
+  bounded fault test is not full-mission or hardware acceptance; the
+  intermittent stale-odometry excursion remains unresolved.
+- The preprocessing core and ROS-node tests passed (33) in the Humble dev
+  container after PointCloud2 layout, non-finite time/IMU and malformed-scan
+  handling changes. These tests do not establish clock synchronization,
+  calibration or real-world sensor accuracy.
+- A read-only replay of the known bag, cameras off, MOLA lidar-only, 0.7x,
+  private network namespace, 4 CPU and 8 GiB limits passed the script's
+  **limited replay checks**: `scripts/accept/replay_mapping.sh
+  runs/replay_sensor_changes_20261128_a <bag> mola` with `EXTRA_ARGS` setting
+  `replay_cameras:=false replay_delay:=12 replay_rate:=0.7`. It recorded 363
+  scans and 361 odometry messages for a 364-cloud bag; MOLA reported
+  worker-busy drops. The localization monitor recorded 260 VALID, 92 DEGRADED,
+  30 INITIALIZING and 5 STALE messages, ending STALE on replay clock stop.
+  Counts are observations, not accuracy or time-weighted coverage. Local
+  artifacts remain private in `ros2_ws/runs/replay_sensor_changes_20261128_a/`.
+- A separate bounded mission retry had the Nav2 controller's TF buffer stall at
+  16.65 s while another listener observed newer TF. Four isolated follow-up
+  probes did not reproduce a persistent stall; its cause is not established.
+  No safety limits were relaxed and no full mission acceptance was achieved.
+  Diagnostic artifacts remain local under
+  `ros2_ws/runs/controller_tf_probe_20261128_1805/`.

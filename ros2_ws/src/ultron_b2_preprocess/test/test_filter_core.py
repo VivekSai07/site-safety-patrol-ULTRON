@@ -102,6 +102,37 @@ def test_parse_relative_time_field_kept():
     np.testing.assert_allclose(t, [0.0, 0.05])
 
 
+def test_parse_honors_pointcloud_row_padding():
+    xyz = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0], [10.0, 11.0, 12.0]])
+    contiguous, fields, step = _pack_rslidar(xyz, np.arange(4, dtype=float))
+    padded = contiguous[:2 * step] + b'\x00' * 4 + contiguous[2 * step:] + b'\x00' * 4
+    points, _, _, _, _ = fc.parse(padded, fields, step, 4, 0.0, width=2, row_step=2 * step + 4)
+    np.testing.assert_allclose(points, xyz)
+
+
+@pytest.mark.parametrize(
+    'buffer,point_step,n_points,width,row_step',
+    [(b'', 0, 1, 1, 0), (b'\0' * 15, 16, 1, 1, 16)],
+)
+def test_parse_rejects_malformed_nonempty_layout(buffer, point_step, n_points, width, row_step):
+    fields = [('x', 0, 7, 1), ('y', 4, 7, 1), ('z', 8, 7, 1)]
+    with pytest.raises(ValueError):
+        fc.parse(buffer, fields, point_step, n_points, 0.0, width=width, row_step=row_step)
+
+
+def test_nonfinite_point_times_are_counted_and_removed():
+    out, stats = run([[3.0, 0.0, 0.0], [4.0, 0.0, 0.0]], t=[0.0, np.nan])
+    assert len(out) == 1 and out['x'][0] == pytest.approx(3.0)
+    assert stats.n_invalid_time == 1
+
+
+def test_nonfinite_imu_samples_do_not_poison_mean_or_deskew():
+    samples = [(0.0, 1.0, 0.0, 0.0), (0.05, np.nan, 0.0, 0.0)]
+    np.testing.assert_allclose(fc.mean_angular_velocity(samples, 0.0, 0.1), [1.0, 0.0, 0.0])
+    out, stats = run([[3.0, 0.0, 0.0]], t=[0.0], omega=np.array([np.nan, 0.0, 0.0]), t_ref=0.1)
+    assert not stats.deskewed and np.isfinite(out['x']).all() and out['time'][0] == 0.0
+
+
 def test_rotation_matrices_match_closed_form():
     R = fc.rotation_vectors_to_matrices(np.array([[0, 0, np.pi / 2], [0, 0, 0]]))
     np.testing.assert_allclose(R[0], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], atol=1e-12)

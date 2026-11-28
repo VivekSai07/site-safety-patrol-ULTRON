@@ -37,6 +37,7 @@ class FilterConfig:
 class FilterStats:
     n_in: int = 0
     n_nonfinite: int = 0
+    n_invalid_time: int = 0
     n_range: int = 0
     n_height: int = 0
     n_self: int = 0
@@ -58,11 +59,33 @@ def structured_dtype(fields, point_step, is_bigendian=False):
     return np.dtype({'names': names, 'formats': formats, 'offsets': offsets, 'itemsize': point_step})
 
 
-def parse(buffer, fields, point_step, n_points, stamp_s, is_bigendian=False):
+def parse(buffer, fields, point_step, n_points, stamp_s, is_bigendian=False, width=None, row_step=None):
     """Return xyz (N,3 f64), intensity (N f32), ring (N u16), time (N f32, s after stamp), has_time."""
-    if n_points == 0 or point_step == 0:
+    if n_points == 0:
         return (np.zeros((0, 3)), np.zeros(0, np.float32), np.zeros(0, np.uint16), np.zeros(0, np.float32), False)
-    arr = np.frombuffer(buffer, dtype=structured_dtype(fields, point_step, is_bigendian), count=n_points)
+    if point_step <= 0:
+        raise ValueError('non-empty PointCloud2 must have a positive point_step')
+    width = n_points if width is None else int(width)
+    if width <= 0 or n_points % width:
+        raise ValueError(f'PointCloud2 width {width} is inconsistent with {n_points} points')
+    height = n_points // width
+    min_row_step = width * point_step
+    row_step = min_row_step if row_step is None else int(row_step)
+    if row_step < min_row_step:
+        raise ValueError(f'PointCloud2 row_step {row_step} is smaller than {min_row_step}')
+    if memoryview(buffer).nbytes < row_step * height:
+        raise ValueError(f'PointCloud2 data is shorter than row_step * height ({row_step * height} bytes)')
+
+    dtype = structured_dtype(fields, point_step, is_bigendian)
+    names = dtype.names or ()
+    missing = {'x', 'y', 'z'} - set(names)
+    if missing:
+        raise ValueError(f'PointCloud2 requires scalar supported x/y/z fields; missing {sorted(missing)}')
+    named_times = set(TIME_FIELD_NAMES).intersection(name for name, *_ in fields)
+    if named_times - set(names):
+        raise ValueError('PointCloud2 time field must be a supported scalar field')
+    arr = np.ndarray((height, width), dtype=dtype, buffer=buffer,
+                     strides=(row_step, point_step)).reshape(n_points)
     names = arr.dtype.names
     xyz = np.stack([arr['x'], arr['y'], arr['z']], axis=1).astype(np.float64)
     intensity = arr['intensity'].astype(np.float32) if 'intensity' in names else np.zeros(n_points, np.float32)
@@ -134,19 +157,28 @@ def voxel_first(xyz, voxel_size):
 
 def filter_cloud(xyz, intensity, ring, t, cfg, omega=None, t_ref=None):
     """Full pipeline. Returns (packed OUT_DTYPE array, FilterStats). omega -> rotation deskew to t_ref."""
+    xyz = np.asarray(xyz)
+    intensity, ring, t = np.asarray(intensity), np.asarray(ring), np.asarray(t)
+    if (xyz.ndim != 2 or xyz.shape[1] != 3
+            or any(a.ndim != 1 or len(a) != len(xyz) for a in (intensity, ring, t))):
+        raise ValueError('xyz, intensity, ring and time arrays must have matching point counts')
     stats = FilterStats(n_in=len(xyz))
+    valid_time = np.isfinite(t)
+    stats.n_invalid_time = int((~valid_time).sum())
     finite, in_range, in_height, not_self = crop_masks(xyz, cfg)
     stats.n_nonfinite = int((~finite).sum())
     stats.n_range = int((finite & ~in_range).sum())
     stats.n_height = int((finite & in_range & ~in_height).sum())
-    keep = finite & in_range & in_height
+    keep = finite & in_range & in_height & valid_time
     stats.n_self = int((keep & ~not_self).sum())
     keep &= not_self
     xyz, intensity, ring, t = xyz[keep], intensity[keep], ring[keep], t[keep]
-    if omega is not None and len(xyz):
-        xyz = deskew_rotation(xyz, t, omega, t_ref)
-        t = np.full(len(xyz), 0.0, np.float32)
-        stats.deskewed = True
+    if omega is not None and len(xyz) and t_ref is not None:
+        omega = np.asarray(omega, dtype=np.float64)
+        if omega.shape == (3,) and np.isfinite(omega).all() and np.isfinite(t_ref):
+            xyz = deskew_rotation(xyz, t, omega, t_ref)
+            t = np.full(len(xyz), 0.0, np.float32)
+            stats.deskewed = True
     idx = voxel_first(xyz, cfg.voxel_size)
     stats.n_voxel_merged = len(xyz) - len(idx)
     out = np.zeros(len(idx), dtype=OUT_DTYPE)
@@ -161,7 +193,10 @@ def mean_angular_velocity(samples, t0, t1, margin=0.02):
     if len(samples) == 0:
         return None
     a = np.asarray(samples, dtype=np.float64)
-    sel = (a[:, 0] >= t0 - margin) & (a[:, 0] <= t1 + margin)
+    if a.ndim != 2 or a.shape[1] != 4:
+        return None
+    valid = np.isfinite(a).all(axis=1)
+    sel = valid & (a[:, 0] >= t0 - margin) & (a[:, 0] <= t1 + margin)
     if not sel.any():
         return None
     return a[sel, 1:4].mean(axis=0)

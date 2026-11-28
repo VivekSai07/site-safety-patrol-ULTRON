@@ -76,8 +76,14 @@ class CloudFilter(Node):
             f'deskew {self.deskew} (frame {self.expected_frame}; PROPOSED values)')
 
     def on_imu(self, msg):
+        stamp = stamp_to_s(msg.header.stamp) + self.imu_time_offset_s
         w = self.imu_to_cloud @ np.array([msg.angular_velocity.x, msg.angular_velocity.y, msg.angular_velocity.z])
-        self.imu.append((stamp_to_s(msg.header.stamp) + self.imu_time_offset_s, *w))
+        if not np.isfinite(np.r_[stamp, w]).all():
+            self.totals['invalid_imu'] += 1
+            self.get_logger().warning('ignoring IMU sample with non-finite stamp or angular velocity',
+                                      throttle_duration_sec=5.0)
+            return
+        self.imu.append((stamp, *w))
 
     def process(self, msg):
         """Filter one PointCloud2; returns (output PointCloud2, FilterStats, seconds of CPU)."""
@@ -91,7 +97,8 @@ class CloudFilter(Node):
         n = msg.width * msg.height
         if n and not {'x', 'y', 'z'} <= {f[0] for f in fields}:
             raise ValueError('PointCloud2 without x/y/z fields')
-        xyz, intensity, ring, t, has_time = fc.parse(msg.data, fields, msg.point_step, n, stamp, msg.is_bigendian)
+        xyz, intensity, ring, t, has_time = fc.parse(
+            msg.data, fields, msg.point_step, n, stamp, msg.is_bigendian, width=msg.width, row_step=msg.row_step)
         omega, t_ref = None, None
         if self.deskew and has_time and n:
             finite_t = t[np.isfinite(t)]
@@ -125,14 +132,15 @@ class CloudFilter(Node):
             return
         self.pub.publish(out)
         self.totals['frames'] += 1
-        self._window.append((stats.n_in, stats.n_out, stats.n_self, cpu_s))
+        self._window.append((stats.n_in, stats.n_out, stats.n_self, stats.n_invalid_time, cpu_s))
         now = time.monotonic()
         if self.stats_period_s > 0 and now - self._window_start >= self.stats_period_s:
             w = np.asarray(self._window, dtype=float)
             self.get_logger().info(
                 f'{len(w)} frames in {now - self._window_start:.1f} s: points in {w[:, 0].mean():.0f} '
-                f'-> out {w[:, 1].mean():.0f} (self box removed {w[:, 2].mean():.0f}); '
-                f'cpu/frame mean {1e3 * w[:, 3].mean():.1f} ms max {1e3 * w[:, 3].max():.1f} ms')
+                f'-> out {w[:, 1].mean():.0f} (self box removed {w[:, 2].mean():.0f}, '
+                f'invalid point times {w[:, 3].mean():.0f}); '
+                f'cpu/frame mean {1e3 * w[:, 4].mean():.1f} ms max {1e3 * w[:, 4].max():.1f} ms')
             self._window, self._window_start = [], now
 
 

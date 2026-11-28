@@ -19,6 +19,10 @@ from . import filter_core as fc
 from . import scan_core as sc
 
 
+class MalformedPointCloudError(ValueError):
+    """The input PointCloud2 layout or data cannot be parsed safely."""
+
+
 class CloudToScan(Node):
     def __init__(self, **kwargs):
         super().__init__('cloud_to_scan', **kwargs)
@@ -58,7 +62,11 @@ class CloudToScan(Node):
     def convert(self, msg, transform):
         fields = [(f.name, f.offset, f.datatype, f.count) for f in msg.fields]
         n = msg.width * msg.height
-        xyz = fc.parse(msg.data, fields, msg.point_step, n, 0.0, msg.is_bigendian)[0]
+        try:
+            xyz = fc.parse(msg.data, fields, msg.point_step, n, 0.0, msg.is_bigendian,
+                           width=msg.width, row_step=msg.row_step)[0]
+        except ValueError as exc:
+            raise MalformedPointCloudError(str(exc)) from exc
         scan = LaserScan()
         scan.header.stamp, scan.header.frame_id = msg.header.stamp, self.target_frame
         scan.angle_min, scan.angle_increment = self.cfg.angle_min, self.cfg.angle_increment
@@ -74,7 +82,13 @@ class CloudToScan(Node):
             self.get_logger().warning(f'waiting for {self.target_frame}<-{msg.header.frame_id}: {exc}',
                                       throttle_duration_sec=2.0)
             return
-        self.pub.publish(self.convert(msg, transform))
+        try:
+            scan = self.convert(msg, transform)
+        except MalformedPointCloudError as exc:
+            self.get_logger().warning(f'dropping malformed cloud in {msg.header.frame_id!r}: {exc}',
+                                      throttle_duration_sec=5.0)
+            return
+        self.pub.publish(scan)
 
 
 def main(args=None):
