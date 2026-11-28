@@ -362,3 +362,33 @@ hardware readiness.
 
 The full local records, including network identifiers, remain in the ignored
 `runs/` folder.
+
+## Real B2 bag replay and 3D SLAM tuning
+
+On the 18.36 s `ladderWithSticker` recording, slam_toolbox saved and reloaded
+the map with 159 valid scan results. Offline Nav2 planning passed 7 of 8
+cases. The remaining target footprint intersected one unknown cell.
+
+At half-speed, combined ICP and RTAB-Map with a 0.15 m ICP voxel produced
+166 nonzero registration updates from 167 inputs and 32 occupancy grids.
+A full-speed diagnostic with the same voxel and a 0.40 m ICP translation
+limit produced 138 nonzero updates from 139 processed clouds and 20 grids.
+Its median grid interval was 0.80 s at a 2 Hz target. Keep these as replay
+candidates. The bag lacks base-to-LiDAR TF and the diagnostic used the
+LiDAR frame. Live calibration and Jetson performance remain pending.
+
+Lowering the ground cutoff from -0.45 m to -0.62 m changed 322 free cells to
+occupied. Normals segmentation changed 8,678 free cells to unknown. The
+replay baseline retains the original floor settings pending a validation
+pass with marked low obstacles and the installed sensor transforms.
+
+Reloading the same RTAB-Map database in localization mode republished an
+identical grid. The default restart initialized at the previous endpoint.
+With `RGBD/StartAtOrigin=true`, the maximum position difference was 0.14 m
+over 32 same-bag pose comparisons, with 27 proximity events. This is
+repeatability against the mapping estimate. Cross-patrol map identity and
+localization on separate passes remain pending.
+
+A planning-only check on the 3D projection found a 1.15 m path to the
+selected free goal and rejected a goal outside the map. Live dashboard
+navigation and physical movement were outside these replay tests.
