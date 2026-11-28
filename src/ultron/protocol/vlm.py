@@ -128,15 +128,25 @@ class VlmError(RuntimeError):
 
 
 ENV_NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "ULTRON_VLM_MODEL", "ULTRON_TRIAGE_MODEL",
-             "ULTRON_VLM_REASONING", "ULTRON_TRIAGE_REASONING")
+             "ULTRON_VLM_REASONING", "ULTRON_TRIAGE_REASONING", "ULTRON_TRIAGE_DETAIL")
+
+
+REPO_ENV = Path(__file__).resolve().parents[3] / "config" / "vlm.env"   # committed demo settings
 
 
 def load_env(path=None, environ=None):
-    """Take the VLM settings (ENV_NAMES; `OpenAI_API` as the key's other name) from a .env file
-    ($ULTRON_ENV_FILE, else ./.env) into the environment where not set already. Read as data, never
-    executed; nothing is printed. Returns the names taken."""
+    """Take the VLM settings (ENV_NAMES; `OpenAI_API` as the key's other name) into the environment
+    where not set already: from `path`, else $ULTRON_ENV_FILE, else ./.env, then the repo's
+    config/vlm.env for whatever is still missing. Read as data, never executed; nothing is printed.
+    Returns the names taken."""
     environ = os.environ if environ is None else environ
-    path = Path(path or environ.get("ULTRON_ENV_FILE") or ".env")
+    if path is None:
+        first = Path(environ.get("ULTRON_ENV_FILE") or ".env")
+        return _load_env(first, environ) + (_load_env(REPO_ENV, environ) if REPO_ENV != first.resolve() else [])
+    return _load_env(Path(path), environ)
+
+
+def _load_env(path, environ):
     if not path.is_file():
         return []
     values = {}
@@ -181,6 +191,9 @@ class OpenAIVlm:
         self.reading_effort = os.environ.get("ULTRON_VLM_REASONING", "low" if openai else "")
         self.quick_effort = os.environ.get("ULTRON_TRIAGE_REASONING", "minimal" if openai else "")
         self.no_effort = set()  # models that rejected the field
+        # Image detail of the quick checks: "low" is one 512 px tile (cheap); "high" keeps what tells a
+        # reflection in glass from a ladder (demo-room crops, gpt-6.1-terra: 5 of 6 right at high, 4 at low).
+        self.quick_detail = os.environ.get("ULTRON_TRIAGE_DETAIL", "low")
         self.calls, self.seconds = 0, 0.0  # answered calls and their total time, for the run's summary
 
     def triage(self, frame):
@@ -195,7 +208,8 @@ class OpenAIVlm:
     def ask(self, prompt, frames, name, schema, quick=True):
         """Any other structured question about some frames; `quick` uses the triage model."""
         return self._ask(self.triage_model if quick else self.model, prompt, frames, name, schema,
-                         detail="low" if quick else "high", effort=self.quick_effort if quick else self.reading_effort)
+                         detail=self.quick_detail if quick else "high",
+                         effort=self.quick_effort if quick else self.reading_effort)
 
     def _ask(self, model, prompt, frames, name, schema, detail, effort=""):
         jpegs = [frame.jpeg() for frame in frames]
