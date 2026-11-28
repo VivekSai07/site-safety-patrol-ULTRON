@@ -110,13 +110,13 @@ def test_mola_lio_starts_and_subscribes_to_simulated_imu():
                 ['ros2', 'topic', 'info', '/sensors/imu/data', '--verbose'],
                 env=env, capture_output=True, text=True, timeout=8)
             topic_info = info.stdout + info.stderr
-            if ('Subscription count: 1' in topic_info
-                    and 'mola_lidar_odometry' in topic_info):
+            if ('mola_lidar_odometry' in topic_info
+                    and 'mola_imu_freshness_gate' in topic_info):
                 break
             time.sleep(0.5)
 
-        if ('Subscription count: 1' in topic_info
-                and 'mola_lidar_odometry' in topic_info):
+        if ('mola_lidar_odometry' in topic_info
+                and 'mola_imu_freshness_gate' in topic_info):
             odom_echo = subprocess.run(
                 ['ros2', 'topic', 'echo', '--once', '/state/odom'],
                 env=env, capture_output=True, text=True, timeout=25)
@@ -128,7 +128,9 @@ def test_mola_lio_starts_and_subscribes_to_simulated_imu():
 
     output = description_output + state_output + bridge_output
     assert all_alive, output
-    assert 'Subscription count: 1' in topic_info, (topic_info, output)
+    # MOLA and its fail-closed freshness gate both subscribe to the IMU.
+    assert 'Subscription count: 2' in topic_info, (topic_info, output)
+    assert 'mola_imu_freshness_gate' in topic_info, (topic_info, output)
     assert 'mola_lidar_odometry' in topic_info, (topic_info, output)
     assert odom_echo is not None and odom_echo.returncode == 0, (odom_echo, output)
     assert 'header:' in odom_echo.stdout, odom_echo.stdout
