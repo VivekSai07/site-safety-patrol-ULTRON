@@ -61,6 +61,7 @@ class Relay(Node):
         self.color_k = self.depth_k = self.depth = self.depth_stamp = self.depth_frame = None
         self.extrinsics, self.last_sent, self.sent, self.pose_seen = None, 0.0, 0, False
         self.last_map_cloud = -1e9
+        self.pending = None  # a colour image whose depth has not arrived yet
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, self)
         self.create_subscription(CameraInfo, args.color_info, lambda m: setattr(self, "color_k", self.intrinsics(m)), qos_profile_sensor_data)
@@ -118,12 +119,19 @@ class Relay(Node):
         rows = np.frombuffer(message.data, np.uint16).reshape(message.height, message.step // 2)
         self.depth, self.depth_stamp = rows[:, :message.width], stamp_seconds(message.header)
         self.depth_frame = message.header.frame_id
+        pending, self.pending = self.pending, None
+        if pending is not None and abs(stamp_seconds(pending.header) - self.depth_stamp) <= MAX_DEPTH_AGE:
+            self.on_color(pending)  # its depth came after it (DDS does not keep order across topics)
 
     def on_color(self, message):
         stamp = stamp_seconds(message.header)
         if stamp - self.last_sent < 1 / self.args.rate or self.color_k is None or self.depth_k is None:
             return
-        if self.depth is None or abs(stamp - self.depth_stamp) > MAX_DEPTH_AGE or message.encoding not in ("rgb8", "bgr8"):
+        if message.encoding not in ("rgb8", "bgr8"):
+            return
+        if self.depth is None or abs(stamp - self.depth_stamp) > MAX_DEPTH_AGE:
+            if self.depth is None or stamp > self.depth_stamp:
+                self.pending = message  # wait for its depth image (one colour frame held at most)
             return
         pixels = np.frombuffer(message.data, np.uint8).reshape(message.height, message.step)
         pixels = pixels[:, :message.width * 3].reshape(message.height, message.width, 3)

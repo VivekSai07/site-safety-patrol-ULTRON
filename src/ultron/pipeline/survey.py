@@ -157,6 +157,7 @@ class Survey:
         self.announced = {e["object"] for e in store.events(limit=None) if e["kind"] == "object_found"}
         self.seen_now = {}  # object id -> sightings in this run: a patrol reports what it saw itself
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
+        self._dropped_seen = {}  # reason -> the detector's dropped count last announced
 
     def feed(self, frame, force=False):
         """Process one frame. Returns the objects seen in it (empty if skipped or nothing found)."""
@@ -180,6 +181,12 @@ class Survey:
         except Exception as error:  # a failing model must not end the patrol
             self.store.emit("error", stage="detect", message=str(error))
             return []
+        # The detector's own glass guard drops silently: announce its counts like the survey's (1, 10, 100, ...)
+        for reason, count in (getattr(self.detector, "dropped", None) or {}).items():
+            before = self._dropped_seen.get(reason, 0)
+            if any(before < n <= count for n in (1, 10, 100, 1000)):
+                self.store.emit("detection_doubted", reason=reason, count=count, by="detector")
+            self._dropped_seen[reason] = count
         if self.sweep and not (self.anchoring and self.anchoring.state == Anchoring.SUSPECT):
             self.sweep.offer(raw, detections)
         seen = []

@@ -101,6 +101,16 @@ class OpenAIVlmTest(unittest.TestCase):
         vlm.ask("p", [self.picture], "t", SCHEMA, quick=False)
         self.assertEqual(["reasoning_effort" in b for b in FakeOpenAI.seen], [True, False, False])
 
+    def test_ollama_refusing_thinking_is_asked_again_without_effort(self):
+        def ollama(body):
+            if "reasoning_effort" in body:
+                return 400, {"error": {"message": '"qwen3-vl:8b-instruct" does not support thinking'}}
+            return 200, answer()
+        FakeOpenAI.script = [(200, ollama, {})]
+        vlm = self.vlm()
+        self.assertEqual(vlm.ask("p", [self.picture], "t", SCHEMA, quick=False), {"kind": "ladder"})
+        self.assertEqual(["reasoning_effort" in b for b in FakeOpenAI.seen], [True, False])
+
     def test_a_refusal_or_a_cut_off_answer_is_an_error_not_a_crash(self):
         for reply in (answer(content=None, refusal="I can't help with that"), answer(content="", finish="length")):
             FakeOpenAI.seen, FakeOpenAI.script = [], [(200, reply, {})]
