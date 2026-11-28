@@ -223,7 +223,7 @@ def main(argv=None):
             procs['bag'] = spawn(['ros2', 'bag', 'record', '-o', str(out / 'bag'), '--use-sim-time', *BAG_TOPICS],
                                  out / 'bag.log')
         if args.dashboard_url:
-            script = Path(__file__).resolve().parents[3] / 'scripts' / 'dashboard_bridge.py'
+            script = Path(__file__).resolve().parents[3] / 'scripts' / 'slam_dashboard_bridge.py'
             procs['dashboard'] = spawn([py, str(script), '--live-map', '--url', args.dashboard_url],
                                        out / 'dashboard.log')
         time.sleep(4.0)  # let subscribers come up before the first scan

@@ -462,7 +462,7 @@ def main(argv=None):
         if args.dashboard_url:
             procs['dashboard_goal'] = spawn([py, '-m', 'ultron.autonomy.dashboard_goal_node',
                                              '--map', str(map_dir)], out / 'dashboard_goal.log')
-            script = Path(__file__).resolve().parents[3] / 'scripts' / 'dashboard_bridge.py'
+            script = Path(__file__).resolve().parents[3] / 'scripts' / 'slam_dashboard_bridge.py'
             procs['dashboard_bridge'] = spawn([py, str(script), '--map', str(map_dir), '--url', args.dashboard_url],
                                              out / 'dashboard_bridge.log')
         for name, proc in procs.items():

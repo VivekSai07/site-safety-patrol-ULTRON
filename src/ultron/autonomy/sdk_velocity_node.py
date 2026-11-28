@@ -68,7 +68,7 @@ class SdkVelocity:
 
 
 class SdkVelocityNode:
-    def __init__(self, config, client):
+    def __init__(self, config, client, *, topic=None):
         from geometry_msgs.msg import Twist
         from rclpy.clock import Clock, ClockType
         from rclpy.node import Node
@@ -77,7 +77,7 @@ class SdkVelocityNode:
         self.node = Node('ultron_sdk_velocity')
         self.velocity = SdkVelocity(client)
         qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
-        self.node.create_subscription(Twist, config.topics['cmd_vel'], self._receive, qos)
+        self.node.create_subscription(Twist, topic or config.topics['cmd_vel'], self._receive, qos)
         self.node.create_timer(PERIOD_S, self._tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def _receive(self, msg):
