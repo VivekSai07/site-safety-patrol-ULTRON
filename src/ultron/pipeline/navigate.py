@@ -67,7 +67,7 @@ class DashboardNavigator:
     goal is underway or replaced ours, or ours was cancelled: stand down), UNAVAILABLE (no
     dashboard, goals disabled, or no navigation). Only FAILED says anything about the place."""
     moves = True
-    FINAL = {"SUCCEEDED": REACHED, "FAILED": FAILED, "CANCELED": PREEMPTED}
+    FINAL = {"SUCCEEDED": REACHED, "REJECTED": FAILED, "FAILED": FAILED, "CANCELED": PREEMPTED}
 
     def __init__(self, call, timeout=90.0, poll=1.0, sleep=time.sleep):
         self.call, self.timeout, self.poll, self.sleep = call, timeout, poll, sleep
@@ -88,7 +88,8 @@ class DashboardNavigator:
         waited = 0.0
         while waited < self.timeout:
             status, current = self.call("GET", "/api/goal")
-            if status == 200 and current and current.get("seq") != goal["seq"]:
+            if status == 200 and current and (current.get("seq"), current.get("request_id")) != (
+                    goal["seq"], goal.get("request_id")):
                 return PREEMPTED, "a newer goal was set"
             if status == 200 and current and current.get("status") in self.FINAL:
                 outcome = self.FINAL[current["status"]]
