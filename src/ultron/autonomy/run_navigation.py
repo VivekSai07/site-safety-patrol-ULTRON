@@ -28,6 +28,8 @@ NAV_MAP_TOPIC = '/ultron/sim/nav/map'
 NAV2_NODES = ['map_server', 'planner_server', 'controller_server', 'behavior_server', 'bt_navigator']
 START_WORLD = (1.6, 1.5, math.pi / 2)
 # Thresholds fixed before evaluation (docs/SAHIL_NAV_PLAN.md).
+# Retain the controller settings used by the automated ground-truth checks.
+TEST_GOAL_CHECKER = {'xy_goal_tolerance': 0.2, 'yaw_goal_tolerance': 0.25}
 ACCEPT = {'arrive_xy_m': 0.25, 'arrive_yaw_rad': 0.35, 'stop_within_s': 1.2, 'still_m': 0.02,
           'gate_after_operator_s': 0.10, 'gate_after_blackout_s': 0.80, 'unreachable_timeout_s': 60.0}
 ALL_CASES = ['reach_near', 'reach_far', 'reject_occupied', 'reject_outside', 'unreachable', 'new_obstacle',
@@ -448,6 +450,9 @@ def main(argv=None):
             extra = (remap_cmd if name in ('controller_server', 'behavior_server') else []) + remap_odom
             if args.live_map and name == 'planner_server':
                 extra += ['-r', f'{NAV_MAP_TOPIC}:={LIVE_MAP_TOPIC}']
+            if cases and name == 'controller_server':
+                for key, value in TEST_GOAL_CHECKER.items():
+                    extra += ['-p', f'general_goal_checker.{key}:={value}']
             procs[name] = spawn(ros(package, name) + ['--ros-args', '--params-file', str(NAV2_PARAMS), *extra],
                                 out / f'{name}.log')
         procs['lifecycle'] = spawn(ros('nav2_lifecycle_manager', 'lifecycle_manager') + [
@@ -495,6 +500,7 @@ def main(argv=None):
                 runner.case(name, plan[name])
             summary = {'schema': 'ultron.nav_cases/v1', 'map_id': runner.nav.map_id, 'map_version': runner.nav.map_version,
                        'accept': ACCEPT, 'nav2_params_sha256': sha256(NAV2_PARAMS),
+                       'controller_test_goal_checker': TEST_GOAL_CHECKER,
                        'cases': runner.results, 'gate_log': runner.gate_log,
                        'verdict': 'PASS' if all(r['verdict'] == 'PASS' for r in runner.results) else 'FAIL'}
             (out / 'nav_cases.json').write_text(json.dumps(summary, indent=2, default=str))
