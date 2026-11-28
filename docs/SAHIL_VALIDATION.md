@@ -337,3 +337,28 @@ independent pose accuracy, performance across a large loop closure, or
 physical B2 operation.
 
 [Launch instructions](dashboard_nav_goal.md#navigate-while-mapping)
+
+## B2 hardware plan — P1/D1 offline status
+
+On 28 November 2026 the B2 hardware plan
+([B2_HARDWARE_TEST_PLAN.md](B2_HARDWARE_TEST_PLAN.md)) was exercised at the
+offline and stationary-read-only gates on `sahil/sim-slam-nav2` at
+`f21b1b4`. No robot motion, command publisher or command transport was used.
+
+| Check | Result |
+|---|---|
+| P1 offline preflight | PASS — the ROS Humble venv preflight setup exited 0; the full suite ran 424 tests in 16.2 s with 401 passed, 23 skipped and 0 failures/errors; Nav2, slam_toolbox, tf2_ros, rviz2 and rosbag2 packages are present. |
+| K1 SDK import-only | BLOCKED — the intended ROS Humble venv cannot import `cyclonedds` or `unitree_sdk2py`. A separate environment has `unitree_sdk2py` 1.0.1 with `Move(vx, vy, vyaw)` and `StopMove()`, but its revision `77c5f88` is not the plan's approved pin `814556d`. |
+| D1 raw Unitree DDS | PASS — `rt/lowstate` at 500.5 Hz and `rt/sportmodestate` at 500.0 Hz over 10 s; maximum gaps 3.5 ms and 3.8 ms; no publishers created. IMU quaternion change 0.000181 and position change 0.04 mm over the window, so the robot was stationary. |
+| D1 ROS 2 sensor/state graph | BLOCKED — 64 topics were discovered, but the robot computer's ROS 2 environment reports `unitree_go/msg/*` as an invalid message type, so state could not be received there. `/tf`, `/tf_static`, `/scan_cloud`, the camera topics and `/cmd_vel` were absent; the LIO-SAM odometry and cloud topics had 0 publishers. |
+| Abort checks | No motion, no command publisher, no unexpected actuation publisher and no SportClient use. |
+
+Remaining gaps: install the matching `unitree_go` message definitions on the
+robot computer; start and verify the lidar and camera drivers on the intended
+host; verify LIO-SAM publishing; resolve K1 with the approved SDK revision;
+and name an independent safety reviewer before any motion check. The raw DDS
+result does not establish ROS 2 integration, sensor health, calibration or
+hardware readiness.
+
+The full local records, including network identifiers, remain in the ignored
+`runs/` folder.
