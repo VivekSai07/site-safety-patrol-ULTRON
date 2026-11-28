@@ -1,4 +1,4 @@
-# Exploration, goals and the fence: who drives, and where it may go
+# Exploration, goals and no-cross lines: who drives, and where it may go
 
 Shared contract between the dashboard (`ultron.dashboard`), its ROS bridge
 (`scripts/dashboard_bridge.py`), the explorer (m-explore-ros2, package `explore_lite`) and the
@@ -72,28 +72,42 @@ next goal from afar is coarse again; the pipeline's goals are always coarse.
   - Each object causes at most one pause per patrol, and each pause has a hard cap (default 90 s).
   - Resume happens on every exit path: done, cap, error, Ctrl-C, end of stream.
 
-## The fence: where the robot may go and where objects may be
+## No-cross lines: where exploration may not steer the robot
 
-An operator-set polygon in the `map` frame, the room's walls drawn slightly inside the glass.
-Lidar sees through windows, so SLAM marks the space beyond them as free, and frontier exploration
-would chase it. Nothing outside the fence is ever a goal, a frontier or an object.
+The operator draws lines on the dashboard's live map ("No-cross line"): across the room's door,
+overshooting into both jambs, and along any floor-to-ceiling glass the lidar sees through. The
+explorer and the pipeline never steer the robot across a line. Everything on the robot's side is
+explored freely. Operator goals are not checked and may cross a line; that is the operator's call,
+e.g. "there is a ladder outside the room: find it". Once the robot is across, the far side is the
+robot's side, and exploration continues there. Lines can be added and deleted one at a time
+during the run ("Delete line", "Clear lines"); the bridge and the pipeline follow within seconds.
+Objects are never filtered by the lines: a ladder seen through the door is mapped like any other.
 
-- `GET /api/fence` and `PUT /api/fence` with `{"frame_id": "map", "polygon": [[x, y], ...]}`, at
-  least 3 points. The pipeline also takes `--fence FILE` with the same JSON, for runs without a
-  dashboard.
-- **Bridge:** publishes `/map_fenced` (`nav_msgs/OccupancyGrid`), the SLAM map with every cell
-  outside the fence set to 100 (occupied). The explorer reads it (`costmap_topic: /map_fenced`),
-  so it sees no frontier outside. It also publishes `/keepout_mask`, the fence as an occupancy
-  mask (100 outside, 0 inside), for Nav2's KeepoutFilter if the navigation stack loads one.
+- `GET /api/fence`, `PUT /api/fence`, `DELETE /api/fence` with
+  `{"frame_id": "map", "lines": [[[x, y], [x, y], ...], ...]}`. Each line has 2 or more points and is
+  at least 5 cm long. An optional `polygon` (older room outlines) counts as one closed line. The
+  pipeline also takes `--fence FILE` with the same JSON, and
+  `python -m ultron.pipeline fence --line "x,y x,y"` adds a line from the terminal.
+- **Bridge:** publishes `/map_fenced` (`nav_msgs/OccupancyGrid`), the SLAM map with every line drawn
+  in as a wall of occupied cells, 3 to 5 cells thick. The explorer reads it
+  (`costmap_topic: /map_fenced`). explore_lite's frontier search grows from the robot through free
+  cells only (4-connected; `frontier_search.cpp`), so no frontier beyond a closed line is ever found.
+  `tests/test_bridge_exploration.py` replays that search on a room with an open door. The bridge also
+  publishes `/keepout_mask` (100 on a line, 0 elsewhere) for a Nav2 KeepoutFilter. None is
+  configured, deliberately: operator goals may cross.
 - **Pipeline goal gate** (`pipeline/gate.py`): a goal is sent only if all of these hold:
-  - it lies inside the fence, by at least the robot's clearance;
-  - it is known free in the latest dashboard map, with that clearance;
+  - it is not within the robot's clearance of a line;
+  - it is known free in the latest dashboard map, and reachable from the robot in that map with
+    every line cut in as a wall (refused as "beyond a no-cross line"; without a map, a goal whose
+    straight way from the robot crosses a line is refused);
   - it is clear of every known object's footprint, inflated by clearance (ladders on the floor
     included).
 
-  A rejected goal makes the pipeline try another side; it is never sent.
-- **Pipeline objects:** a sighting whose position falls outside the fence is dropped before it
-  becomes an object (reflections, things seen through glass).
+  A rejected goal makes the pipeline try another side; it is never sent. An object whose views all
+  lie beyond a line is let go at once ("no reachable view") and the explorer resumes.
+- **A line must be sealed:** a line that stops short of a wall leaves a gap the frontier search
+  slips through. The live page rings every line end with no mapped wall within 0.35 m along the line
+  and says so. Overshoot into the walls, and redraw lines after a SLAM restart (new map, new frame).
 
 ## Not covered by this contract: obstacles Nav2 cannot see
 
@@ -133,11 +147,11 @@ followed exactly:
   `async_cancel_all_goals()` in `stop()`, and its destructor calls `stop()`, so stopping the node cancels
   every goal on the Nav2 action server anyway. A late `ACCEPTED` for a cancelled goal is refused (409).
 - **FINISHING** refuses goals with 409 `exploring`, like STARTING and RESUMING.
-- **Fence extras:** `DELETE /api/fence` clears it; `python -m ultron.dashboard --fence FILE` loads one at
+- **Line extras:** `DELETE /api/fence` clears them; `python -m ultron.dashboard --fence FILE` loads them at
   start-up (the dashboard keeps it in memory only, so pass it again after a restart). `/api/live` carries
-  it and the live page draws it. The fence's `frame_id` must equal the SLAM map's frame; otherwise the
-  bridge warns and publishes the map unfenced. `scripts/dashboard.sh live` passes `EXPLORE_COMMAND` from the
-  environment to the bridge. With no fence, `/map_fenced` is the map unchanged and
+  it and the live page draws it. The lines' `frame_id` must equal the SLAM map's frame; otherwise the
+  bridge warns and publishes the map without them. `scripts/dashboard.sh live` passes `EXPLORE_COMMAND` from the
+  environment to the bridge. With no lines, `/map_fenced` is the map unchanged and
   `/keepout_mask` all 0, so an explorer reading `/map_fenced` still works.
 - **The explorer reads `/map_fenced`.** The bridge's default `explore_command` is
   `ros2 run explore_lite explore --ros-args -p use_sim_time:=false -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false`

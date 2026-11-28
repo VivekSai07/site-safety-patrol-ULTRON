@@ -22,7 +22,7 @@ from .inspection import Inspection
 from .keyframes import KeyframeStore
 from .navigate import ContractNavigator, DashboardNavigator, Exploration, Operator, Passive, free_space, http_json
 from .objects import ObjectMap
-from .gate import DashboardMap, Fence, Gate
+from .gate import DashboardFence, DashboardMap, Fence, Gate
 from .online import OnlinePatrol, stdin_commands
 from .survey import Survey
 from .sweep import Sweep
@@ -85,21 +85,16 @@ def build_survey(args, store, vlm, sweep_workers=None):
     folder = object_folder(args)
     checked = vlm and not args.no_verify  # sweep objects are announced only once verified
     sweep = Sweep(VlmDetector(vlm), **({"workers": sweep_workers} if sweep_workers else {})) if checked and not args.no_sweep and args.detector != "vlm" else None
-    survey = Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
-                    load_calibration(args), args.interval, args.min_sharpness,
-                    verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep)
-    survey.fence = load_fence(args)
-    if survey.fence:
-        survey.inside = survey.fence.contains  # objects beyond the fence are reflections or behind glass
-        store.emit("fence", polygon=survey.fence.polygon)
-    return survey
+    return Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
+                  load_calibration(args), args.interval, args.min_sharpness,
+                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep)
 
 
 def build_gate(args, survey, navigator, saved_map=None):
     """Where goals may go: inside the fence, known free and reachable in the dashboard's map (or
     free in the saved map), clear of known objects. Also filters the focus guidance without a navigator."""
     moving = navigator is not None and getattr(navigator, "moves", False)
-    return Gate(survey.fence, DashboardMap(args.dashboard) if args.dashboard and not saved_map else None,
+    return Gate(load_fence(args, survey.store), DashboardMap(args.dashboard) if args.dashboard and not saved_map else None,
                 survey.objects, clearance=getattr(args, "clearance", 0.45), also=saved_map,
                 require_map=moving and not getattr(args, "no_map_check", False))
 
@@ -192,16 +187,21 @@ def command_patrol(args):
     command_status(args)
 
 
-def load_fence(args):
-    """The room's fence: --fence FILE, else the dashboard's (`/api/fence`), else none (warned)."""
-    if args.fence:
-        return Fence.load(args.fence)
+def load_fence(args, store=None):
+    """The operator's no-cross lines (door, glass): --fence FILE, else the dashboard's (`/api/fence`,
+    re-read during the run, so a line drawn later counts too), else none. Objects are never filtered
+    by them; only where the pipeline sends the robot is."""
+    if getattr(args, "fence", None):
+        fence = Fence.load(args.fence)
+        if store:
+            store.emit("fence", **fence.to_json())
+        return fence
     if args.dashboard:
-        status, answer = http_json(args.dashboard, timeout=3)("GET", "/api/fence")
-        if status == 200 and answer and answer.get("polygon"):
-            return Fence.from_json(answer)
-    print("WARNING: no fence: goals and objects are not kept inside the room (lidar sees through windows)",
-          flush=True)
+        fence = DashboardFence(args.dashboard)
+        if fence() is None:
+            print("NOTE: no no-cross line drawn on the dashboard yet: draw one across the door before "
+                  "exploring (the pipeline picks it up when it appears)", flush=True)
+        return fence
     return None
 
 
@@ -234,8 +234,10 @@ def command_online(args):
     checked by the vision model, collected until the robot is done with it, then read on a worker
     thread while the survey goes on to the next one. Leftovers are inspected when the stream ends."""
     store, mission, vlm = Store(args.data), args.mission or "PATROL-" + uuid.uuid4().hex[:6], build_vlm(args)
-    # One sweep call at a time: the online checks and reads share the vision model with it.
-    survey = build_survey(args, store, vlm, sweep_workers=1)
+    # A local model server answers one call at a time: there the sweep takes one at a time too, so
+    # the online checks and reads still get the model. A hosted API takes them side by side.
+    local = vlm is not None and "api.openai.com" not in getattr(vlm, "base_url", "api.openai.com")
+    survey = build_survey(args, store, vlm, sweep_workers=1 if local else None)
     publisher = connect_dashboard(store, args, mission)
     print_events(store, quiet={"look"} if args.navigator == "operator" else ())
     # operator: a person drives by teleop, follows the `focus` events and types n when done with one
@@ -260,19 +262,22 @@ def command_online(args):
 
 
 def command_fence(args):
-    """Set the room's fence: corners typed (--polygon "x,y x,y ...") or taken from where the robot
-    stands (--from-robot: drive it to each corner, press Enter; empty line + d to finish). Saved to
-    --out and, with --dashboard, to the dashboard (PUT /api/fence), where the bridge and every
-    pipeline run pick it up. Stand inside the glass: the gate keeps goals a clearance inside it."""
-    points = []
-    if args.polygon:
-        points = [[float(v) for v in pair.split(",")] for pair in args.polygon.split()]
-    elif args.from_robot:
+    """Draw no-cross lines (also on the dashboard's live map: "No-cross line"): --line "x,y x,y ..."
+    (repeatable; across the door, overshooting into both walls), --from-robot (drive to each end of a
+    line and press Enter) or a closed --polygon. Added to the dashboard's lines (PUT /api/fence), where
+    the bridge (explorer map) and every pipeline run pick them up; --replace drops the old ones first.
+    Saved to --out as well."""
+    def parse(text):
+        return [[float(v) for v in pair.split(",")] for pair in text.split()]
+
+    lines = [parse(text) for text in args.line or []]
+    polygon = parse(args.polygon) if args.polygon else None
+    if args.from_robot:
         if not args.dashboard:
             sys.exit("--from-robot needs --dashboard URL (the robot's pose comes from there)")
-        call = http_json(args.dashboard, timeout=3)
+        call, points = http_json(args.dashboard, timeout=3), []
         while True:
-            reply = input(f"{len(points)} corners. Drive to the next corner and press Enter (d + Enter: done): ")
+            reply = input(f"{len(points)} points. Drive to the next point of the line and press Enter (d + Enter: done): ")
             if reply.strip().lower() == "d":
                 break
             status, live = call("GET", "/api/live")
@@ -281,9 +286,14 @@ def command_fence(args):
                 print("No robot pose on the dashboard (is a mission running and the bridge connected?)")
                 continue
             points.append([round(pose["x"], 2), round(pose["y"], 2)])
-            print(f"corner {len(points)}: {points[-1]}")
-    fence = Fence(points)  # raises with fewer than 3 points
-    data = {"frame_id": "map", "polygon": [list(p) for p in fence.polygon]}
+            print(f"point {len(points)}: {points[-1]}")
+        lines.append(points)
+    old = {}
+    if args.dashboard and not args.replace:
+        status, answer = http_json(args.dashboard, timeout=5)("GET", "/api/fence")
+        old = answer if status == 200 and answer else {}
+    fence = Fence(polygon or old.get("polygon"), "map", (old.get("lines") or []) + lines)  # raises if empty
+    data = fence.to_json()
     if args.out:
         Path(args.out).write_text(json.dumps(data, indent=1))
         print(f"saved {args.out}")
@@ -351,8 +361,8 @@ def main(argv=None):
     common.add_argument("--language", default="German")
     common.add_argument("--replay", help="recorded model answers instead of a model")
     common.add_argument("--no-cache", action="store_true")
-    common.add_argument("--fence", help="room polygon JSON {frame_id, polygon: [[x, y], ...]} in the map frame "
-                                        "(default: the dashboard's): no goal or object outside it")
+    common.add_argument("--fence", help="no-cross lines JSON {frame_id, lines: [[[x, y], ...], ...], polygon?} in the "
+                                        "map frame (default: the dashboard's, re-read during the run): no goal beyond them")
     common.add_argument("--imgsz", type=int, help="detector input size (default $ULTRON_DETECTOR_IMGSZ or 640); "
                                                   "1280 finds a lying ladder but split objects on the hall bag")
     common.add_argument("--no-glass-guard", action="store_true",
@@ -409,10 +419,12 @@ def main(argv=None):
 
     commands.add_parser("status", parents=[common], help="list the object map").set_defaults(action=command_status)
 
-    room = commands.add_parser("fence", help="set the room polygon no goal or object may lie outside")
-    room.add_argument("--polygon", help='corners in the map frame, "x,y x,y x,y ..."')
-    room.add_argument("--from-robot", action="store_true", help="take each corner from the robot's pose on the dashboard")
-    room.add_argument("--dashboard", help="URL of the dashboard: the fence is stored there")
+    room = commands.add_parser("fence", help="draw no-cross lines (door, glass) exploration never steers past")
+    room.add_argument("--line", action="append", help='a line in the map frame, "x,y x,y ...", overshooting into the walls')
+    room.add_argument("--polygon", help='a closed line, "x,y x,y x,y ..."')
+    room.add_argument("--from-robot", action="store_true", help="take each point of a line from the robot's pose")
+    room.add_argument("--replace", action="store_true", help="drop the dashboard's lines first")
+    room.add_argument("--dashboard", help="URL of the dashboard: the lines are stored there")
     room.add_argument("--out", help="also save it as JSON (for --fence FILE)")
     room.set_defaults(action=command_fence)
 

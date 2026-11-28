@@ -12,8 +12,10 @@ The dashboard has no user authentication, including on localhost.
   exploration:      Start launches the explore node (`explore_command`) as a child process, Pause / Resume
                     publish explore/resume false / true, Finish stops the node; each step is confirmed to
                     the dashboard (EXPLORING, PAUSED, MAPPED, or FAILED with why).
-  fence:            /map_fenced (the map with everything outside the dashboard's fence occupied, for the
-                    explorer's costmap_topic) and /keepout_mask (for Nav2's KeepoutFilter).
+  no-cross lines:   /map_fenced (the map with the dashboard's no-cross lines, `fence`, drawn in as occupied
+                    walls, for the explorer's costmap_topic: no frontier beyond a closed line) and
+                    /keepout_mask (the lines, for a Nav2 KeepoutFilter if one is configured). Goals set by
+                    the operator are not checked against the lines: that is the operator's call.
   obstacles:        the dashboard's object footprints as /ultron/object_obstacles (PointCloud2).
 
 A new dashboard goal cancels the running one, like RViz's 2D Goal Pose. Goals that existed before the
@@ -44,8 +46,8 @@ from sensor_msgs.msg import PointCloud2, PointField
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from ultron.dashboard.ros_link import (ACTION_STATUS, Dashboard, Explorer, explore_on_connect, explore_request, fence_mask,
-                                       fenced_grid, goal_tolerance, grid_png, keepout_grid, obstacle_cloud,
+from ultron.dashboard.ros_link import (ACTION_STATUS, Dashboard, Explorer, explore_on_connect, explore_request,
+                                       barrier_mask, barrier_segments, fenced_grid, goal_tolerance, grid_png, keepout_grid, obstacle_cloud,
                                        quaternion_from_yaw, yaw_from_quaternion)
 
 try:  # explore/status; not installed everywhere, then the explorer's state is inferred from its process
@@ -390,7 +392,7 @@ class DashboardBridge(Node):
 
     # fence and obstacles ---------------------------------------------------------------------
     def publish_fenced(self):
-        """/map_fenced and /keepout_mask, whenever the map or the fence changed."""
+        """/map_fenced and /keepout_mask, whenever the map or the no-cross lines changed."""
         with self.lock:
             msg, fence, dirty = self.slam_map, self.fence, self.fence_dirty
             self.fence_dirty = False
@@ -401,15 +403,16 @@ class DashboardBridge(Node):
             self.get_logger().warning(f"fence is in {fence['frame_id']}, the map in {msg.header.frame_id}: "
                                       'fence ignored', throttle_duration_sec=30.0)
             fence = None
-        if fence:
+        segments = barrier_segments(fence)
+        if segments:
             key = (info.width, info.height, info.resolution, info.origin.position.x, info.origin.position.y,
-                   tuple(map(tuple, fence['polygon'])))
+                   tuple(segments))
             if key != self.mask_key:
                 self.mask_key = key
-                self.mask = fence_mask(info.width, info.height, info.resolution, info.origin.position.x,
-                                       info.origin.position.y, fence['polygon'])
+                self.mask = barrier_mask(info.width, info.height, info.resolution, info.origin.position.x,
+                                         info.origin.position.y, segments)
             data, keepout = fenced_grid(msg.data, self.mask), keepout_grid(self.mask)
-        else:  # no fence: the explorer still reads /map_fenced, so pass the map through
+        else:  # no lines: the explorer still reads /map_fenced, so pass the map through
             data, keepout = list(msg.data), [0] * (info.width * info.height)
         fenced, mask = OccupancyGrid(header=msg.header, info=info), OccupancyGrid(header=msg.header, info=info)
         fenced.data, mask.data = data, keepout

@@ -205,6 +205,9 @@ class OnlinePatrol:
         """Wait for the navigator and the reader, then let the ordinary inspection settle the survey
         (merge fragments, judge missing objects, announce the rest) and inspect what is left: objects
         beside one of their kind are announced only then, and none should fare worse than offline."""
+        # what the glass filters dropped in this run, in full (the live events count only to 1, 10, 100, ...)
+        self.store.emit("detections_dropped", detector=dict(getattr(self.survey.detector, "dropped", None) or {}),
+                        survey=dict(self.survey.doubted))
         if self.pause:
             self._end_pause("patrol ended")
         if self.goal:

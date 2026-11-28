@@ -110,17 +110,17 @@ def main():
     bridge = start_bridge()
     check('bridge uploads the map', wait(lambda: call('GET', '/api/map')[1], 20))
 
-    # fence -> /map_fenced, /keepout_mask (map: 60 x 40 cells of 0.1 m from (-1, -1))
-    status, _ = call('PUT', '/api/fence', {'frame_id': 'map', 'polygon': [[0, 0], [3, 0], [3, 2], [0, 2]]})
-    check('fence accepted', status == 200, status)
+    # no-cross line -> /map_fenced, /keepout_mask (map: 60 x 40 cells of 0.1 m from (-1, -1))
+    status, _ = call('PUT', '/api/fence', {'frame_id': 'map', 'lines': [[[2.0, -1.5], [2.0, 3.5]]]})
+    check('no-cross line accepted', status == 200, status)
 
     def fenced():
         m, k = node.latest.get('/map_fenced'), node.latest.get('/keepout_mask')
         if not (m and k):
             return None
-        inside, outside = 15 * 60 + 15, 5 * 60 + 5  # cells at (0.55, 0.55) and (-0.45, -0.45)
-        return m.data[inside] == 0 and m.data[outside] == 100 and k.data[inside] == 0 and k.data[outside] == 100
-    check('/map_fenced and /keepout_mask follow the fence', wait(fenced, 10))
+        off, on = 15 * 60 + 15, 20 * 60 + 30  # cells at (0.55, 0.55) and (2.05, 1.05), on the line
+        return m.data[off] == 0 and m.data[on] == 100 and k.data[off] == 0 and k.data[on] == 100
+    check('/map_fenced and /keepout_mask carry the line as a wall', wait(fenced, 10))
 
     # rung 2: manual goal with Nav2 there
     status, g = set_goal()
@@ -234,7 +234,9 @@ def main():
     print(f"explore/status path: {'on (explore_lite_msgs)' if have_status else 'off (no explore_lite_msgs)'}", flush=True)
     if have_status:
         # nothing left to explore: explore_lite says complete and returning in one burst; the page must say MAPPED
-        call('PUT', '/api/fence', {'frame_id': 'map', 'polygon': [[50, 50], [51, 50], [51, 51]]})  # off the map
+        # lines 0.25 m apart over the whole map: every cell is on one (the fake explorer takes any free cell)
+        call('PUT', '/api/fence', {'frame_id': 'map', 'lines': [[[-1.5, -1.0 + 0.25 * i], [5.5, -1.0 + 0.25 * i]]
+                                                                for i in range(17)]})
         time.sleep(3)
         ask('start')
         ex = wait_state('MAPPED', 30)

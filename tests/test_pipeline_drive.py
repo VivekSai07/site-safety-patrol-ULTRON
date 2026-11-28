@@ -1,4 +1,4 @@
-"""Where the pipeline may send the robot (gate, fence) and when (operator first, pause the explorer)."""
+"""Where the pipeline may send the robot (gate, no-cross lines) and when (operator first, pause the explorer)."""
 import math
 import unittest
 
@@ -11,17 +11,20 @@ from ultron.pipeline.navigate import DashboardNavigator, Exploration
 from ultron.pipeline.online import OnlinePatrol
 
 A = (5.0, 5.0)
-ROOM = Fence([[0, 0], [10, 0], [10, 10], [0, 10]])
+DOOR = Fence(lines=[[[6.0, 3.6], [6.0, 6.4]]])   # across the door at x = 6 (y 4.5 to 5.5), into both jambs
 
 
-def room_map(wall_x=None):
-    """10 x 10 m free room at 0.1 m, walls around, unknown outside; optional wall across at x."""
+def room_map(wall_x=None, door=None):
+    """10 x 10 m free room at 0.1 m, walls around, unknown outside; optional wall across at x, with an
+    open door between door = (y0, y1)."""
     pixels = np.full((120, 120), 205, dtype=np.uint8)          # 12 m square from (-1, -1), unknown
     pixels[10:110, 10:110] = 254                               # the room is free ...
     pixels[10:110, [10, 109]] = 0                              # ... between walls
     pixels[[10, 109], 10:110] = 0
     if wall_x is not None:
         pixels[:, int((wall_x + 1) / 0.1)] = 0
+        if door:
+            pixels[int((door[0] + 1) / 0.1):int((door[1] + 1) / 0.1), int((wall_x + 1) / 0.1)] = 254
     return GridMap(pixels[::-1], 0.1, (-1.0, -1.0), seq=1)     # PNG rows: top = highest y
 
 
@@ -62,11 +65,37 @@ class FakeDashboard:
 
 
 class GateTest(Workspace):
-    def test_outside_the_fence_or_near_its_edge_is_refused(self):
-        gate = Gate(ROOM, clearance=0.5)
-        self.assertEqual(gate.check(5, 5), (True, ""))
-        self.assertEqual(gate.check(12, 5)[1], "outside the fence")
-        self.assertEqual(gate.check(9.8, 5)[1], "outside the fence")  # inside, but closer than the clearance
+    def test_beyond_a_door_line_or_on_it_is_refused_on_this_side_free(self):
+        gate = Gate(DOOR, grid=lambda: room_map(wall_x=6.0, door=(4.5, 5.5)), clearance=0.4)
+        gate.robot = (2.0, 5.0, 0.0)
+        self.assertEqual(gate.check(4.0, 5.0), (True, ""))
+        self.assertEqual(gate.check(8.0, 5.0)[1], "beyond a no-cross line")   # through the door
+        self.assertEqual(gate.check(6.2, 5.0)[1], "on a no-cross line")
+        gate.fence = None                                                     # no line: the door is open
+        self.assertEqual(gate.check(8.0, 5.0), (True, ""))
+
+    def test_lines_drawn_on_the_dashboard_count_from_when_they_appear(self):
+        lines = [None]
+        gate = Gate(lambda: lines[0], grid=lambda: room_map(wall_x=6.0, door=(4.5, 5.5)), clearance=0.4)
+        gate.robot = (2.0, 5.0, 0.0)
+        self.assertTrue(gate(8.0, 5.0))
+        lines[0] = DOOR
+        self.assertFalse(gate(8.0, 5.0))
+
+    def test_without_a_map_a_goal_across_a_line_is_refused(self):
+        gate = Gate(DOOR, clearance=0.4)
+        gate.robot = (2.0, 5.0, 0.0)
+        self.assertEqual(gate.check(8.0, 5.0)[1], "beyond a no-cross line")
+        self.assertTrue(gate(8.0, 9.0))    # passes beside the line's end: only the map can tell (a wall)
+
+    def test_a_polygon_from_older_runs_is_a_closed_line(self):
+        room = Fence.from_json({"frame_id": "map", "polygon": [[0, 0], [10, 0], [10, 10], [0, 10]]})
+        self.assertEqual(len(room.segments), 4)
+        gate = Gate(room, clearance=0.5)
+        gate.robot = (5.0, 5.0, 0.0)
+        self.assertTrue(gate(5, 5))
+        self.assertEqual(gate.check(12, 5)[1], "beyond a no-cross line")
+        self.assertEqual(gate.check(9.8, 5)[1], "on a no-cross line")
 
     def test_unknown_occupied_and_cut_off_space_is_refused(self):
         gate = Gate(grid=lambda: room_map(wall_x=6.0), clearance=0.4)
@@ -96,11 +125,10 @@ class GateTest(Workspace):
         distance = math.dist((north_east[0].x, north_east[0].y), ladder.position)
         self.assertAlmostEqual(distance, 2.2, places=1)  # not the middle of the 2-4.5 m range
 
-    def test_a_sighting_outside_the_fence_never_becomes_an_object(self):
-        self.survey.inside = Fence([[0, 0], [4, 0], [4, 10], [0, 10]]).contains  # A (5, 5) lies beyond it
+    def test_a_sighting_beyond_a_line_still_becomes_an_object(self):
         for stamp in range(3):
-            self.see("ladder", A, 4, 3.0, float(stamp))
-        self.assertEqual((self.objects.all(), self.survey.outside), ([], 3))
+            self.see("ladder", (8.0, 5.0), 4, 3.0, float(stamp))   # seen through the door from (5, 5)
+        self.assertEqual([o.kind for o in self.objects.all()], ["ladder"])
 
 
 class DriveTest(Workspace):
@@ -196,6 +224,21 @@ class DriveTest(Workspace):
         self.assertNotIn("resume", dashboard.actions)  # not ours to resume
         self.assertIn("exploration_pause_taken", self.kinds())
 
+    def test_a_ladder_beyond_the_door_line_is_let_go_at_once_and_the_explorer_resumed(self):
+        dashboard = FakeDashboard(exploring=True)
+        gate = Gate(DOOR, grid=lambda: room_map(wall_x=6.0, door=(4.5, 5.5)), clearance=0.4)
+        online = self.online(dashboard, exploration=True, gate=gate)
+        beyond = (8.0, 5.0)
+        for stamp in range(12):
+            self.step(online, side=4, stamp=float(stamp), target=beyond)   # robot at (5, 5), looking through
+            self.now[0] += 1.0
+        self.assertEqual([o.kind for o in self.objects.all()], ["ladder"])  # mapped all the same
+        self.assertFalse([g for g in dashboard.posted if g["x"] > 6.0], "no goal beyond the line")
+        if "pause" in dashboard.actions:
+            self.assertIn("resume", dashboard.actions)                     # not held until the pause cap
+        self.assertLess(self.now[0], online.pause_cap)
+        online.finish()
+
     def test_the_pause_has_a_cap(self):
         dashboard = FakeDashboard(exploring=True, arrive=False)  # views never come in
         online = self.online(dashboard, exploration=True, pause_cap=10.0)
@@ -209,7 +252,7 @@ class DriveTest(Workspace):
 
     def test_an_object_whose_views_stop_growing_is_read_in_a_tight_room(self):
         dashboard = FakeDashboard()
-        online = self.online(dashboard, stall_seconds=5.0, gate=Gate(ROOM, grid=lambda: room_map(), clearance=0.4))
+        online = self.online(dashboard, stall_seconds=5.0, gate=Gate(None, grid=lambda: room_map(), clearance=0.4))
         online.navigator = None                    # a person drives; the robot stays near the ladder
         for stamp in range(12):
             self.step(online, stamp=float(stamp))
@@ -219,7 +262,7 @@ class DriveTest(Workspace):
 
     def test_without_a_map_yet_nothing_is_read_for_want_of_a_reachable_view(self):
         dashboard = FakeDashboard()
-        online = self.online(dashboard, gate=Gate(ROOM, grid=lambda: None, clearance=0.4, require_map=True))
+        online = self.online(dashboard, gate=Gate(None, grid=lambda: None, clearance=0.4, require_map=True))
         for stamp in range(5):
             self.step(online, stamp=float(stamp))
         self.assertNotIn("object_ready", self.kinds())
@@ -243,7 +286,7 @@ class DriveTest(Workspace):
         from ultron.pipeline.discover import Candidate
         lying = Candidate(3.0, 1.0, lying=True, cells=[[i, 5] for i in range(10, 20)])  # 0.2 m cells: x 2-4 m
         dashboard = FakeDashboard()
-        online = self.online(dashboard, gate=Gate(ROOM, clearance=0.4), candidates=lambda f: [lying],
+        online = self.online(dashboard, gate=Gate(None, clearance=0.4), candidates=lambda f: [lying],
                              obstacles=lambda cells: dashboard.call("PUT", "/api/obstacles", {"cells": cells}))
         for stamp in range(12):  # the robot looks straight at it from 2 m, many times: the camera finds nothing
             online.step(frame(f"nothing-{stamp}", (3.0, -1.0, math.pi / 2), float(stamp), depth=2.0))
@@ -366,6 +409,6 @@ class RelayCloudTest(unittest.TestCase):
             for stamp in (1.0, 1.1):
                 robot.sendall(frame_message(stamp, color, depth, (60, 60, 32, 24), (60, 60, 32, 24), np.eye(3),
                                             [0, 0, 0], pose=(1.0, 2.0, 0.5)))
-        got = list(frames)
-        self.assertEqual(got[0].cloud.tolist(), cloud.tolist())
-        self.assertIsNone(getattr(got[1], "cloud", None))
+        got = list(frames)  # one frame or both: the mailbox keeps the newest, and the cloud with it
+        clouds = [f.cloud.tolist() for f in got if getattr(f, "cloud", None) is not None]
+        self.assertEqual(clouds, [cloud.tolist()])

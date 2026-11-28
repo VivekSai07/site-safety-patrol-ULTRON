@@ -104,8 +104,9 @@ the object, which is right for the patrol but is not recall of those kinds.
 The hall is open on one side with people, booths and chairs, which make most of the unexplained
 candidates; the lying ones include the edges of a low paving platform, which the camera also
 boxed as "ladder lying on the floor" at 0.11–0.28. A few candidates lie beyond the hall's west and
-south walls (3 at 6 m, 5 at 10 m: the lidar sees through the interior window and doors); the fence
-must remove those. The wall-mounted kinds (alarm box, hose cabinet, extinguisher) join the wall's
+south walls (3 at 6 m, 5 at 10 m: the lidar sees through the interior window and doors). They stay
+candidates, but with a no-cross line across the door every look at them lies beyond it, so the gate
+has no goal for them and they never pause the explorer. The wall-mounted kinds (alarm box, hose cabinet, extinguisher) join the wall's
 blob by design: the candidates that explain them may be a neighbour's (the leaning ladder stands
 1.2 m from the hose cabinet).
 
@@ -136,8 +137,9 @@ Contract: [EXPLORATION_CONTRACT.md](EXPLORATION_CONTRACT.md).
 - `LidarCandidates` answers a different one: "what nearby is worth a look". It proposes looks at
   things already in sensor range, so the two work together.
 - Frontier exploration has no boundary of its own (no polygon parameter in its documented
-  options). Through a window it sees "free" space and would chase it. So it reads the fenced
-  map (`/map_fenced`), not the raw SLAM map.
+  options). Through a door or a window it sees "free" space and would chase it. So it reads
+  `/map_fenced`, the SLAM map with the operator's no-cross lines drawn in as walls: its frontier
+  search starts at the robot and never gets past a closed line.
 - Nav2 has never run on the B2, so the demo depends on neither. The ladder is: explore, then
   manual dashboard goals, then teleop. `online` behaves the same at every rung.
 
@@ -158,12 +160,14 @@ Contract: [EXPLORATION_CONTRACT.md](EXPLORATION_CONTRACT.md).
 - Only a goal Nav2 failed, or one reached without the view, marks that side as tried.
 
 **Goal gate** (`gate.py`, used by `online`, `patrol` and `inspect`). A goal goes out only if:
-- it is inside the fence (`--fence FILE` or the dashboard's), by the clearance;
-- it is known free in the dashboard's latest map and reachable from the robot through free space;
+- it is not on a no-cross line (`--fence FILE` or the dashboard's, re-read every 5 s), by the clearance;
+- it is known free in the dashboard's latest map and reachable from the robot through free space,
+  with every line cut in as a wall;
 - it is clear of every known object's footprint, a ladder lying on the floor included.
 
 Where the middle of a view's distance range is not standable (tight room), the view is placed
-nearer or farther. Sightings outside the fence are dropped before they become objects.
+nearer or farther. Objects are never dropped for lying beyond a line; one whose views all lie beyond
+it is let go at once ("no reachable view").
 
 **Done with an object** also when its views have not grown for 20 s (`--stall-seconds`), or when
 no reachable view is left. In a tight room the robot may never get 3.5 m away from an object, so
@@ -220,8 +224,8 @@ glass" as none. Qwen3-VL 8B on six hand-cut crops:
   ladder.
 
 A rejected reflection keeps collecting its later sightings as a rejected object, so it costs one
-check, not one per pass. This is the third line of defence. The fence (objects beyond the glass
-are dropped) and depth checks come first. Not yet seen through the B2's own camera and depth.
+check, not one per pass. Together with the depth checks (`lift.doubt`) this is the defence against
+reflections; the no-cross lines keep the robot from driving at them, but do not filter objects. Not yet seen through the B2's own camera and depth.
 
 ## Not verified
 

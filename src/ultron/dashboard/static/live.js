@@ -1,7 +1,8 @@
 // Live page: loads the current mission, then follows the server's event stream.
 const S = {mission: null, inspections: new Map(), confirmed: new Map(), photos: new Map(), order: [], alerts: new Map(),
   events: [], pose: null, trail: [], checklist: [], history: {}, clock: null,
-  grid: null, goal: null, goalsEnabled: false, picking: false, drag: null, frame: null, exploration: null, fence: null};
+  grid: null, goal: null, goalsEnabled: false, picking: false, drag: null, frame: null, exploration: null, fence: null,
+  drawing: null, cursor: null, deleting: false, hover: null, wall: null, loose: []};  // drawing: [[x, y], ...] of a no-cross line in progress
 const $ = id => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 const DOT = {FLAGGED: 'var(--flag-dot)', MANUAL_REVIEW: 'var(--rev-dot)', AUTOMATED_PASS: 'var(--pass-dot)', INSPECTING: 'var(--live-dot)'};
@@ -31,6 +32,7 @@ async function load() {
   S.mission = live.mission;
   S.grid = live.grid; S.goal = live.goal; S.goalsEnabled = !!live.goals_enabled;
   S.exploration = live.exploration; S.fence = live.fence;
+  loadWall(); checkWalls();
   S.inspections = new Map((live.inspections || []).map(i => [i.asset_id, i]));
   S.alerts = new Map((live.alerts || []).map(a => [a.id, a]));
   S.confirmed = new Map(); S.photos = new Map(); S.order = [];
@@ -191,8 +193,25 @@ function renderMap() {
   } else {
     map.append(svg('rect', {x: X(b[0]), y: Y(b[3]), width: b[2] - b[0], height: b[3] - b[1], 'stroke-width': 0.04}, 'fill: var(--surface); stroke: var(--map-line)'));
   }
-  if (S.fence) {  // where the robot may go: drawn inside the glass, which lidar sees through
+  if (S.fence && S.fence.polygon) {  // an older room outline: one closed no-cross line
     map.append(svg('polygon', {points: S.fence.polygon.map(([x, y]) => `${X(x)},${Y(y)}`).join(' '), fill: 'none', 'stroke-width': 0.05, 'stroke-dasharray': '0.15 0.1'}, 'stroke: var(--accent)'));
+  }
+  const lines = (S.fence && S.fence.lines) || [];
+  lines.forEach((line, i) => {
+    const hot = S.deleting && S.hover === i;
+    map.append(noCross(line, X, Y, hot ? 'opacity: 1' : S.deleting ? 'opacity: .75' : '', hot ? 0.16 : 0.08));
+    // number beside the middle of its first segment, off the line, so a wall warning can be matched to it
+    const [[x0, y0], [x1, y1]] = line, n = Math.hypot(x1 - x0, y1 - y0) || 1;
+    const lx = (x0 + x1) / 2 - 0.3 * (y1 - y0) / n, ly = (y0 + y1) / 2 + 0.3 * (x1 - x0) / n;
+    const label = svg('text', {x: X(lx), y: Y(ly), 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 0.32,
+      'font-weight': 700, 'stroke-width': 0.08, 'paint-order': 'stroke'}, 'fill: var(--line-nocross); stroke: var(--surface)');
+    label.textContent = String(i + 1);
+    map.append(label);
+  });
+  for (const [x, y] of S.loose) map.append(svg('circle', {cx: X(x), cy: Y(y), r: 0.3, fill: 'none', 'stroke-width': 0.07}, 'stroke: var(--line-loose)'));
+  if (S.drawing) {
+    const draft = S.cursor ? S.drawing.concat([S.cursor]) : S.drawing;
+    if (draft.length) map.append(noCross(draft, X, Y, 'opacity: .6'));
   }
   for (const k of (!S.grid && m && m.map && m.map.keepouts) || []) {
     map.append(svg('rect', {x: X(k[0]), y: Y(k[3]), width: k[2] - k[0], height: k[3] - k[1], 'stroke-width': 0.03, 'stroke-dasharray': '0.1 0.08'}, 'fill: var(--hatch); stroke: var(--muted)'));
@@ -229,14 +248,24 @@ function renderMap() {
   const done = S.goal && ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(S.goal.status);
   if (S.goal && !done) map.append(arrow(X(S.goal.x), Y(S.goal.y), S.goal.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent)'));
   if (S.drag) map.append(arrow(S.drag.sx, S.drag.sy, S.drag.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent); opacity: .6'));
-  map.classList.toggle('picking', S.picking);
+  map.classList.toggle('picking', S.picking || !!S.drawing);
+  map.classList.toggle('deleting', S.deleting);
+  map.classList.toggle('over-line', S.deleting && S.hover !== null);
   $('map-info').textContent = `${(b[2] - b[0]).toFixed(1)} × ${(b[3] - b[1]).toFixed(1)} m`;
   $('goal-btn').hidden = !S.goalsEnabled;
   $('goal-btn').setAttribute('aria-pressed', String(S.picking));
+  $('line-btn').hidden = !(S.goalsEnabled || S.grid);
+  $('line-btn').setAttribute('aria-pressed', String(!!S.drawing));
+  $('line-clear-btn').hidden = $('line-btn').hidden || !lines.length;
+  $('line-delete-btn').hidden = $('line-btn').hidden || !lines.length;
+  $('line-delete-btn').setAttribute('aria-pressed', String(S.deleting));
   renderExplore();
   const ex = S.exploration && S.exploration.state !== 'IDLE' ? t(`explore.${S.exploration.state}`) : '';
   const goal = S.goal ? `${t(`goal.${S.goal.status}`)} · ${S.goal.x.toFixed(1)} / ${S.goal.y.toFixed(1)} m` : '';
-  $('goal-info').textContent = S.exploreNote ? S.exploreNote : S.picking ? t('goal.pick') : [ex, goal].filter(Boolean).join(' · ');
+  const loose = looseNote();
+  $('goal-info').textContent = S.exploreNote ? S.exploreNote : S.drawing ? t('line.hint') : S.deleting ? t('line.delete_hint')
+    : S.picking ? t('goal.pick')
+    : [loose, ex, goal].filter(Boolean).join(' · ');
 }
 
 // Exploration (m-explore-ros2 through the ROS bridge): one button starts and finishes mapping, one pauses
@@ -316,6 +345,169 @@ function initGoalPicking() {
   map.addEventListener('pointercancel', () => { S.drag = null; scheduleRender(); });
 }
 
+// No-cross lines (a door, floor-to-ceiling glass): press "No-cross line", click points on the map
+// across the opening, overshooting into both walls; double-click, Enter or a click on the last point
+// finishes. The bridge draws them into the explorer's map as walls and the pipeline sends no goal past
+// them; goals set here by the operator may cross them (that is the operator's call).
+function noCross(line, X, Y, style, width = 0.08) {
+  const g = svg('g', {}, `stroke: var(--line-nocross); fill: var(--line-nocross); ${style}`);
+  g.append(svg('polyline', {points: line.map(([x, y]) => `${X(x)},${Y(y)}`).join(' '), fill: 'none', 'stroke-width': width,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round'}));
+  for (const [x, y] of [line[0], line[line.length - 1]]) g.append(svg('circle', {cx: X(x), cy: Y(y), r: 0.07, 'stroke-width': 0}));
+  return g;
+}
+
+function looseNote() {
+  const numbers = [...new Set(S.loose.map(p => p[2]))];
+  return numbers.map(n => t('line.loose', {n})).join(' · ');
+}
+
+function mapPoint(event) {  // SVG user units -> map frame (metres)
+  const p = svgPoint(event), {b, pad} = S.frame;
+  return [p.x + b[0] - pad, b[3] + pad - p.y];
+}
+
+function note(text) {
+  S.exploreNote = text;
+  clearTimeout(S.exploreTimer);
+  S.exploreTimer = setTimeout(() => { S.exploreNote = ''; scheduleRender(); }, 4000);
+}
+
+async function putLines(lines) {
+  const polygon = S.fence && S.fence.polygon;
+  const response = lines.length || polygon
+    ? await fetch('/api/fence', {method: 'PUT', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.assign({frame_id: (S.fence && S.fence.frame_id) || 'map'}, polygon ? {polygon} : {},
+          lines.length ? {lines} : {}))}).catch(() => null)
+    : await fetch('/api/fence', {method: 'DELETE'}).catch(() => null);
+  if (response && response.ok) {
+    S.fence = response.status === 204 ? null : await response.json();
+    checkWalls();
+    return true;
+  }
+  let detail = '';
+  if (response) {
+    const body = await response.json().catch(() => ({}));
+    detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg).join('; ') : body.detail || `HTTP ${response.status}`;
+  }
+  note(`${t('line.failed')}${detail ? `: ${detail}` : ''}`);
+  return false;
+}
+
+async function finishLine() {
+  const line = S.drawing;
+  S.drawing = null; S.cursor = null;
+  if (!line || line.length < 2) { note(t('line.short')); scheduleRender(); return; }
+  const rounded = line.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  await putLines(((S.fence && S.fence.lines) || []).concat([rounded]));
+  scheduleRender();
+}
+
+// The line (index) within LINE_PICK metres of a map point, nearest first; null if none.
+const LINE_PICK = 0.3;
+function lineAt([x, y]) {
+  let best = null, bestD = LINE_PICK;
+  ((S.fence && S.fence.lines) || []).forEach((line, i) => {
+    for (let k = 1; k < line.length; k++) {
+      const [x0, y0] = line[k - 1], [x1, y1] = line[k], dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy;
+      const u = l2 ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / l2)) : 0;
+      const d = Math.hypot(x - x0 - u * dx, y - y0 - u * dy);
+      if (d <= bestD) { best = i; bestD = d; }
+    }
+  });
+  return best;
+}
+
+function leaveModes() { S.picking = false; S.drag = null; S.drawing = null; S.cursor = null; S.deleting = false; S.hover = null; }
+
+function initLineDrawing() {
+  const map = $('map');
+  // Goal, draw and delete are one tool at a time: pressing one leaves the others.
+  $('line-btn').addEventListener('click', () => { const on = !S.drawing; leaveModes(); if (on) S.drawing = []; scheduleRender(); });
+  $('line-delete-btn').addEventListener('click', () => { const on = !S.deleting; leaveModes(); S.deleting = on; scheduleRender(); });
+  $('goal-btn').addEventListener('click', () => { S.drawing = null; S.cursor = null; S.deleting = false; S.hover = null; });
+  $('line-clear-btn').addEventListener('click', async () => {
+    if (!confirm(t('line.confirm'))) return;
+    if (await putLines([])) note(t('line.cleared'));
+    scheduleRender();
+  });
+  document.addEventListener('keydown', e => {
+    if (S.deleting && e.key === 'Escape') { leaveModes(); scheduleRender(); return; }
+    if (!S.drawing) return;
+    if (e.key === 'Escape') { S.drawing = null; S.cursor = null; scheduleRender(); }
+    else if (e.key === 'Enter') { e.preventDefault(); finishLine(); }
+    else if (e.key === 'Backspace') { e.preventDefault(); S.drawing.pop(); scheduleRender(); }
+  });
+  map.addEventListener('pointerdown', async e => {
+    if (S.deleting) {  // remove the line under the pointer, one at a time
+      e.preventDefault();
+      const i = lineAt(mapPoint(e));
+      if (i === null || !confirm(t('line.delete_confirm', {n: i + 1}))) return;
+      const lines = S.fence.lines.filter((_, k) => k !== i);
+      S.hover = null;
+      if (await putLines(lines)) note(t('line.deleted', {n: i + 1}));
+      if (!lines.length) S.deleting = false;
+      scheduleRender();
+      return;
+    }
+    if (!S.drawing) return;
+    e.preventDefault();
+    const p = mapPoint(e), last = S.drawing[S.drawing.length - 1];
+    const near = last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 0.15;
+    if (near && S.drawing.length >= 2) { finishLine(); return; }  // a click on the last point (or a double-click) ends it
+    if (!near) S.drawing.push(p);
+    scheduleRender();
+  });
+  map.addEventListener('dblclick', e => { if (S.drawing) { e.preventDefault(); finishLine(); } });
+  map.addEventListener('pointermove', e => {
+    if (S.drawing) { S.cursor = mapPoint(e); scheduleRender(); }
+    else if (S.deleting) { const i = lineAt(mapPoint(e)); if (i !== S.hover) { S.hover = i; scheduleRender(); } }
+  });
+  map.addEventListener('pointerleave', () => { if (S.drawing || S.hover !== null) { S.cursor = null; S.hover = null; scheduleRender(); } });
+}
+
+// Wall check: a line end with no mapped wall within WALL_REACH along the line (either way) lets the
+// robot slip past it. Reads the map PNG's pixels (free 254, unknown 205, occupied <= 89, row 0 = top).
+const WALL_REACH = 0.35;
+function loadWall() {
+  const g = S.grid;
+  if (!g) { S.wall = null; checkWalls(); return; }
+  if (S.wall && S.wall.seq === g.seq) return;
+  const img = new Image();
+  img.onload = () => {
+    if (!S.grid || S.grid.seq !== g.seq) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    S.wall = {seq: g.seq, width: canvas.width, height: canvas.height, data: ctx.getImageData(0, 0, canvas.width, canvas.height).data,
+      resolution: g.resolution, origin: g.origin};
+    checkWalls(); scheduleRender();
+  };
+  img.src = `/api/map.png?v=${g.seq}`;
+}
+
+function occupied(x, y) {
+  const w = S.wall, col = Math.floor((x - w.origin[0]) / w.resolution), row = w.height - 1 - Math.floor((y - w.origin[1]) / w.resolution);
+  if (col < 0 || row < 0 || col >= w.width || row >= w.height) return false;
+  return w.data[4 * (row * w.width + col)] <= 89;
+}
+
+function checkWalls() {
+  const lines = (S.fence && S.fence.lines) || [];
+  S.loose = [];
+  if (!S.wall) return;
+  lines.forEach((line, i) => {
+    for (const [end, from] of [[line[0], line[1]], [line[line.length - 1], line[line.length - 2]]]) {
+      const dx = end[0] - from[0], dy = end[1] - from[1], n = Math.hypot(dx, dy) || 1;
+      const step = S.wall.resolution / 2;
+      let anchored = false;
+      for (let s = -WALL_REACH; s <= WALL_REACH && !anchored; s += step) anchored = occupied(end[0] + s * dx / n, end[1] + s * dy / n);
+      if (!anchored) S.loose.push([end[0], end[1], i + 1]);
+    }
+  });
+}
+
 // Camera frames: fetch the newest JPEG when told one exists; never queue old frames.
 const camBusy = {};
 function showFrame(camera) {
@@ -350,10 +542,10 @@ function connect() {
   on('alert', a => { if (mine(a)) { S.alerts.set(a.id, a); scheduleRender(); } });
   on('pose', p => { if (!mine(p)) return; S.pose = p; S.trail.push([p.x, p.y]); S.clock = Math.max(S.clock || 0, p.time); scheduleRender(); });
   on('frame', f => { if (mine(f)) showFrame(f.camera); });
-  on('map', g => { S.grid = g; scheduleRender(); });
+  on('map', g => { S.grid = g; loadWall(); scheduleRender(); });
   on('goal', g => { if (!S.goal || g.seq >= S.goal.seq) { S.goal = g; scheduleRender(); } });
   on('exploration', x => { S.exploration = x; scheduleRender(); });
-  on('fence', f => { S.fence = f; scheduleRender(); });
+  on('fence', f => { S.fence = f; checkWalls(); scheduleRender(); });
   source.onerror = () => { $('live-chip').className = 'live-chip idle'; $('live-chip').textContent = '…'; };
   source.onopen = () => load();
 }
@@ -361,6 +553,7 @@ function connect() {
 (async () => {
   initChrome(render);
   initGoalPicking();
+  initLineDrawing();
   initExplore();
   S.checklist = await getJSON('/api/checklist');
   await load();

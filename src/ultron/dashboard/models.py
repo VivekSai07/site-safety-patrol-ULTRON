@@ -168,10 +168,13 @@ def _finite_points(points):
 
 
 class Fence(BaseModel):
-    """Where the robot may go and objects may be: a polygon in the map frame, the room's walls drawn
-    slightly inside the glass (lidar sees through windows, so SLAM maps free space beyond them)."""
+    """Lines the robot must not cross, in the map frame: `lines` are open polylines (a door, a stretch of
+    floor-to-ceiling glass), drawn on the live map and overshooting into the walls; `polygon` is one
+    closed line (older room outlines). Exploration is free everywhere on the robot's side. Objects are
+    never filtered by it."""
     frame_id: str = 'map'
-    polygon: list[list[float]] = Field(min_length=3, max_length=1000)
+    polygon: list[list[float]] | None = Field(None, min_length=3, max_length=1000)
+    lines: list[list[list[float]]] | None = Field(None, max_length=100)
 
     @field_validator('frame_id')
     @classmethod
@@ -181,6 +184,8 @@ class Fence(BaseModel):
     @field_validator('polygon')
     @classmethod
     def is_a_polygon(cls, value):
+        if value is None:
+            return value
         if any(len(p) != 2 for p in value):
             raise ValueError('each polygon point is [x, y] in metres')
         _finite_points(value)
@@ -188,6 +193,26 @@ class Fence(BaseModel):
         if abs(area) < 1e-6:
             raise ValueError('the polygon has no area')
         return value
+
+    @field_validator('lines')
+    @classmethod
+    def are_lines(cls, value):
+        for line in value or []:
+            if not 2 <= len(line) <= 1000 or any(len(p) != 2 for p in line):
+                raise ValueError('each line is 2 to 1000 points [x, y] in metres')
+            _finite_points(line)
+            if sum(math.dist(a, b) for a, b in zip(line, line[1:])) < 0.05:
+                raise ValueError('a line must be at least 5 cm long')
+        return value
+
+    @model_validator(mode='after')
+    def something_drawn(self):
+        if not self.polygon and not self.lines:
+            raise ValueError('a fence needs a polygon or at least one line')
+        return self
+
+    def dump(self):
+        return self.model_dump(exclude_none=True)
 
 
 class Obstacles(BaseModel):
