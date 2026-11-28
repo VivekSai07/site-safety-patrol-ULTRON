@@ -6,6 +6,8 @@
 #     Isaac run planned and walked straight over one), in a source of its own limited to 3 m, where the
 #     floor fit keeps the floor well under 5 cm; the upper band (0.3-1.6 m) reaches 6 m
 #   - ULTRON's object footprints (/ultron/object_obstacles, from the dashboard bridge) in a layer of their own
+#   - lidar points within 0.5 m of the lidar ignored: the robot's own body returns about 2000 points a scan
+#     at 0.15-0.3 m (hall bag); marked, they put the robot inside an obstacle and every plan fails
 #   - goal checker not stateful (the Isaac run had a goal reported reached 1.7 m away after another goal
 #     replaced one already within tolerance; a stateful checker that kept the first goal's state is a suspect)
 # Untested on the real robot: tune footprint, speeds and the low band there.
@@ -134,7 +136,7 @@ local_costmap:
           raytrace_max_range: 8.0
           raytrace_min_range: 0.0
           obstacle_max_range: 6.0
-          obstacle_min_range: 0.0
+          obstacle_min_range: 0.5    # the robot's own body: 0.15-0.3 m from the lidar (hall bag)
         low:                           # things lying on the floor: marked, never clears
           topic: /scan_cloud
           data_type: "PointCloud2"
@@ -143,7 +145,7 @@ local_costmap:
           clearing: false
           marking: true
           obstacle_max_range: 3.0
-          obstacle_min_range: 0.0
+          obstacle_min_range: 0.5    # the robot's own body: 0.15-0.3 m from the lidar (hall bag)
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 4.0
@@ -194,6 +196,7 @@ global_costmap:
           marking: true
           raytrace_max_range: 8.0
           obstacle_max_range: 6.0
+          obstacle_min_range: 0.5    # the robot's own body
         low:
           topic: /scan_cloud
           data_type: "PointCloud2"
@@ -202,6 +205,7 @@ global_costmap:
           clearing: false
           marking: true
           obstacle_max_range: 3.0
+          obstacle_min_range: 0.5
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
         cost_scaling_factor: 3.0

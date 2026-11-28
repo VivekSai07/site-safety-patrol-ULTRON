@@ -14,7 +14,7 @@
 # no `set -u`: ROS setup files read unset variables
 # compose passes every setting, unset ones as "": an empty OPENAI_BASE_URL or DDS profile path is not "unset"
 for name in OPENAI_API_KEY OPENAI_BASE_URL ULTRON_VLM_MODEL ULTRON_TRIAGE_MODEL ULTRON_DETECTOR_IMGSZ CYCLONEDDS_URI \
-            FASTRTPS_DEFAULT_PROFILES_FILE MISSION EXPLORE_COMMAND PIPELINE_EXTRA RELAY_EXTRA; do
+            MISSION EXPLORE_COMMAND PIPELINE_EXTRA RELAY_EXTRA; do
     [[ -z ${!name} ]] && unset "$name"
 done
 MODE=${1:-manual}
@@ -29,6 +29,9 @@ SITE=${SITE:-demo-site}
 MODELS=${ULTRON_MODELS:-/opt/ultron/models}
 mkdir -p "$LOGS" "$RUNS/data"
 cd "$REPO"
+
+SIM=${ULTRON_SIM_TIME:-0}   # 1: a recording played with --clock (scripts/robot.sh play), never on the robot
+SIMBOOL=$([[ $SIM == 1 ]] && echo true || echo false)
 
 log() { echo "$(date +%T) [launch] $*" | tee -a "$LOGS/launch.log"; }
 
@@ -48,19 +51,20 @@ run() {
 
 trap 'log "stopping"; trap - TERM INT; kill 0; wait; exit 0' TERM INT
 
-log "mode $MODE, mission $MISSION, dashboard :$PORT, relay :$RELAY, ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}, RMW=${RMW_IMPLEMENTATION:-default}"
+log "mode $MODE$([[ $SIM == 1 ]] && echo ' (SIM TIME: recordings only)'), mission $MISSION, dashboard :$PORT, relay :$RELAY, ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}, RMW=${RMW_IMPLEMENTATION:-default}"
 
 # 1. dashboard and its ROS bridge (map, pose, goals, exploration, obstacle cloud)
 run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUNS/dashboard.sqlite" --media "$RUNS/media"
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/sites" >/dev/null 2>&1 && break; sleep 0.2; done
-EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=false -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0}
-run bridge python scripts/dashboard_bridge.py --ros-args -p dashboard_url:="http://127.0.0.1:$PORT" -p explore_command:="$EXPLORE"
+EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=$SIMBOOL -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0 -p transform_tolerance:=1.0}
+run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \
+    -p explore_command:="$EXPLORE"
 
 # 2. localisation and the map (map, auto)
 if [[ $MODE != manual ]]; then
     run odometry python scripts/robot/lidar_odometry.py --cloud "${CLOUD_TOPIC:-/scan_cloud}"
     run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$([[ $MODE == auto ]] && echo true || echo false)" \
-        cloud:="${CLOUD_TOPIC:-/scan_cloud}"
+        cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL
 fi
 
 # 3. motion: only in auto and only when asked for

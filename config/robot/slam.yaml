@@ -17,7 +17,7 @@ slam_toolbox:
     transform_publish_period: 0.05
     map_update_interval: 2.0
     resolution: 0.05
-    min_laser_range: 0.3
+    min_laser_range: 0.5          # the robot's own body is within 0.3 m of the lidar
     max_laser_range: 20.0
     minimum_time_interval: 0.0
     transform_timeout: 0.5

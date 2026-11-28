@@ -41,7 +41,7 @@ services:
       RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
       ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
       CYCLONEDDS_URI: ${CYCLONEDDS_URI:-}
-      FASTRTPS_DEFAULT_PROFILES_FILE: ${FASTRTPS_DEFAULT_PROFILES_FILE:-}
+      FASTRTPS_DEFAULT_PROFILES_FILE: ${FASTRTPS_DEFAULT_PROFILES_FILE:-/ultron/docker/robot/fastdds.xml}
       ROS_LOG_DIR: /ultron/runs/robot/logs/ros
       # launcher (scripts/robot/launch.sh)
       DASHBOARD_PORT: ${DASHBOARD_PORT:-8000}
@@ -53,3 +53,4 @@ services:
       PIPELINE_EXTRA: ${PIPELINE_EXTRA:-}
       RELAY_EXTRA: ${RELAY_EXTRA:-}
       ULTRON_MOTION: ${ULTRON_MOTION:-0}
+      ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}

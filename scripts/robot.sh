@@ -9,6 +9,7 @@
 #                                        without NAME: the launcher's log and the list
 #   scripts/robot.sh shell               a shell inside the container (ROS sourced)
 #   scripts/robot.sh play BAG [RATE]     test without the robot: play a recorded bag into the running stack
+#                                        (for map/auto start the stack with ULTRON_SIM_TIME=1: the bag's clock)
 #
 # Modes:
 #   manual  dashboard, camera relay, pipeline. The operator drives by remote; the dashboard shows objects,
@@ -83,9 +84,9 @@ case ${1:-} in
         # the topics the stack uses (the robot's own message types, e.g. rslidar packets, need not exist here)
         exec docker run --rm --network host --ipc host --user "$ULTRON_UID:$ULTRON_GID" -e HOME=/tmp -e USER=ultron \
             -e ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} -e RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp} \
-            -e ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0} -v "$bag":/bag:ro -v "$REPO":/ultron:ro \
+            -e ROS_LOCALHOST_ONLY=${ROS_LOCALHOST_ONLY:-0} -e FASTRTPS_DEFAULT_PROFILES_FILE=/ultron/docker/robot/fastdds.xml -v "$bag":/bag:ro -v "$REPO":/ultron:ro \
             --entrypoint bash "${ULTRON_IMAGE:-ultron-robot:humble}" -c \
-            "source /opt/ros/humble/setup.bash && ros2 bag play /bag --rate $rate --topics ${CLOUD_TOPIC:-/scan_cloud} \
+            "source /opt/ros/humble/setup.bash && ros2 bag play /bag --clock 50 --rate $rate --topics ${CLOUD_TOPIC:-/scan_cloud} \
              /camera_depth/head/color/image_raw /camera_depth/head/color/camera_info /camera_depth/head/depth/image_rect_raw \
              /camera_depth/head/depth/camera_info /imu/data /tf /tf_static" ;;
     *)

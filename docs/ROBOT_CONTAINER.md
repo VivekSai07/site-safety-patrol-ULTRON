@@ -89,13 +89,43 @@ TODO(jetson), still open:
 ## Testing without the robot
 
 ```bash
-ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 OPENAI_API_KEY=sk-... scripts/robot.sh up map
-ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 scripts/robot.sh play ~/data/b2_real/rosbag2_2026_11_28-00_48_42 0.5
+export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 OPENAI_API_KEY=sk-...
+ULTRON_SIM_TIME=1 scripts/robot.sh up map          # or auto; manual needs no ULTRON_SIM_TIME
+scripts/robot.sh play ~/data/b2_real/rosbag2_2026_11_28-00_48_42
 ```
 
-`play` publishes a recorded bag's camera, lidar and IMU topics into the running stack. Use your own domain
+`play` publishes a recorded bag's camera, lidar and IMU topics, and its clock, into the running stack.
+`ULTRON_SIM_TIME=1` makes every ROS node use that clock. The bag's stamps are hours old, so explore_lite and
+Nav2 would otherwise fail to find the robot's pose at "now". Never set it on the robot. Use your own domain
 id on a shared machine. For a local model instead of OpenAI, set `OPENAI_BASE_URL=http://localhost:11434/v1
 OPENAI_API_KEY=ollama ULTRON_VLM_MODEL=qwen3-vl:8b-instruct ULTRON_TRIAGE_MODEL=qwen3-vl:8b-instruct`.
+
+## What was tested, and on what
+
+On an x86 workstation (RTX 5090), with the hall recording of the real B2 played into the container, and the
+local qwen3-vl via Ollama instead of OpenAI:
+
+| Mode | Result |
+|---|---|
+| manual | 267 frames relayed; 9 objects found, 7 verified, 6 inspected, one sheet; 35 lidar candidates; mission and pose on the dashboard |
+| map | floor in every scan (lidar 0.71 m above it); odometry 11 ms a scan, loop closed to 0.4 m; slam_toolbox map of the hall on the dashboard; relay pose from TF |
+| auto | Nav2 nodes active; Start exploration -> EXPLORING; 6 goals taken by the controller (the bag's robot does not follow them, so plans then fail); nothing sent to the robot |
+
+Not tested:
+- the Jetson build;
+- the robot's own DDS setup;
+- driving: there is no motion bridge yet in this branch, and the robot never followed `/cmd_vel`.
+
+Lessons that are now in the configuration:
+- **The robot's own body:** the lidar sees it at 0.15-0.3 m, about 2000 points a scan. Nav2 and SLAM ignore
+  everything within 0.5 m of the lidar. Marked, those points put the robot inside an obstacle and no plan
+  succeeds.
+- **explore_lite pose lookups:** it asks TF for the robot pose at "now". Lidar odometry stamps its TF with the
+  scan's time, a scan period and its processing behind. The explorer waits up to 1 s (`transform_tolerance`),
+  not 0.3 s.
+- **Dropped clouds:** of the 10 Hz clouds, about 70 % reach the odometry node under full load. Between
+  containers DDS delivers all of them (measured: 10 Hz cloud, 30 Hz colour). The losses happen inside the busy
+  stack. KISS-ICP copes with them on the hall recording.
 
 ## Troubleshooting
 
