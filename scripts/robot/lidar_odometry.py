@@ -14,6 +14,7 @@ import argparse
 import math
 from pathlib import Path
 import sys
+import time
 
 import numpy as np
 import rclpy
@@ -104,15 +105,30 @@ class LidarOdometryNode(Node):
         self.origin = None            # 4x4 inverse of the first base_link pose in KISS's frame: makes odom level
         self.last = None              # (stamp, x, y, yaw) for the velocity
         self.scans = self.floors = 0
+        self.busy, self.gaps = 0.0, 0   # seconds spent on scans; scans missed (stamp gaps over 1.5 periods)
+        self.last_stamp = None
         self.create_subscription(PointCloud2, args.cloud, self.on_cloud, qos_profile_sensor_data)
         self.create_timer(10.0, self.report)
 
     def report(self):
         height = self.base_lidar[2, 3] if self.base_lidar is not None else float("nan")
         pose = f"x={self.last[1]:.2f} y={self.last[2]:.2f} yaw={self.last[3]:.2f}" if self.last else "none yet"
-        self.get_logger().info(f"{self.scans} scans, floor in {self.floors}; lidar {height:.2f} m above it; pose {pose}")
+        took = 1000 * self.busy / max(1, self.scans)
+        self.get_logger().info(f"{self.scans} scans ({took:.0f} ms each, {self.gaps} gaps in the stamps), floor in "
+                               f"{self.floors}; lidar {height:.2f} m above it; pose {pose}")
 
     def on_cloud(self, message):
+        start = time.monotonic()
+        stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
+        if self.last_stamp is not None and stamp - self.last_stamp > 0.15:  # the Helios turns at 10 Hz
+            self.gaps += 1
+        self.last_stamp = stamp
+        try:
+            self._on_cloud(message)
+        finally:
+            self.busy += time.monotonic() - start
+
+    def _on_cloud(self, message):
         try:
             points = points_of(message)
         except (ValueError, KeyError) as error:
