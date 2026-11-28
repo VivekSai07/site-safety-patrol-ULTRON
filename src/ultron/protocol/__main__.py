@@ -17,16 +17,18 @@ from .lidar import Calibration
 from .patrol import Patrol
 from .sources import open_source
 from .store import Store
-from .vlm import OpenAIVlm, ReplayVlm, VlmError
+from .vlm import TRIAGE_PROMPT, TRIAGE_SCHEMA, OpenAIVlm, ReplayVlm, VlmError, load_env
 
 
 def build_vlm(args):
     if args.replay:
         return ReplayVlm(args.replay)
+    load_env()  # OPENAI_API_KEY etc. from a git-ignored .env (ULTRON_ENV_FILE), if not set already
     vlm = OpenAIVlm(model=args.model, triage_model=args.triage_model, base_url=args.base_url,
                     cache_dir=None if args.no_cache else f"{args.data}/vlm-cache", language=args.language)
     if not vlm.api_key and "api.openai.com" in vlm.base_url:
-        sys.exit("Set OPENAI_API_KEY (or use --replay FILE / --base-url for a local model server).")
+        sys.exit("Set OPENAI_API_KEY, in the environment or a git-ignored .env (or use --replay FILE / "
+                 "--base-url for a local model server).")
     return vlm
 
 
@@ -76,8 +78,13 @@ def command_inspect(args):
 def command_check(args):
     vlm = build_vlm(args)
     from PIL import Image
-    look = vlm.triage(Frame(Image.new("RGB", (64, 64), "grey"), name="check"))
-    print(f"OK: {vlm.triage_model} answered {look}. Full readings use {vlm.model}.")
+    import time
+    picture = Frame(Image.new("RGB", (64, 64), "grey"), name="check")
+    for quick, model in ((True, getattr(vlm, "triage_model", None)), (False, getattr(vlm, "model", None))):
+        start = time.monotonic()
+        look = vlm.ask(TRIAGE_PROMPT, [picture], "triage", TRIAGE_SCHEMA, quick=quick)
+        role = "quick checks (verify, sweep)" if quick else "sheet readings"
+        print(f"OK: {model} for {role} answered in {time.monotonic() - start:.1f} s: {look}")
 
 
 def main(argv=None):

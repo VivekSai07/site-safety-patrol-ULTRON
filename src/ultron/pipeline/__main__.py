@@ -234,8 +234,10 @@ def command_online(args):
     checked by the vision model, collected until the robot is done with it, then read on a worker
     thread while the survey goes on to the next one. Leftovers are inspected when the stream ends."""
     store, mission, vlm = Store(args.data), args.mission or "PATROL-" + uuid.uuid4().hex[:6], build_vlm(args)
-    # One sweep call at a time: the online checks and reads share the vision model with it.
-    survey = build_survey(args, store, vlm, sweep_workers=1)
+    # A local model server answers one call at a time: there the sweep takes one at a time too, so
+    # the online checks and reads still get the model. A hosted API takes them side by side.
+    local = vlm is not None and "api.openai.com" not in getattr(vlm, "base_url", "api.openai.com")
+    survey = build_survey(args, store, vlm, sweep_workers=1 if local else None)
     publisher = connect_dashboard(store, args, mission)
     print_events(store, quiet={"look"} if args.navigator == "operator" else ())
     # operator: a person drives by teleop, follows the `focus` events and types n when done with one
