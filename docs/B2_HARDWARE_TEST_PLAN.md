@@ -260,6 +260,25 @@ reload and localization, and rerun the Phase 4 shadow goal with the tuned
 projection. Approve each trial separately and retain its bag, parameter
 dump, map and comparison notes locally.
 
+### Resume after the 28 November robot session
+
+Carry forward P1 offline review and the raw DDS portion of D1 when the
+operator confirms the evidence still applies. D1 remains partial pending
+ROS sensor delivery at the SLAM consumer.
+
+The WASD hardware bridge exited during startup because its caller passed
+`topic` to an `SdkVelocityNode` constructor that did not accept it. The
+isolated bridge started in record mode. Before requesting a keyboard
+retry, reconcile the caller and constructor on the exact checkout and
+exercise the same startup path with a stand-in and actuation isolated.
+Then request approval for the isolated K2 checks. Physical WASD remains
+pending the existing motion prerequisites and separate approval.
+
+The copied bag replay registered the LiDAR with slam_toolbox and logged
+a backward TF time jump. A separate run saved a partial map. Before live
+Phase 3, verify replay clock and TF consistency and inspect the resulting
+map. Record live mapping and physical Nav2 results separately.
+
 ### Slot order and evidence reuse
 
 1. Start with `sahil/sim-slam-nav2`. Run Phases 1–4 after offline preflight, including stationary
