@@ -465,8 +465,16 @@ class OnlinePatrol:
                 self.pause = None  # resumed or finished elsewhere (operator, lease run out)
                 return
             open_ = [o for o in self.pause["objects"] if o in self.tracks and self.tracks[o].state in (COLLECTING, CHECKING)]
+            # Idle under the pause: no goal under way and none to send. An object that cannot be checked (no
+            # keyframe for the vision model yet) stays COLLECTING with nothing to drive to: it must not hold the
+            # explorer until the cap (Isaac demo room: 100 s of standing still for a ladder seen only from afar).
+            if self.goal or self._next_view() is not None:
+                self.pause["busy"] = self.stamp
+            idle = self.stamp - self.pause.setdefault("busy", self.stamp) >= self.stall_seconds
             if not open_:
                 self._end_pause("views collected")
+            elif idle:
+                self._end_pause("no view to drive to")
             elif now - self.pause["since"] >= self.pause_cap:
                 self._end_pause("time cap")
             elif now - self.pause["renewed"] >= self.exploration.lease_s / 3:
