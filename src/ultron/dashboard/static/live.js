@@ -245,14 +245,14 @@ function renderMap() {
     robot.append(svg('path', {d: 'M0.18,-0.12 L0.42,0 L0.18,0.12 Z'}, 'fill: var(--live-dot)'));
     map.append(robot);
   }
-  const done = S.goal && ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(S.goal.status);
+  const done = S.goal && ['SUCCEEDED', 'REJECTED', 'FAILED', 'CANCELED'].includes(S.goal.status);
   if (S.goal && !done) map.append(arrow(X(S.goal.x), Y(S.goal.y), S.goal.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent)'));
   if (S.drag) map.append(arrow(S.drag.sx, S.drag.sy, S.drag.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent); opacity: .6'));
   map.classList.toggle('picking', S.picking || !!S.drawing);
   map.classList.toggle('deleting', S.deleting);
   map.classList.toggle('over-line', S.deleting && S.hover !== null);
   $('map-info').textContent = `${(b[2] - b[0]).toFixed(1)} × ${(b[3] - b[1]).toFixed(1)} m`;
-  $('goal-btn').hidden = !S.goalsEnabled;
+  $('goal-btn').hidden = !S.goalsEnabled || S.grid?.source === 'live_slam';
   $('goal-btn').setAttribute('aria-pressed', String(S.picking));
   $('line-btn').hidden = !(S.goalsEnabled || S.grid);
   $('line-btn').setAttribute('aria-pressed', String(!!S.drawing));
@@ -261,7 +261,7 @@ function renderMap() {
   $('line-delete-btn').setAttribute('aria-pressed', String(S.deleting));
   renderExplore();
   const ex = S.exploration && S.exploration.state !== 'IDLE' ? t(`explore.${S.exploration.state}`) : '';
-  const goal = S.goal ? `${t(`goal.${S.goal.status}`)} · ${S.goal.x.toFixed(1)} / ${S.goal.y.toFixed(1)} m` : '';
+  const goal = S.goal ? `${t(`goal.${S.goal.status}`)} · ${S.goal.x.toFixed(1)} / ${S.goal.y.toFixed(1)} m${S.goal.detail ? ` · ${S.goal.detail}` : ''}` : '';
   const loose = looseNote();
   $('goal-info').textContent = S.exploreNote ? S.exploreNote : S.drawing ? t('line.hint') : S.deleting ? t('line.delete_hint')
     : S.picking ? t('goal.pick')
@@ -314,11 +314,14 @@ function initGoalPicking() {
   $('goal-btn').addEventListener('click', () => { S.picking = !S.picking; S.drag = null; scheduleRender(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.picking) { S.picking = false; S.drag = null; scheduleRender(); } });
   map.addEventListener('pointerdown', e => {
-    if (!S.picking) return;
+    if (!S.picking || S.grid?.source === 'live_slam') return;
     e.preventDefault();
     map.setPointerCapture(e.pointerId);
     const p = svgPoint(e);
-    S.drag = {sx: p.x, sy: p.y, yaw: 0};
+    const {b, pad} = S.frame;
+    S.drag = {sx: p.x, sy: p.y, x: p.x + b[0] - pad, y: b[3] + pad - p.y,
+      yaw: 0, map_id: S.grid?.map_id, map_version: S.grid?.map_version,
+      grid_stamp_ns: S.grid?.grid_stamp_ns};
     scheduleRender();
   });
   map.addEventListener('pointermove', e => {
@@ -329,8 +332,8 @@ function initGoalPicking() {
   });
   map.addEventListener('pointerup', async () => {
     if (!S.drag) return;
-    const {b, pad} = S.frame, d = S.drag;
-    const goal = {x: d.sx + b[0] - pad, y: b[3] + pad - d.sy, yaw: d.yaw, frame_id: 'map'};
+    const {x, y, yaw, map_id, map_version, grid_stamp_ns} = S.drag;
+    const goal = {x, y, yaw, map_id, map_version, grid_stamp_ns, frame_id: 'map'};
     S.drag = null; S.picking = false;
     const response = await fetch('/api/goal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(goal)}).catch(() => null);
     if (response && response.ok) S.goal = await response.json();

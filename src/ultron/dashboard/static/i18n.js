@@ -10,7 +10,7 @@ const I18N = {
     'ladders': 'Leitern', 'report': 'Bericht', 'map': 'Lageplan',
     'goal.set': 'Ziel setzen', 'goal.pick': 'Klicken und in Blickrichtung ziehen', 'goal.failed': 'Ziel nicht gesendet',
     'goal.SENT': 'Ziel gesendet', 'goal.ACCEPTED': 'Ziel angenommen', 'goal.SUCCEEDED': 'Ziel erreicht',
-    'goal.REJECTED': 'Ziel abgelehnt', 'goal.FAILED': 'Ziel fehlgeschlagen', 'goal.CANCELED': 'Ziel abgebrochen',
+    'goal.REJECTED': 'Ziel abgelehnt',
     // patrol page, site checklists
     'p.back': '← Verlauf', 'p.none': 'Keine Patrouille gewählt', 'p.map': 'Route und Fundorte', 'p.downloads': 'Downloads',
     'p.ladders': 'Leitern', 'p.objects': 'Gefundene Objekte', 'p.checklists': 'Checklisten (nesseler)',
@@ -91,7 +91,7 @@ const I18N = {
     'ladders': 'Ladders', 'report': 'Report', 'map': 'Site map',
     'goal.set': 'Set goal', 'goal.pick': 'Click and drag toward the heading', 'goal.failed': 'Goal not sent',
     'goal.SENT': 'Goal sent', 'goal.ACCEPTED': 'Goal accepted', 'goal.SUCCEEDED': 'Goal reached',
-    'goal.REJECTED': 'Goal rejected', 'goal.FAILED': 'Goal failed', 'goal.CANCELED': 'Goal canceled',
+    'goal.REJECTED': 'Goal rejected',
     // patrol page, site checklists
     'p.back': '← History', 'p.none': 'No patrol selected', 'p.map': 'Route and finds', 'p.downloads': 'Downloads',
     'p.ladders': 'Ladders', 'p.objects': 'Objects found', 'p.checklists': 'Checklists (nesseler)',
