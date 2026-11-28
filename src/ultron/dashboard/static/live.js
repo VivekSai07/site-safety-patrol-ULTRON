@@ -245,9 +245,8 @@ function renderMap() {
     robot.append(svg('path', {d: 'M0.18,-0.12 L0.42,0 L0.18,0.12 Z'}, 'fill: var(--live-dot)'));
     map.append(robot);
   }
-  const done = S.goal && ['SUCCEEDED', 'REJECTED', 'FAILED', 'CANCELED'].includes(S.goal.status);
-  const liveMapping = S.grid?.source === 'live_slam';
-  if (S.goal && !done && !liveMapping) map.append(arrow(X(S.goal.x), Y(S.goal.y), S.goal.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent)'));
+  const done = S.goal && ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(S.goal.status);
+  if (S.goal && !done) map.append(arrow(X(S.goal.x), Y(S.goal.y), S.goal.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent)'));
   if (S.drag) map.append(arrow(S.drag.sx, S.drag.sy, S.drag.yaw, 0.7, 'stroke: var(--accent); fill: var(--accent); opacity: .6'));
   map.classList.toggle('picking', S.picking || !!S.drawing);
   map.classList.toggle('deleting', S.deleting);
@@ -319,8 +318,7 @@ function initGoalPicking() {
     e.preventDefault();
     map.setPointerCapture(e.pointerId);
     const p = svgPoint(e);
-    S.drag = {sx: p.x, sy: p.y, yaw: 0, frame: S.frame,
-      map_id: S.grid?.map_id, map_version: S.grid?.map_version};
+    S.drag = {sx: p.x, sy: p.y, yaw: 0};
     scheduleRender();
   });
   map.addEventListener('pointermove', e => {
@@ -331,9 +329,8 @@ function initGoalPicking() {
   });
   map.addEventListener('pointerup', async () => {
     if (!S.drag) return;
-    const d = S.drag, {b, pad} = d.frame;
-    const goal = {x: d.sx + b[0] - pad, y: b[3] + pad - d.sy, yaw: d.yaw, frame_id: 'map',
-      map_id: d.map_id, map_version: d.map_version};
+    const {b, pad} = S.frame, d = S.drag;
+    const goal = {x: d.sx + b[0] - pad, y: b[3] + pad - d.sy, yaw: d.yaw, frame_id: 'map'};
     S.drag = null; S.picking = false;
     const response = await fetch('/api/goal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(goal)}).catch(() => null);
     if (response && response.ok) S.goal = await response.json();
