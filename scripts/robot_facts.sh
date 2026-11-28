@@ -10,6 +10,7 @@
 # no `set -e`/`-u`: every probe may fail, and ROS setup files read unset variables
 OUT="$HOME/ultron-facts-$(date +%Y%m%d-%H%M%S).txt"
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." 2>/dev/null && pwd)"
+[ -f "$REPO/scripts/b2_check.py" ] || REPO="$HOME/ultron"   # pasted into ~ rather than run from the repo
 T() { timeout "$@"; }   # every probe is time-bounded: a hung ROS call must not hang the script
 
 section() { echo; echo "===== $*"; }
