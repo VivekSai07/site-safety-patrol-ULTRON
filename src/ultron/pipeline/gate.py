@@ -1,15 +1,16 @@
 """Goal gate: the pipeline sends a goal only where the robot may and can stand.
 
-    inside the fence     operator-drawn room polygon, by at least the robot's clearance
-                         (lidar sees through windows: SLAM calls the space beyond them free)
+    this side of a line  not within clearance of an operator-drawn no-cross line (the door, glass
+                         lidar sees through), nor beyond one: the map's free space is cut along
+                         every line before reachability is judged
     known free           every map cell within clearance is free in the latest map, none unknown
     reachable            connected to the robot through free space at that clearance
     clear of objects     no known object's footprint within clearance + margin (a ladder on the
                          floor is a footprint like any other; Nav2's costmap may not see it)
 
 A rejected goal is not sent; the caller tries another side. `Gate` is the `is_free(x, y)` of
-`coverage.missing_views`, and `check(x, y)` says why not. Also: `Fence.contains` drops sightings
-outside the room before they become objects (reflections, things seen through glass).
+`coverage.missing_views`, and `check(x, y)` says why not. Objects are never filtered by the lines:
+a ladder seen through the door is mapped, and simply has no view the robot may drive to.
 See docs/EXPLORATION_CONTRACT.md.
 """
 import io
@@ -28,42 +29,84 @@ from .objects import footprint
 FREE_AT_LEAST = 250   # PNG grey from the dashboard: free 254, unknown 205, occupied 0
 
 
-def point_in_polygon(polygon, x, y):
-    inside = False
-    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
-        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            inside = not inside
-    return inside
+def segment_distance(segment, x, y):
+    (x0, y0), (x1, y1) = segment
+    dx, dy = x1 - x0, y1 - y0
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(x - x0 - t * dx, y - y0 - t * dy)
 
 
-def distance_to_edges(polygon, x, y):
-    best = math.inf
-    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
-        dx, dy = x1 - x0, y1 - y0
-        t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)))
-        best = min(best, math.hypot(x - x0 - t * dx, y - y0 - t * dy))
-    return best
+def segments_cross(a, b, c, d):
+    """Do segments a-b and c-d cross (touching counts)?"""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d)
+    return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
 
 
 class Fence:
-    """The room polygon in the map frame."""
+    """The operator's no-cross lines in the map frame: open `lines` (a door, a stretch of glass) and,
+    from older room outlines, a closed `polygon`. Same JSON as the dashboard's /api/fence."""
 
-    def __init__(self, polygon, frame_id="map"):
-        self.polygon = [(float(x), float(y)) for x, y in polygon]
-        if len(self.polygon) < 3:
-            raise ValueError("a fence needs at least 3 points")
+    def __init__(self, polygon=None, frame_id="map", lines=()):
+        self.polygon = [(float(x), float(y)) for x, y in polygon or []]
+        if self.polygon and len(self.polygon) < 3:
+            raise ValueError("a polygon needs at least 3 points")
+        self.lines = [[(float(x), float(y)) for x, y in line] for line in lines or []]
+        if any(len(line) < 2 for line in self.lines):
+            raise ValueError("a line needs at least 2 points")
+        if not self.polygon and not self.lines:
+            raise ValueError("a fence needs a polygon or at least one line")
         self.frame_id = frame_id
+        self.segments = [(a, b) for line in self.lines for a, b in zip(line, line[1:])]
+        if self.polygon:
+            self.segments += list(zip(self.polygon, self.polygon[1:] + self.polygon[:1]))
 
     @classmethod
     def from_json(cls, data):
-        return cls(data["polygon"], data.get("frame_id", "map"))
+        return cls(data.get("polygon"), data.get("frame_id", "map"), data.get("lines"))
 
     @classmethod
     def load(cls, path):
         return cls.from_json(json.loads(Path(path).read_text()))
 
-    def contains(self, x, y, margin=0.0):
-        return point_in_polygon(self.polygon, x, y) and (margin <= 0 or distance_to_edges(self.polygon, x, y) >= margin)
+    def to_json(self):
+        data = {"frame_id": self.frame_id}
+        if self.polygon:
+            data["polygon"] = [list(p) for p in self.polygon]
+        if self.lines:
+            data["lines"] = [[list(p) for p in line] for line in self.lines]
+        return data
+
+    def distance(self, x, y):
+        return min((segment_distance(s, x, y) for s in self.segments), default=math.inf)
+
+    def crossed(self, start, end):
+        """Does the straight way from start to end cross a line? (Judges without a map; with one,
+        the cut free space decides.)"""
+        return any(segments_cross(start[:2], end[:2], a, b) for a, b in self.segments)
+
+
+class DashboardFence:
+    """The dashboard's lines (`/api/fence`), fetched again at most every `refresh` seconds, so a line
+    drawn during the patrol counts from then on. None while none is drawn."""
+
+    def __init__(self, url, refresh=5.0, clock=time.monotonic):
+        self.url, self.refresh, self.clock = url.rstrip("/"), refresh, clock
+        self._fence, self._raw, self._checked = None, None, -math.inf
+
+    def __call__(self):
+        if self.clock() - self._checked < self.refresh:
+            return self._fence
+        self._checked = self.clock()
+        try:
+            with urllib.request.urlopen(self.url + "/api/fence", timeout=3) as response:
+                raw = json.loads(response.read() or b"null")
+            if raw != self._raw:
+                self._raw, self._fence = raw, Fence.from_json(raw) if raw else None
+        except (urllib.error.URLError, OSError, ValueError, KeyError):
+            pass  # keep the last lines: a dashboard hiccup must not lift them
+        return self._fence
 
 
 class GridMap:
@@ -74,6 +117,7 @@ class GridMap:
         self.free = self.free[::-1]          # row 0 = lowest y from here on, as the OccupancyGrid
         self.resolution, self.origin, self.seq = float(resolution), (float(origin[0]), float(origin[1])), seq
         self._reach = {}                      # clearance cells -> (labels of the eroded free space)
+        self._cut = {}                        # segments -> the same map with them drawn in as walls
 
     @classmethod
     def from_png(cls, data, resolution, origin, seq=None):
@@ -92,6 +136,20 @@ class GridMap:
             standable = ndimage.binary_erosion(self.free, structure=disk, border_value=0) if cells else self.free
             self._reach[cells] = ndimage.label(standable, structure=np.ones((3, 3)))[0]
         return self._reach[cells]
+
+    def cut(self, segments):
+        """This map with the no-cross lines drawn in as walls (cached per set of lines)."""
+        key = tuple(segments)
+        if key not in self._cut:
+            from ..dashboard.ros_link import barrier_mask
+            height, width = self.free.shape
+            mask = np.frombuffer(barrier_mask(width, height, self.resolution, *self.origin, segments),
+                                 dtype=np.uint8).reshape(height, width)
+            cut = GridMap.__new__(GridMap)
+            cut.free, cut.resolution, cut.origin, cut.seq = self.free & (mask == 0), self.resolution, self.origin, self.seq
+            cut._reach, cut._cut = {}, {}
+            self._cut = {key: cut}  # one set of lines at a time
+        return self._cut[key]
 
     def standable(self, x, y, radius):
         row, col = self.cell(x, y)
@@ -139,7 +197,7 @@ class DashboardMap:
 class Gate:
     def __init__(self, fence=None, grid=None, objects=None, clearance=0.45, object_margin=0.25, require_map=False,
                  also=None):
-        self.fence = fence                  # Fence or None
+        self.fence = fence                  # Fence, callable -> Fence or None (DashboardFence), or None
         self.grid = grid                    # callable -> GridMap or None (DashboardMap), or None
         self.objects = objects              # ObjectMap: footprints of known objects are kept clear
         self.clearance = clearance          # robot half-width plus a margin, metres
@@ -161,17 +219,25 @@ class Gate:
         ok, self.reason = self._check(x, y)
         return ok, self.reason
 
+    def lines(self):
+        return self.fence() if callable(self.fence) else self.fence
+
     def _check(self, x, y):
-        if self.fence and not self.fence.contains(x, y, self.clearance):
-            return False, "outside the fence"
+        fence = self.lines()
+        if fence and fence.distance(x, y) < self.clearance:
+            return False, "on a no-cross line"
         grid = self.grid() if self.grid else None
         if grid is None and self.require_map:
             return False, "no map yet"
         if grid is not None:
-            if not grid.standable(x, y, self.clearance):
+            cut = grid.cut(fence.segments) if fence else grid
+            if not cut.standable(x, y, self.clearance):
                 return False, "not known free in the map"
-            if self.robot is not None and not grid.reachable(self.robot, x, y, self.clearance):
-                return False, "not reachable from the robot"
+            if self.robot is not None and not cut.reachable(self.robot, x, y, self.clearance):
+                beyond = fence and grid.reachable(self.robot, x, y, self.clearance)
+                return False, "beyond a no-cross line" if beyond else "not reachable from the robot"
+        elif fence and self.robot is not None and fence.crossed(self.robot, (x, y)):
+            return False, "beyond a no-cross line"
         if self.also and not self.also(x, y):
             return False, "not free in the saved map"
         near = self.too_close(x, y)

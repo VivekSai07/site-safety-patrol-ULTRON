@@ -1,12 +1,12 @@
-"""The ROS-free half of the bridge's exploration, fence and obstacle side (docs/EXPLORATION_CONTRACT.md)."""
+"""The ROS-free half of the bridge's exploration, no-cross line and obstacle side (docs/EXPLORATION_CONTRACT.md)."""
 import struct
 import sys
 import time
 import unittest
 
 try:
-    from ultron.dashboard.ros_link import (Explorer, explore_on_connect, explore_request, fence_mask, fenced_grid,
-                                           keepout_grid, obstacle_cloud)
+    from ultron.dashboard.ros_link import (Explorer, explore_on_connect, explore_request, barrier_mask, barrier_segments,
+                                           fenced_grid, keepout_grid, obstacle_cloud)
     HAVE_LINK = True
 except ImportError:  # Pillow missing
     HAVE_LINK = False
@@ -14,41 +14,90 @@ except ImportError:  # Pillow missing
 SLEEPER = f'{sys.executable} -c "import signal, sys, time; signal.signal(signal.SIGINT, lambda *a: sys.exit(0)); time.sleep(60)"'
 
 
-def inside(x, y, polygon):
-    """Brute force even-odd point-in-polygon."""
-    hit = False
-    for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
-        if (y0 <= y) != (y1 <= y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
-            hit = not hit
-    return hit
+def frontiers(grid, width, height, start):
+    """explore_lite's frontier search (m-explore-ros2 frontier_search.cpp): grow from the robot's cell
+    through cells no costlier than the current one (4-connected), and collect unknown cells next to
+    a free one. Values as in the OccupancyGrid: 0 free, 100 occupied, -1 unknown."""
+    from collections import deque
+    cost = [255 if v < 0 else 254 if v >= 100 else 0 for v in grid]
+    seen, found = {start}, set()
+    queue = deque([start])
+    while queue:
+        i = queue.popleft()
+        row, col = divmod(i, width)
+        for j, ok in ((i - width, row > 0), (i + width, row < height - 1), (i - 1, col > 0), (i + 1, col < width - 1)):
+            if not ok or j in seen:
+                continue
+            if cost[j] <= cost[i]:
+                seen.add(j)
+                queue.append(j)
+            elif cost[j] == 255:
+                found.add(j)
+    return found
+
+
+def room_and_corridor():
+    """0.1 m cells, 12 x 8 m from (0, 0): a free room x < 6 with walls, a door at x = 6 (y 3.5 to
+    4.5), a corridor beyond it mapped free to x = 9 (lidar through the door), unknown further on."""
+    width, height = 120, 80
+    grid = [-1] * (width * height)
+    for row in range(height):
+        for col in range(width):
+            x, y = (col + 0.5) / 10, (row + 0.5) / 10
+            if 0.5 < x < 6 and 0.5 < y < 7.5:
+                grid[row * width + col] = 0
+            if 6 <= x < 6.1 and 0.5 < y < 7.5:
+                grid[row * width + col] = 0 if 3.5 < y < 4.5 else 100   # the door, open
+            if 6.1 <= x < 9 and 2 < y < 6:
+                grid[row * width + col] = 0
+    for row in range(height):  # the room's own walls
+        for col in range(width):
+            x, y = (col + 0.5) / 10, (row + 0.5) / 10
+            if (0.4 < x <= 0.5 or 0.4 < y <= 0.5 or 7.5 <= y < 7.6) and x < 6.1 and 0.4 < y < 7.6:
+                grid[row * width + col] = 100
+    return grid, width, height
 
 
 @unittest.skipUnless(HAVE_LINK, 'Pillow not installed')
-class FenceTest(unittest.TestCase):
-    def check(self, width, height, res, ox, oy, polygon):
-        mask = fence_mask(width, height, res, ox, oy, polygon)
-        expected = bytearray(int(inside(ox + (i + 0.5) * res, oy + (j + 0.5) * res, polygon))
-                             for j in range(height) for i in range(width))
-        self.assertEqual(mask, expected)
-        return mask
+class NoCrossLineTest(unittest.TestCase):
+    ROBOT = 40 * 120 + 30   # (3.05, 4.05): in the room
 
-    def test_scanline_matches_brute_force(self):
-        self.check(40, 30, 0.1, -1.03, -0.51, [[0, 0], [2.02, 0.03], [1.51, 1.77], [0.13, 1.21]])
-        # L-shaped room (concave), partly off the map on the left and top
-        self.check(50, 20, 0.05, 0.01, 0.02, [[-0.5, 0.11], [1.83, 0.11], [1.83, 0.52], [0.73, 0.52], [0.73, 1.6], [-0.5, 1.6]])
-        self.check(25, 25, 0.2, -2.49, -2.51, [[0, 2.03], [-1.97, -1.5], [2.01, -1.52]])   # triangle, clockwise
-        self.check(10, 10, 0.1, 0.0, 0.0, [[5, 5], [6, 5], [6, 6]])                       # entirely off the map
+    def test_segments_of_lines_and_a_closed_polygon(self):
+        fence = {'frame_id': 'map', 'lines': [[[0, 0], [1, 0], [1, 1]]], 'polygon': [[5, 5], [6, 5], [6, 6]]}
+        self.assertEqual(len(barrier_segments(fence)), 2 + 3)
+        self.assertEqual(barrier_segments(None), [])
 
-    def test_square_room(self):
-        # 4 x 3 cells of 1 m, fence around the middle two columns: centres at x 1.5 and 2.5
-        mask = self.check(4, 3, 1.0, 0.0, 0.0, [[1.1, -1], [2.9, -1], [2.9, 9], [1.1, 9]])
-        self.assertEqual(list(mask), [0, 1, 1, 0] * 3)
-        self.assertEqual(fenced_grid([-1, 0, 50, 0] * 3, mask), [100, 0, 50, 100] * 3)
-        self.assertEqual(keepout_grid(mask), [100, 0, 0, 100] * 3)
+    def test_the_explorer_finds_no_frontier_beyond_a_door_line_and_does_with_none(self):
+        grid, width, height = room_and_corridor()
+        beyond = lambda cells: [i for i in cells if (i % width + 0.5) / 10 > 6.1]
+        self.assertTrue(beyond(frontiers(grid, width, height, self.ROBOT)), 'open door: the corridor is a frontier')
+        for line in ([[6.05, 3.0], [6.05, 5.0]],                 # straight across, into both jambs
+                     [[5.6, 3.0], [6.5, 5.2]]):                  # slanted: diagonal cells must not leak
+            mask = barrier_mask(width, height, 0.1, 0.0, 0.0, barrier_segments({'lines': [line]}))
+            fenced = fenced_grid(grid, mask)
+            self.assertEqual(beyond(frontiers(fenced, width, height, self.ROBOT)), [], line)
+
+    def test_once_across_the_robot_explores_the_far_side(self):
+        """A manual goal took the robot through the door (a ladder outside the room): from there the
+        corridor is its side and its frontiers count again."""
+        grid, width, height = room_and_corridor()
+        mask = barrier_mask(width, height, 0.1, 0.0, 0.0, barrier_segments({'lines': [[[6.05, 3.0], [6.05, 5.0]]]}))
+        corridor = 40 * 120 + 80  # (8.05, 4.05)
+        found = frontiers(fenced_grid(grid, mask), width, height, corridor)
+        self.assertTrue([i for i in found if (i % width + 0.5) / 10 > 8.5])
+
+    def test_masks(self):
+        mask = barrier_mask(10, 10, 1.0, 0.0, 0.0, [((0.5, 5.5), (9.5, 5.5))])
+        self.assertEqual(sum(mask), 30)                     # 3 cells thick across the map
+        self.assertEqual(fenced_grid([-1, 0, 50] + [0] * 97, mask)[50:53], [100, 100, 100])
+        self.assertEqual(fenced_grid([-1, 0, 50] + [0] * 97, mask)[:3], [-1, 0, 50])
+        self.assertEqual(keepout_grid(mask)[40:62:10], [100, 100, 100])
+        self.assertEqual(keepout_grid(mask)[0], 0)
 
     def test_large_map_is_quick(self):
         start = time.monotonic()
-        mask = fence_mask(1000, 1000, 0.05, -25, -25, [[-10, -8], [12, -8], [12, 9], [3, 9], [3, 4], [-10, 4]])
+        lines = [[[-10, -8], [12, -8], [12, 9]], [[3, 9], [3, 4], [-10, 4]]]
+        mask = barrier_mask(1000, 1000, 0.05, -25, -25, barrier_segments({'lines': lines}))
         fenced_grid(bytes(1000 * 1000), mask)
         self.assertLess(time.monotonic() - start, 3.0)
 

@@ -257,11 +257,11 @@ def lying(site_object):
     return bool(kind and kind.lying and band and band[1] - band[0] < kind.size[0])
 
 
-# A second line behind the operator's fence (docs/EXPLORATION_CONTRACT.md) against detections on
-# glass. On the hall recording the depth camera looks through an interior window and reads 12-18 m
+# A defence against detections on glass (with the vision model's reflection rule; the operator's
+# no-cross lines do not filter objects). On the hall recording the depth camera looks through an interior window and reads 12-18 m
 # where the wall around it is 2.5-6 m away. A reflection is matched at its mirror depth, also
 # behind the glass, or not at all; then the outline range falls back to an assumed 2.5 m, inside
-# the room, where the fence cannot catch it. Every real sighting of the hall recording passes both
+# the room. Every real sighting of the hall recording passes both
 # tests (226 with depth, at rate 8).
 # Share of the outline with depth: hall outlines 0.43 and up (ladders 0.68 and up); a rendered ladder
 # in front of glass that gives no depth 0.42-0.50 (rails, rungs and floor); a reflection on such glass

@@ -126,34 +126,49 @@ class Dashboard:
             yield from iter_sse(response)
 
 
-# Fence and obstacles (docs/EXPLORATION_CONTRACT.md) -------------------------------------------
+# No-cross lines (the fence) and obstacles (docs/EXPLORATION_CONTRACT.md) -------------------------------------------
 
-def fence_mask(width, height, resolution, origin_x, origin_y, polygon):
-    """Grid cells (row 0 = lowest y) whose centre lies inside `polygon` ([[x, y], ...], map frame):
-    a bytearray, 1 inside, 0 outside. One scanline per row (even-odd rule), so a big map stays cheap."""
+BARRIER_HALF = 0.1  # metres either side of a no-cross line that count as the line (a 2 to 5 cell thick wall)
+
+
+def barrier_segments(fence):
+    """The fence's no-cross lines as segments [((x0, y0), (x1, y1)), ...]: every open line, and the
+    polygon (older room outlines) as one closed line."""
+    segments = []
+    for line in (fence or {}).get('lines') or []:
+        segments += [(tuple(a), tuple(b)) for a, b in zip(line, line[1:])]
+    polygon = (fence or {}).get('polygon') or []
+    if len(polygon) >= 3:
+        segments += [(tuple(a), tuple(b)) for a, b in zip(polygon, polygon[1:] + polygon[:1])]
+    return segments
+
+
+def barrier_mask(width, height, resolution, origin_x, origin_y, segments, half=BARRIER_HALF):
+    """Grid cells (row 0 = lowest y) on a no-cross line: a bytearray, 1 on a line, 0 elsewhere. Each
+    line is at least 3 cells wide, so no 4- or 8-connected path slips through it between cells."""
     mask = bytearray(width * height)
-    edges = list(zip(polygon, polygon[1:] + polygon[:1]))
-    for row in range(height):
-        y = origin_y + (row + 0.5) * resolution
-        xs = sorted(x0 + (y - y0) * (x1 - x0) / (y1 - y0) for (x0, y0), (x1, y1) in edges if (y0 <= y) != (y1 <= y))
-        for a, b in zip(xs[::2], xs[1::2]):
-            # cells whose centre x = origin_x + (i + 0.5) * resolution lies in [a, b)
-            first = max(0, math.ceil((a - origin_x) / resolution - 0.5))
-            last = min(width, math.ceil((b - origin_x) / resolution - 0.5))
-            if first < last:
-                mask[row * width + first:row * width + last] = b'\x01' * (last - first)
+    reach = max(1, math.ceil(half / resolution))
+    for (x0, y0), (x1, y1) in segments:
+        steps = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / (resolution / 2)))
+        for i in range(steps + 1):
+            x, y = x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps
+            col, row = math.floor((x - origin_x) / resolution), math.floor((y - origin_y) / resolution)
+            for r in range(max(0, row - reach), min(height, row + reach + 1)):
+                c0, c1 = max(0, col - reach), min(width, col + reach + 1)
+                if c0 < c1:
+                    mask[r * width + c0:r * width + c1] = b'\x01' * (c1 - c0)
     return mask
 
 
 def fenced_grid(data, mask):
-    """The SLAM map with every cell outside the fence occupied (100): the explorer sees no frontier
-    there, so it never chases the free space lidar maps beyond the windows."""
-    return [v if inside else 100 for v, inside in zip(data, mask)]
+    """The SLAM map with every cell on a no-cross line occupied (100). The explorer's frontier search
+    grows from the robot through free cells only, so nothing beyond a closed line is a frontier."""
+    return [100 if on_line else v for v, on_line in zip(data, mask)]
 
 
 def keepout_grid(mask):
-    """The fence as an occupancy mask for Nav2's KeepoutFilter: 100 outside, 0 inside."""
-    return [0 if inside else 100 for inside in mask]
+    """The lines as an occupancy mask for Nav2's KeepoutFilter: 100 on a line, 0 elsewhere."""
+    return [100 if on_line else 0 for on_line in mask]
 
 
 OBSTACLE_HEIGHTS = (0.05, 0.3)  # a low point for a ladder on the floor, one an obstacle layer cannot miss

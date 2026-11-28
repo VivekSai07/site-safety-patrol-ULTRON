@@ -71,7 +71,7 @@ Positions are in metres in the `map` frame. `yaw` is in radians, counter-clockwi
 | `GET /api/stream` | Live events (Server-Sent Events). Each `goal` event carries the new status. |
 | `GET /api/map` / `GET /api/map.png` | Occupancy map metadata and image (from the bridge). |
 | `POST /api/exploration` `{"action": "start"}` | Exploration: `start`, `pause`, `renew`, `resume`, `finish` (see docs/EXPLORATION_CONTRACT.md). |
-| `GET/PUT /api/fence`, `GET/PUT /api/obstacles` | Where the robot may go; objects Nav2 may not see. |
+| `GET/PUT/DELETE /api/fence`, `GET/PUT /api/obstacles` | No-cross lines exploration never steers past (drawn on the live map); objects Nav2 may not see. |
 
 A goal also takes `"by": "pipeline"` (default `operator`). Every goal is refused with 409 `exploring` while
 the explorer drives, and `pausing` while it stops; pause it first. A pipeline goal is refused with

@@ -61,7 +61,7 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
             'exploration': {'seq': 0, 'state': ExplorationState.IDLE.value, 'detail': '', 'by': '', 'since': now(),
                             'lease_until': None},
             'lease': None,  # clock() time a pipeline pause runs out; None: no lease
-            'fence': None if fence is None else Fence(**fence).model_dump(), 'obstacles': None}
+            'fence': None if fence is None else Fence(**fence).dump(), 'obstacles': None}
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -390,7 +390,7 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
 
     @app.put('/api/fence')
     async def put_fence(body: Fence):
-        live['fence'] = body.model_dump()
+        live['fence'] = body.dump()
         bus.publish('fence', live['fence'])
         return live['fence']
 

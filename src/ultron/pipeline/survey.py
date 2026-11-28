@@ -156,8 +156,6 @@ class Survey:
         # Objects announced (`object_found`) in this workspace: resuming does not announce them twice.
         self.announced = {e["object"] for e in store.events(limit=None) if e["kind"] == "object_found"}
         self.seen_now = {}  # object id -> sightings in this run: a patrol reports what it saw itself
-        self.inside = None  # inside(x, y): the room's fence (gate.Fence.contains); sightings outside are dropped
-        self.outside = 0    # sightings dropped for lying outside it
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
 
     def feed(self, frame, force=False):
@@ -196,10 +194,6 @@ class Survey:
                 continue
             if not plausible(sighting):  # too far to place, or the wrong size for its kind
                 continue
-            if self.inside and sighting.position is not None and not sighting.approximate \
-                    and not self.inside(*sighting.position):
-                self.outside += 1
-                continue  # beyond the room's fence: a reflection, or something seen through the glass
             measured = sighting.position is not None and not sighting.approximate
             create, landmark = True, None
             if self.anchoring:
@@ -424,8 +418,8 @@ class Survey:
                 sighting = lift(frame, rectangle(detection), self.calibration)
                 if sighting.position is None or sighting.approximate or not plausible(sighting):
                     continue
-                if getattr(sighting, "doubt", None) or self.inside and not self.inside(*sighting.position):
-                    continue  # on or through glass, or beyond the fence: the model saw a reflection
+                if getattr(sighting, "doubt", None):
+                    continue  # on or through glass (lift.doubt): the model may have seen a reflection
                 match = self.objects.find(sighting)
                 if match is AMBIGUOUS:
                     continue

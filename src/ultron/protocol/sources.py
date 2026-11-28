@@ -27,7 +27,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 class Latest:
-    """A one-slot mailbox: writers overwrite, the reader waits for something new."""
+    """A one-slot mailbox: writers overwrite, the reader waits for something new. A lidar cloud riding on
+    an overwritten frame moves to the new one (discovery accumulates clouds: a slow reader must not lose them)."""
 
     def __init__(self):
         self._condition = threading.Condition()
@@ -35,6 +36,10 @@ class Latest:
 
     def put(self, item):
         with self._condition:
+            dropped = getattr(self._item, "cloud", None)
+            if dropped is not None:
+                mine = getattr(item, "cloud", None)
+                item.cloud = dropped if mine is None else np.concatenate([dropped, mine])
             self._item = item
             self._condition.notify()
 

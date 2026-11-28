@@ -332,10 +332,11 @@ vision model relabelled the hose cabinet an extinguisher; in 2 of 2 at 640 (with
 extra prompt) the 5 objects came out right. So 640 stays the default until the demo room is
 recorded. The lidar is the other way to find a lying ladder (below, and ONLINE.md).
 
-**Glass** (`lift.doubt`, applied in `YoloDetector`). Behind the operator's fence, which is the main
-defence, a detection is dropped when:
+**Glass** (`lift.doubt`, applied in `YoloDetector` and to the vision-model sweep). With the vision
+model's reflection rule (`verify.py`) this is the defence against reflections; the operator's no-cross
+lines only keep the robot from driving at them. A detection is dropped when:
 - its outline has depth in under 15 % of its pixels (clear glass often gives none; the range would
-  then fall back to an assumed 2.5 m, inside the room, where no fence catches it). Real outlines on
+  then fall back to an assumed 2.5 m, inside the room). Real outlines on
   the hall recording: 0.43 and up, ladders 0.68 and up; a rendered ladder in front of glass that
   gives no depth: 0.42-0.50. Neither test is applied when the whole image has depth in under half
   its pixels (sensor off, or a scene of mostly glass and dark carpet);
@@ -356,7 +357,7 @@ to 0.90 (8 of 10 over 0.5): choosing a material prompt makes reflections worse. 
 depth, so whether the B2's depth on that glass shows holes, the room behind or the mirror depth,
 and whether the sill test catches the reflections from 0.75 m, is untested: shots 2.1-2.4.
 A reflection of a ladder standing within 0.5 m of the glass is not caught (its mirror image is
-less than the gap behind the sill); the fence, drawn inside the glass, is.
+less than the gap behind the sill); the vision model's reflection rule is the only check left for it.
 
 ## Tuning itself: the vision model supervises the detector
 
