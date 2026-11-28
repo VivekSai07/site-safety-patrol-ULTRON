@@ -1,5 +1,5 @@
 # The ULTRON robot container. Use scripts/robot.sh (it sets the variables below); by hand:
-#   ULTRON_MODE=map docker compose -f docker/robot/compose.yaml up -d
+#   ULTRON_MODE=map docker compose -f docker-deploy/compose.yaml up -d
 # Host network and IPC: the container is one more ROS 2 node set next to the robot's drivers (same DDS domain, and
 # Fast DDS's shared-memory transport needs the host's /dev/shm). It runs as the host user, so files in runs/ stay
 # theirs. The repo is mounted, so `git pull` on the robot updates the code; rebuild only after a Dockerfile change.
@@ -9,10 +9,11 @@ services:
     image: ${ULTRON_IMAGE:-ultron-robot:humble}
     build:
       context: ../..
-      dockerfile: docker/robot/Dockerfile
+      dockerfile: docker-deploy/Dockerfile
       args:
         BASE: ${ULTRON_BASE:-ros:humble-ros-base}
         TORCH_INDEX: ${ULTRON_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
+        TORCH_PACKAGES: ${ULTRON_TORCH_PACKAGES:-torch torchvision}
     container_name: ultron
     command: ["${ULTRON_MODE:-manual}"]
     network_mode: host
@@ -41,7 +42,7 @@ services:
       RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
       ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
       CYCLONEDDS_URI: ${CYCLONEDDS_URI:-}
-      FASTRTPS_DEFAULT_PROFILES_FILE: ${FASTRTPS_DEFAULT_PROFILES_FILE:-/ultron/docker/robot/fastdds.xml}
+      FASTRTPS_DEFAULT_PROFILES_FILE: ${FASTRTPS_DEFAULT_PROFILES_FILE:-/ultron/docker-deploy/fastdds.xml}
       ROS_LOG_DIR: /ultron/runs/robot/logs/ros
       # launcher (scripts/robot/launch.sh)
       DASHBOARD_PORT: ${DASHBOARD_PORT:-8000}

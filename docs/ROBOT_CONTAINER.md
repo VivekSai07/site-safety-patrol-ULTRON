@@ -12,7 +12,8 @@ The container joins their ROS 2 network over the host network.
 
 ```bash
 git pull                                  # the repo is mounted into the container: no rebuild for code changes
-export OPENAI_API_KEY=sk-...              # the vision model (models and settings: config/vlm.env)
+# the vision model's key: export OPENAI_API_KEY=sk-..., or once: a line OPENAI_API_KEY=sk-... in the repo's .env
+# (git-ignored, chmod 600, copied to the robot by hand: scp .env USER@ROBOT:site-safety-patrol/). Never in the image.
 scripts/robot.sh up map                   # or manual / auto
 # dashboard: http://<robot>:8000   (from a laptop: ssh -N -L 8011:localhost:8000 USER@ROBOT, open localhost:8011)
 scripts/robot.sh status                   # processes, topic rates, dashboard
@@ -61,25 +62,37 @@ scripts/robot.sh build
 ```
 This uses `ros:humble-ros-base` and CUDA PyTorch.
 
-**Jetson (the B2's Orin).** The image must match the robot's JetPack:
-1. Check it on the robot with `cat /etc/nv_tegra_release`. Humble from apt needs JetPack 6 (L4T r36, Ubuntu
-   22.04).
-2. Build with:
-   ```bash
-   ULTRON_BASE=<L4T image> ULTRON_TORCH_INDEX=<Jetson torch index, or none> scripts/robot.sh build
-   ```
+**Jetson (the B2's Orin), JetPack 6.** On the robot, in the repo:
+```bash
+scripts/robot.sh build      # stops at once unless L4T R36 (JetPack 6) and ~30 GB free for Docker
+scripts/robot.sh check      # pass/fail: all packages load, torch runs on the GPU
+```
+Or build it on an x86 PC under emulation and copy it over: `scripts/robot.sh build-jetson`
+(steps in [docker-deploy/README.md](../docker-deploy/README.md)). All container files live in `docker-deploy/`.
 
-The build needs internet: apt, PyTorch, the pipeline's packages, explore_lite from GitHub, and the YOLOE
-weights baked into `/opt/ultron/models`. Allow 20-40 min on the Orin. It needs no internet at run time,
-except for the vision model.
+On aarch64 `build` defaults to (each overridable):
+- base `nvcr.io/nvidia/l4t-jetpack:r36.4.0` (CUDA 12.6, cuDNN 9; the Dockerfile adds the ROS apt repository);
+- torch `torch==2.11.0 torchvision==0.26.0` from `https://pypi.jetson-ai-lab.io/jp6/cu126` (`ULTRON_TORCH_INDEX`,
+  `ULTRON_TORCH_PACKAGES`). The old `pypi.jetson-ai-lab.dev` answers 410 Gone. PyPI's aarch64 torch is CPU-only;
+- cuDSS 0.7.1 (Jetson, CUDA 12, checksum-pinned) and OpenBLAS, which that torch links and JetPack lacks.
 
-TODO(jetson), still open:
-- The base image: `nvcr.io/nvidia/l4t-jetpack:r36.<x>.0` (the Dockerfile adds the ROS apt repository), or
-  a jetson-containers ROS image.
-- PyTorch: NVIDIA's Jetson wheels. Either `https://pypi.jetson-ai-lab.dev/jp6/cu126`, or the wheel from
-  NVIDIA's "PyTorch for Jetson" page. PyPI's aarch64 wheels are CPU-only.
-- Whether the robot has the NVIDIA container runtime: `docker info | grep -i runtime` must list `nvidia`.
-  Without it, YOLOE runs on the CPU, far too slow.
+The image also has Unitree's software (`docker-deploy/install_unitree.sh`, commits pinned there): the
+unitree_ros2 messages (`unitree_go`, `unitree_api`, `unitree_hg`), unitree_sdk2 (C++, `/opt/unitree_robotics`) and
+unitree_sdk2py with CycloneDDS 0.10.2. The last build step (`docker-deploy/check_image.sh`) imports everything
+and fails the build if anything is missing or torch is a CPU build.
+
+The build needs internet: apt, PyTorch, the pipeline's packages, explore_lite and Unitree from GitHub, and the
+YOLOE weights baked into `/opt/ultron/models`. Allow 20-40 min on the Orin, longer on an Orin Nano. It needs no
+internet at run time, except for the vision model.
+
+Not yet built on a Jetson (2026-11-29); checked from here: the base image tag exists, the index serves only the
+Jetson torch wheel, the libraries that wheel links (readelf), the cuDSS archive and its checksum, the ROS apt key
+(valid to 2030). The Unitree layer was built and tested on x86 Humble.
+
+Still open on the robot:
+- Whether it has the NVIDIA container runtime: `docker info | grep -i runtime` must list `nvidia`.
+  Without it, YOLOE runs on the CPU, far too slow; `check` fails.
+- Memory on an Orin Nano (8 GB shared by CPU and GPU) with YOLOE, Nav2 and SLAM together.
 - The robot's DDS settings: `ROS_DOMAIN_ID`, `RMW_IMPLEMENTATION`, and any `CYCLONEDDS_URI` its drivers use.
   `scripts/b2.sh doctor` reports them. Export the same before `scripts/robot.sh up`.
 - The lidar topic, if not `/scan_cloud` (e.g. `/rslidar_points`): `CLOUD_TOPIC=/rslidar_points`.

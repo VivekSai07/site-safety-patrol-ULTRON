@@ -1,0 +1,7 @@
+# Build context for docker-deploy/Dockerfile (BuildKit reads <Dockerfile>.dockerignore next to the Dockerfile):
+# only what it COPYs. Keeps rosbags/ (GBs), runs/, data/ and the .env with the OpenAI key out of the build.
+*
+!pyproject.toml
+!docker-deploy/install_unitree.sh
+!docker-deploy/check_image.sh
+!docker-deploy/entrypoint.sh
