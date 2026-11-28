@@ -185,7 +185,7 @@ function renderMap() {
   const b = mapBounds();
   const pad = S.grid ? 0 : 0.4, w = b[2] - b[0] + 2 * pad, h = b[3] - b[1] + 2 * pad;
   const X = x => x - b[0] + pad, Y = y => b[3] + pad - y;
-  S.frame = {b, pad};
+  S.frame = {b, pad, grid: S.grid};
   map.setAttribute('viewBox', `0 0 ${w} ${h}`);
   map.replaceChildren();
   if (S.grid) {
@@ -314,14 +314,14 @@ function initGoalPicking() {
   $('goal-btn').addEventListener('click', () => { S.picking = !S.picking; S.drag = null; scheduleRender(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.picking) { S.picking = false; S.drag = null; scheduleRender(); } });
   map.addEventListener('pointerdown', e => {
-    if (!S.picking || S.grid?.source === 'live_slam') return;
+    if (!S.picking || !S.frame || S.frame.grid?.source === 'live_slam') return;
     e.preventDefault();
     map.setPointerCapture(e.pointerId);
     const p = svgPoint(e);
-    const {b, pad} = S.frame;
+    const {b, pad, grid} = S.frame;
     S.drag = {sx: p.x, sy: p.y, x: p.x + b[0] - pad, y: b[3] + pad - p.y,
-      yaw: 0, map_id: S.grid?.map_id, map_version: S.grid?.map_version,
-      grid_stamp_ns: S.grid?.grid_stamp_ns};
+      yaw: 0, map_id: grid?.map_id, map_version: grid?.map_version,
+      grid_stamp_ns: grid?.grid_stamp_ns};
     scheduleRender();
   });
   map.addEventListener('pointermove', e => {
