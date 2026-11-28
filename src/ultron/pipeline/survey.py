@@ -109,6 +109,7 @@ class Survey:
         self.inside = None  # inside(x, y): the room's fence (gate.Fence.contains); sightings outside are dropped
         self.outside = 0    # sightings dropped for lying outside it
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
+        self._dropped_seen = {}  # reason -> the detector's dropped count last announced
 
     def feed(self, frame, force=False):
         """Process one frame. Returns the objects seen in it (empty if skipped or nothing found)."""
@@ -131,6 +132,12 @@ class Survey:
         except Exception as error:  # a failing model must not end the patrol
             self.store.emit("error", stage="detect", message=str(error))
             return []
+        # The detector's own glass guard drops silently: announce its counts like the survey's (1, 10, 100, ...)
+        for reason, count in (getattr(self.detector, "dropped", None) or {}).items():
+            before = self._dropped_seen.get(reason, 0)
+            if any(before < n <= count for n in (1, 10, 100, 1000)):
+                self.store.emit("detection_doubted", reason=reason, count=count, by="detector")
+            self._dropped_seen[reason] = count
         seen = []
         # Detections the tracker already knows go first, so a newcomer cannot take their object.
         for detection in sorted(detections, key=lambda d: d.track not in self._tracks):
@@ -146,6 +153,9 @@ class Survey:
             if self.inside and sighting.position is not None and not sighting.approximate \
                     and not self.inside(*sighting.position):
                 self.outside += 1
+                if self.outside in (1, 10, 100, 1000):
+                    self.store.emit("sighting_outside_fence", count=self.outside, object_kind=detection.kind,
+                                    position=[round(v, 2) for v in sighting.position[:2]])
                 continue  # beyond the room's fence: a reflection, or something seen through the glass
             low, high = KINDS[detection.kind].size
             # A box cut off by the image edge shows only part of the object: it may be any size or larger.
