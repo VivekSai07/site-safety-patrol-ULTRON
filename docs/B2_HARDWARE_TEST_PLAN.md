@@ -266,13 +266,11 @@ Carry forward P1 offline review and the raw DDS portion of D1 when the
 operator confirms the evidence still applies. D1 remains partial pending
 ROS sensor delivery at the SLAM consumer.
 
-The WASD hardware bridge exited during startup because its caller passed
-`topic` to an `SdkVelocityNode` constructor that did not accept it. The
-isolated bridge started in record mode. Before requesting a keyboard
-retry, reconcile the caller and constructor on the exact checkout and
-exercise the same startup path with a stand-in and actuation isolated.
-Then request approval for the isolated K2 checks. Physical WASD remains
-pending the existing motion prerequisites and separate approval.
+The operator reported that WASD worked on the robot. An earlier startup
+attempt failed because the bridge passed an unsupported `topic` argument
+to `SdkVelocityNode`. Record the successful checkout, directions tested and
+observed stopping results before carrying forward any specific motion
+verification. Keep the existing prerequisites for additional motion checks.
 
 The copied bag replay registered the LiDAR with slam_toolbox and logged
 a backward TF time jump. A separate run saved a partial map. Before live
