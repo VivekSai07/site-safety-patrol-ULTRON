@@ -64,6 +64,8 @@ def make_scene(ladders,clear_clutter=False,safety_assets=None):
         box(world,"pallet",[10.9,3.4,.16],[.5,.8,.16],".55 .39 .23 1")
     for ladder in ladders:
         x,y,z=ladder['position']; key=ladder['key']
+        if ladder.get('blocked_side'):
+            box(world,key+'_sweep_block',[x+2.2,y,.8],[.35,.7,.8],".65 .36 .13 1")
         body=ET.SubElement(world,"body",name=key,pos=f"{x} {y} {z}")
         # Front rails; each geom name is used by the explicit segmentation oracle.
         for side in (-1,1):
@@ -75,7 +77,16 @@ def make_scene(ladders,clear_clutter=False,safety_assets=None):
             box(body,f"{key}_rung_{n}",[0,-.01,.28+n*.30],[.29,.04,.035],".7 .75 .79 1")
         # Sticker colors are scene presentation only; fixture metadata is the reader oracle.
         label_color=".85 .2 .13 1" if ladder['due']<'2026-11-27' else ".12 .65 .45 1"
-        box(body,f"{key}_label",[-.3,-.06,1.15],[.06,.008,.14],label_color)
+        label=box(body,f"{key}_label",[-.3,-.06,1.15],[.06,.008,.14],label_color)
+        if ladder.get('barcode_texture'):
+            ET.SubElement(assets,"texture",name=key+"_barcode_tex",type="2d",
+                          file=str(ladder['barcode_texture']))
+            ET.SubElement(assets,"material",name=key+"_barcode_mat",texture=key+"_barcode_tex",
+                          texrepeat="1 1",texuniform="false",specular="0",shininess="0",
+                          rgba="1 1 1 1")
+            label.set("size",".16 .009 .16")
+            label.set("rgba","1 1 1 1")
+            label.set("material",key+"_barcode_mat")
         if ladder['type']=="A_FRAME_STEPLADDER":
             for side in (-1,1):
                 ET.SubElement(body,"geom",name=f"{key}_rear_rail_{side}",type="capsule",

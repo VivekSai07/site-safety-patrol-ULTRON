@@ -1,0 +1,250 @@
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import time
+import unittest
+import zipfile
+
+from ultron.evidence_selection import select_evidence
+from ultron.evidence_store import EvidenceWriter, package_bounded, package_selected
+from ultron.sweep_contract import SweepBudget, SweepConfig, SweepStopped, pitch_stations
+
+
+def candidate(name, covers, size=10, asset='LAD-1', digest=None):
+    return dict(image_id=name, asset_id=asset, covers=covers, bytes=size,
+                sha256=digest or hashlib.sha256(name.encode()).hexdigest(), quality_accepted=True)
+
+
+class SweepContractTests(unittest.TestCase):
+    def test_fov_increases_station_count_and_never_breaks_pitch_limit(self):
+        config = SweepConfig()
+        wide = pitch_stations(0, 2.75, .78, 1.75, 75, 12.7, config)
+        narrow = pitch_stations(0, 2.75, .78, 1.75, 40, 12.7, config)
+        self.assertLess(len(wide), len(narrow))
+        self.assertTrue(all(abs(p) <= config.pitch_limit_deg for p in narrow))
+        with self.assertRaises(SweepStopped):
+            pitch_stations(0, 10, .78, .1, 10, 12.7, config)
+
+    def test_guards_do_not_reset_and_deadline_uses_wall_time(self):
+        now = [0.]
+        budget = SweepBudget(SweepConfig(max_frames=1, deadline_s=2), clock=lambda: now[0])
+        budget.frame()
+        with self.assertRaisesRegex(SweepStopped, 'FRAME_BUDGET'):
+            budget.frame()
+        budget.visit(('a', 1))
+        with self.assertRaisesRegex(SweepStopped, 'REPEATED_CAPTURE_STATION'):
+            budget.visit(('a', 1))
+        budget.recovery()
+        with self.assertRaisesRegex(SweepStopped, 'RECOVERY_BUDGET'):
+            budget.recovery()
+        now[0] = 2
+        with self.assertRaisesRegex(SweepStopped, 'LADDER_DEADLINE'):
+            budget.check()
+
+    def test_invalid_configuration_rejected(self):
+        for values in ({'deadline_s': float('nan')}, {'max_frames': 301},
+                       {'max_recovery': 2}, {'burst': 0}, {'pitch_limit_deg': 90}):
+            with self.assertRaises(ValueError):
+                SweepConfig(**values)
+
+
+class EvidenceSelectionTests(unittest.TestCase):
+    def test_exact_search_improves_greedy_and_keeps_label_evidence(self):
+        frames = [candidate('A', ['1', '2', '3', '4'], 1),
+                  candidate('B', ['1', '2', '5'], 2),
+                  candidate('C', ['3', '4', '6'], 2),
+                  candidate('label', ['label'], 3)]
+        result = select_evidence(frames, ['1', '2', '3', '4', '5', '6', 'label'], asset_id='LAD-1')
+        self.assertEqual({f['image_id'] for f in result['selected']}, {'B', 'C', 'label'})
+        self.assertEqual(result['optimality'], 'proven_for_captured_candidate_pool')
+        self.assertFalse(result['missing'])
+
+    def test_duplicates_cannot_remove_unique_fault_conflict_or_complementary_coverage(self):
+        frames = [candidate('left', ['left', 'fault'], digest='same'),
+                  candidate('right', ['right', 'conflict'], digest='same'),
+                  candidate('bad', ['unseen'])]
+        frames[-1]['quality_accepted'] = False
+        result = select_evidence(frames, ['left', 'right', 'fault', 'conflict', 'unseen'], asset_id='LAD-1')
+        self.assertEqual(result['selected_count'], 2)
+        self.assertEqual(result['missing'], ['unseen'])
+        with self.assertRaises(ValueError):
+            select_evidence([candidate('foreign', ['left'], asset='LAD-2')], ['left'], asset_id='LAD-1')
+
+    def test_bounded_search_discloses_heuristic(self):
+        frames = [candidate('A', ['1', '2']), candidate('B', ['2', '3'])]
+        result = select_evidence(frames, ['1', '2', '3'], asset_id='LAD-1', max_nodes=1)
+        self.assertEqual(result['optimality'], 'bounded_heuristic')
+        self.assertFalse(result['missing'])
+
+    def test_archive_uses_selected_original_bytes_and_rejects_escape(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data = b'original image bytes'
+            (root / 'original.png').write_bytes(data)
+            (root / 'unused.png').write_bytes(b'not selected')
+            frame = dict(path='original.png', sha256=hashlib.sha256(data).hexdigest())
+            report = package_selected(root, {'selected': [frame]})
+            self.assertFalse(report['uploaded'])
+            with zipfile.ZipFile(root / report['path']) as archive:
+                self.assertEqual(archive.read('original.png'), data)
+                self.assertNotIn('unused.png', archive.namelist())
+                self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in archive.infolist()))
+            (root/'selected-manifest.json').write_text(json.dumps({'selected':[frame]}))
+            self.assertEqual(package_bounded(root)['status'],'PACKAGED')
+            frame['path'] = '../outside.png'
+            with self.assertRaises(ValueError):
+                package_selected(root, {'selected': [frame]})
+            self.assertFalse((root / 'selected-evidence.zip.tmp').exists())
+            frame['path'] = 'original.png'
+            with self.assertRaisesRegex(RuntimeError, 'PACKAGE_SIZE_BUDGET'):
+                package_selected(root, {'selected': [frame]}, max_bytes=1)
+
+    def test_package_worker_timeout_is_bounded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            (root/'selected-manifest.json').write_text('{"selected":[]}')
+            started=time.monotonic()
+            with self.assertRaisesRegex(RuntimeError,'PACKAGE_BUDGET'):
+                package_bounded(root,budget_s=.001)
+            self.assertLess(time.monotonic()-started,2)
+
+
+@unittest.skipUnless(importlib.util.find_spec('numpy') and importlib.util.find_spec('PIL'),
+                     'Simulation image dependencies required')
+class EvidenceWriterTests(unittest.TestCase):
+    def test_writer_preserves_originals_and_never_reuses_ids(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as directory:
+            writer=EvidenceWriter(directory)
+            try:
+                frame={'image_id':'test-1'}
+                image=np.zeros((16,16,3),dtype=np.uint8)
+                saved=writer.submit(frame,image,np.ones((16,16))).result(timeout=10)
+                path=Path(directory)/saved['path']
+                data=path.read_bytes()
+                self.assertEqual(hashlib.sha256(data).hexdigest(),saved['sha256'])
+                sidecar=json.loads((Path(directory)/'frames'/'test-1.json').read_text())
+                self.assertEqual(sidecar['sha256'],saved['sha256'])
+                with self.assertRaises(ValueError):
+                    writer.submit(frame,image,np.ones((16,16)))
+                self.assertEqual(path.read_bytes(),data)
+            finally:
+                writer.close(timeout=1)
+
+    def test_disconnect_cannot_discard_already_buffered_acknowledgements(self):
+        import io
+        import pickle
+        import threading
+        from concurrent.futures import Future
+        from unittest.mock import Mock
+        writer=EvidenceWriter.__new__(EvidenceWriter)
+        writer.lock=threading.Lock()
+        future=Future()
+        writer.pending={'complete':future}
+        writer.identities={'complete'}
+        writer.acknowledged=set()
+        writer.saved=[]
+        writer.slots=threading.BoundedSemaphore(1)
+        writer.slots.acquire()
+        record={'image_id':'complete','sha256':'sealed-original'}
+        writer.process=Mock(stdout=io.BytesIO(pickle.dumps(record)))
+        writer._fail_pending('SAVE_WORKER_DISCONNECTED')
+        writer._receive()
+        self.assertEqual(writer.saved,[record])
+        self.assertTrue(future.done())
+
+    @unittest.skipUnless(os.name=='posix','Requires a stopped private child process')
+    def test_stalled_writer_is_terminated_without_shutdown_hang(self):
+        import signal
+        import numpy as np
+        with tempfile.TemporaryDirectory() as directory:
+            writer=EvidenceWriter(directory)
+            os.kill(writer.process.pid,signal.SIGSTOP)
+            future=writer.submit({'image_id':'stalled'},np.zeros((8,8,3),dtype=np.uint8),np.ones((8,8)))
+            started=time.monotonic()
+            writer.close(timeout=.02)
+            self.assertLess(time.monotonic()-started,2)
+            self.assertIsNotNone(writer.process.poll())
+            with self.assertRaises(RuntimeError):
+                future.result(timeout=1)
+
+
+@unittest.skipUnless(os.environ.get('ULTRON_RENDER_TESTS') == '1'
+                     and importlib.util.find_spec('mujoco') and importlib.util.find_spec('zxingcpp'),
+                     'Enable rendered tests with sim and barcode extras')
+class RenderedSweepTests(unittest.TestCase):
+    def test_fixed_camera_body_pitch_changes_pose_not_camera_mount(self):
+        import numpy as np
+        from ultron.mujoco_sim import Simulation
+        from ultron.scene import scenarios
+        with tempfile.TemporaryDirectory() as directory:
+            sim = Simulation([scenarios()[2]], directory, clear_clutter=True)
+            try:
+                mount = sim.model.cam_quat[sim.camera_id].copy()
+                original = sim.data.cam_xmat[sim.camera_id].copy()
+                sim.place(sim.pose, pitch_deg=-15)
+                np.testing.assert_allclose(sim.model.cam_quat[sim.camera_id], mount)
+                self.assertFalse(np.allclose(sim.data.cam_xmat[sim.camera_id], original))
+                frame, _, _, _ = sim.capture(save=False)
+                self.assertEqual(frame['body_rpy_deg'], [0., -15, 0.])
+                sim.place(sim.pose)
+                self.assertEqual(sim.body_pitch_deg, 0)
+                from unittest.mock import Mock
+                cancelled=Mock()
+                cancelled.sync.side_effect=RuntimeError('Viewer closed')
+                sim.viewer=cancelled
+                sim.place(sim.pose,pitch_deg=-15,update_viewer=False)
+                sim.place(sim.pose,update_viewer=False)
+                self.assertEqual(sim.body_pitch_deg,0)
+                cancelled.sync.assert_not_called()
+                sim.viewer=None
+            finally:
+                sim.close()
+
+    def test_complete_sweep_decodes_pixels_preserves_coverage_and_archives(self):
+        from ultron.evidence_sweep import run_sweep
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'sweep'
+            report = run_sweep(root, package=True)
+            self.assertEqual(report['capture_stop'], 'SWEEP_FINISHED')
+            self.assertTrue(report['body_neutral'])
+            self.assertEqual(report['label']['status'], 'FOUND')
+            self.assertEqual(report['label']['codes'][0]['text'], 'SIM-LAD-001')
+            self.assertFalse([cell for cell in report['missing'] if cell.startswith('sector:')])
+            self.assertLess(report['selected_frames'], report['captured_frames'])
+            selection = json.loads((root / 'selected-manifest.json').read_text())
+            self.assertEqual(set().union(*(set(f['covers']) for f in selection['selected'])) &
+                             set(selection['required']), set(selection['covered']))
+            self.assertEqual(report['package']['status'], 'PACKAGED')
+            self.assertFalse(report['safe_to_use'])
+            self.assertTrue((root / 'gallery.html').exists())
+
+    def test_missing_barcode_recovery_is_bounded_and_fault_dominates(self):
+        from ultron.evidence_sweep import run_sweep
+        with tempfile.TemporaryDirectory() as directory:
+            missing = run_sweep(Path(directory) / 'missing', variant='no-barcode')
+            self.assertNotEqual(missing['label']['status'], 'FOUND')
+            self.assertIn('label:identity', missing['missing'])
+            self.assertEqual(missing['recovery_count'], 1)
+            self.assertTrue(missing['body_neutral'])
+            fault = run_sweep(Path(directory) / 'fault', variant='fault')
+            self.assertEqual(fault['capture_stop'], 'SYNTHETIC_HARD_FAIL')
+            self.assertEqual(fault['status'], 'FLAGGED_SYNTHETIC_FIXTURE')
+            self.assertEqual(fault['recovery_count'], 0)
+            self.assertTrue(fault['faults'])
+
+    def test_blocked_sector_and_frame_cap_preserve_partial_originals(self):
+        from ultron.evidence_sweep import run_sweep
+        with tempfile.TemporaryDirectory() as directory:
+            blocked = run_sweep(Path(directory) / 'blocked', variant='blocked')
+            self.assertTrue(blocked['rejected_poses'])
+            self.assertTrue(any(c.startswith('sector:2:') for c in blocked['missing']))
+            root = Path(directory) / 'limited'
+            limited = run_sweep(root, config=SweepConfig(max_frames=3))
+            self.assertEqual(limited['capture_stop'], 'FRAME_BUDGET')
+            self.assertEqual(limited['captured_frames'], 3)
+            self.assertTrue(limited['body_neutral'])
+            self.assertEqual(len(list((root / 'frames').glob('*.png'))), 3)

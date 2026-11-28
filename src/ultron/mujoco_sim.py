@@ -36,10 +36,16 @@ class Simulation:
             self.viewer=LiveView(self.model,self.data,fps=float(os.environ.get('ULTRON_VIEWER_FPS','5')))
         self.place(self.pose)
 
-    def place(self, pose):
+    def place(self, pose, *, pitch_deg=0., update_viewer=True):
+        if not math.isfinite(pitch_deg) or abs(pitch_deg)>35:
+            raise ValueError('Pitch exceeds the simulated envelope, not a B2 hardware limit')
         self.pose=list(pose)
         x,y,yaw=pose
-        self.data.qpos[:7]=[x,y,.65,math.cos(yaw/2),0,0,math.sin(yaw/2)]
+        p=math.radians(pitch_deg)/2
+        self.body_pitch_deg=pitch_deg
+        self.data.qpos[:7]=[x,y,.65,math.cos(yaw/2)*math.cos(p),
+                           -math.sin(yaw/2)*math.sin(p),math.cos(yaw/2)*math.sin(p),
+                           math.sin(yaw/2)*math.cos(p)]
         for j in range(1,self.model.njnt):
             name=mujoco.mj_id2name(self.model,mujoco.mjtObj.mjOBJ_JOINT,j)
             # Cosmetic diagonal-leg cycle only; no contact/torque locomotion claim.
@@ -48,7 +54,7 @@ class Simulation:
             self.data.qpos[self.model.jnt_qposadr[j]] = .65+swing if 'thigh' in name else -1.3-.7*swing if 'calf' in name else 0.
         self.data.time=self.t
         mujoco.mj_forward(self.model,self.data)
-        if self.viewer:
+        if self.viewer and update_viewer:
             import time
             self.viewer.sync()
             time.sleep(.05)
@@ -82,6 +88,7 @@ class Simulation:
         rotation=self.data.cam_xmat[self.camera_id].reshape(3,3).copy()
         position=self.data.cam_xpos[self.camera_id].copy()
         frame={'index':self.frames,'time':self.t,'pose':self.pose.copy(),
+               'body_rpy_deg':[0.,self.body_pitch_deg,0.],
                'camera_position':position.tolist(),'camera_rotation':rotation.tolist(),
                'intrinsics':[[f,0,320],[0,f,180],[0,0,1]],'synthetic':True}
         frame['robot_geoms']=self.geometry(True)

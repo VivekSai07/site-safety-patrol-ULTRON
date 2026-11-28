@@ -16,6 +16,8 @@ protocol = ["Pillow>=9", "numpy>=1.24"]
 # Recorded B2 bags without ROS, lidar odometry for them, and the open-vocabulary detector (GPU).
 bags = ["rosbags>=0.10", "kiss-icp>=1.2"]
 detector = ["ultralytics>=8.3"]
+# Offline barcode search over saved frames (ultron.label_search).
+barcode = ["zxing-cpp>=3.2,<4", "numpy>=1.24", "Pillow>=9"]
 # 2D SLAM simulation; ROS 2 Humble rclpy comes from the system (see scripts/setup-ros-venv.sh).
 autonomy = ["mujoco>=3.3,<4", "numpy>=1.24", "Pillow>=9", "PyYAML>=5.4"]
 rerun = ["rerun-sdk==0.32.0", "numpy>=1.24", "Pillow>=9"]

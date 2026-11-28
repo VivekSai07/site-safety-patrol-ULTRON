@@ -1,9 +1,45 @@
 import unittest
 from types import SimpleNamespace
-from ultron.live_view import DrawSchedule,LiveView
+from PIL import Image
+from ultron.live_view import DrawSchedule,LiveView,zoom_crop
 
 
 class DrawScheduleTests(unittest.TestCase):
+    def test_zoom_changes_preview_crop_without_mutating_original(self):
+        image=Image.new('RGB',(100,80),'white')
+        for x in range(35,65):
+            for y in range(25,55):
+                image.putpixel((x,y),(255,0,0))
+        zoomed=zoom_crop(image,2)
+        self.assertEqual(image.size,(100,80))
+        self.assertEqual(zoomed.size,(100,80))
+        red=zoomed.getpixel((50,40))
+        self.assertGreater(red[0],red[1]*3)
+        with self.assertRaises(ValueError): zoom_crop(image,.5)
+
+    def test_zoom_hotkeys_apply_once_per_key_press_and_are_bounded(self):
+        view=LiveView.__new__(LiveView)
+        down=set()
+        glfw=SimpleNamespace(KEY_Z=90,KEY_X=88,PRESS=1,
+                             get_key=lambda _window,key:1 if key in down else 0)
+        view.window='window'
+        view.capture_panel=object()
+        view.capture_zoom=1.
+        view.zoom_down=set()
+        view.last_capture=('rgb',{},'UNKNOWN')
+        rendered=[]
+        view._render_capture=lambda *args:rendered.append(args)
+        down.add(glfw.KEY_Z)
+        view._poll_zoom_keys(glfw)
+        view._poll_zoom_keys(glfw)
+        self.assertEqual(view.capture_zoom,1.25)
+        down.clear()
+        view._poll_zoom_keys(glfw)
+        down.add(glfw.KEY_X)
+        view._poll_zoom_keys(glfw)
+        self.assertEqual(view.capture_zoom,1.)
+        self.assertEqual(len(rendered),2)
+
     def test_viewer_draws_are_capped_and_never_catch_up_in_a_burst(self):
         schedule=DrawSchedule(5)
         self.assertTrue(schedule.ready(0))
@@ -29,6 +65,7 @@ class DrawScheduleTests(unittest.TestCase):
             mjtRndFlag=SimpleNamespace(mjRND_SHADOW=0,mjRND_REFLECTION=1))
         view.model=view.data=view.option=view.camera=view.context=None
         view.scene=SimpleNamespace(flags=[True,True]);view.window='window'
+        view.capture_panel=None
         view.schedule=DrawSchedule(5)
         return view,current
 

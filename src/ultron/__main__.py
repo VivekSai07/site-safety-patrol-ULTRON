@@ -31,6 +31,14 @@ def main():
     demo.add_argument('--dynamic-obstacles',choices=['off','clear','crossing','stale'],default='off',help='Simulation-only fresh occupancy guard and injected failure scenarios')
     demo.add_argument('--assessment-pack',choices=['inspection_v1','inspection_v2'],default='inspection_v1',help='v2 is an opt-in prompt candidate pending model evaluation')
     demo.add_argument('--rerun',action='store_true',help='Export/open Rerun after simulation')
+    sweep=sub.add_parser('evidence-sweep',help='Local fixed-camera body-pitch capture; no hardware or uploads')
+    sweep.add_argument('--out',type=Path,required=True)
+    sweep.add_argument('--viewer',action='store_true')
+    sweep.add_argument('--variant',choices=['normal','no-barcode','blocked','fault'],default='normal')
+    sweep.add_argument('--zip',action='store_true',help='Package selected images using ZIP_STORED')
+    sweep.add_argument('--max-frames',type=int,default=300)
+    sweep.add_argument('--deadline',type=float,default=600.)
+    sweep.add_argument('--pitch-limit',type=float,default=35.,help='Simulated envelope only, not a verified B2 limit')
     query=sub.add_parser('query')
     query.add_argument('database',type=Path)
     query.add_argument('--text',default='')
@@ -90,7 +98,15 @@ def main():
         return teleop_main(sys.argv[2:])
     args=parser.parse_args()
     try:
-        if args.command=='demo':
+        if args.command=='evidence-sweep':
+            os.environ.setdefault('MUJOCO_GL','glfw' if args.viewer else 'egl')
+            from .evidence_sweep import run_sweep
+            from .sweep_contract import SweepConfig
+            result=run_sweep(args.out,viewer=args.viewer,variant=args.variant,package=args.zip,
+                             config=SweepConfig(max_frames=args.max_frames,deadline_s=args.deadline,
+                                                pitch_limit_deg=args.pitch_limit))
+            print(json.dumps(result,indent=2))
+        elif args.command=='demo':
             if not args.viewer:
                 os.environ.setdefault('MUJOCO_GL','egl')
             from .mission import run_demo
