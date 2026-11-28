@@ -2,6 +2,55 @@
 
 > **Recording data on the real B2?** Follow [RECORD_ON_B2.md](RECORD_ON_B2.md).
 
+## Quick launch (demo)
+
+No `PYTHONPATH=src` anywhere: it replaces the PYTHONPATH that sourcing ROS 2 sets, and ROS imports
+break. `pip install -e .` makes `ultron` importable from any folder, and the two ROS scripts find
+`src/` on their own. If you must set it by hand, append: `export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"`.
+
+**Once, on the pipeline machine (GPU):**
+```bash
+git pull
+python3 -m venv .venv && source .venv/bin/activate
+pip install -U pip && pip install -e '.[protocol,dashboard,bags,detector]'
+```
+
+**Each run**, in this order (`ROBOT` and `GPU` are the two machines' addresses; one machine can be both):
+
+1. **Robot:** SLAM (`/map`, TF `map -> base_link`) and Nav2 up, as the autonomy team starts them.
+2. **Dashboard + ROS bridge** (any machine on the robot's ROS network, ROS 2 sourced, needs the `.venv` above):
+   ```bash
+   scripts/dashboard.sh live --lan            # http://ROBOT:8000; goals, exploration, map, pose
+   ```
+3. **Camera relay on the robot** (ROS 2 sourced; subscribes only, never commands):
+   ```bash
+   python3 scripts/ros_relay.py --to GPU:5600
+   ```
+4. **Pipeline on the GPU machine:**
+   ```bash
+   source .venv/bin/activate
+   export OPENAI_API_KEY=sk-...                # models and settings come from config/vlm.env
+   python -m ultron.protocol check             # two "OK: gpt-6.1-terra ..." lines, a few seconds each
+   python -m ultron.pipeline online --source relay:5600 --detector yolo --interval 0 \
+       --navigator dashboard --dashboard http://ROBOT:8000 --candidates lidar \
+       --mission DEMO-1 --site demo-site
+   ```
+5. **On the dashboard** (Live tab, Site map):
+   - **No-cross line**: click across the door, overshooting into both walls; double-click to finish.
+     Also along any floor-to-ceiling glass. No orange ring at an end means it reaches a wall.
+   - **Start exploration**. The pipeline pauses the explorer at each object, collects its views and
+     resumes it. Ladders, sheets and photos appear on the dashboard as they are read.
+
+**When something goes wrong:**
+- **Exploration fails:** press **Set goal** and click a pose on the map (Nav2 drives there; goals may cross a line).
+  If Nav2 is down, drive by teleop: the pipeline still maps and reads whatever the camera sees.
+- **No internet for OpenAI:** add `--base-url http://localhost:11434/v1 --model qwen3-vl:8b-instruct --triage-model qwen3-vl:8b-instruct`
+  to the pipeline (a local Ollama).
+- **Ctrl-C the pipeline** once: it stops driving, resumes the explorer and reads what is left.
+- **Dashboard from a laptop:** `ssh -L 8011:localhost:8000 USER@ROBOT`, then open http://localhost:8011.
+
+Details: [docs/ONLINE.md](docs/ONLINE.md) (online mode), [docs/EXPLORATION_CONTRACT.md](docs/EXPLORATION_CONTRACT.md) (who drives, no-cross lines).
+
 A Unitree B2 walks a construction site, finds every ladder and the fire and first-aid equipment, and fills in nesseler's checklists with a photo as evidence for each point. Results arrive on a live dashboard while the robot is still walking.
 
 ```

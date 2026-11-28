@@ -183,13 +183,14 @@ class OpenAIVlm:
         self.language = language
         self.timeout = timeout
         self.retries, self.sleep = retries, sleep
-        # Reasoning effort per model, sent to OpenAI only (a local server may reject the field). A
+        # Reasoning effort per role, sent to OpenAI only (a local server may reject the field), so the
+        # settings in config/vlm.env do not follow a --base-url switch to Ollama. A
         # reasoning model at its default effort takes tens of seconds per sheet; the quick checks
         # (verify, sweep) need none to speak of. "" sends nothing. A model that rejects the field
         # is asked again without it, and not sent it again.
         openai = "api.openai.com" in self.base_url
-        self.reading_effort = os.environ.get("ULTRON_VLM_REASONING", "low" if openai else "")
-        self.quick_effort = os.environ.get("ULTRON_TRIAGE_REASONING", "minimal" if openai else "")
+        self.reading_effort = os.environ.get("ULTRON_VLM_REASONING", "low") if openai else ""
+        self.quick_effort = os.environ.get("ULTRON_TRIAGE_REASONING", "minimal") if openai else ""
         self.no_effort = set()  # models that rejected the field
         # Image detail of the quick checks: "low" is one 512 px tile (cheap); "high" keeps what tells a
         # reflection in glass from a ladder (demo-room crops, gpt-6.1-terra: 5 of 6 right at high, 4 at low).
