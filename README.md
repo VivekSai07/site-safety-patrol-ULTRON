@@ -4,6 +4,15 @@
 
 ## Quick launch (demo)
 
+**On the robot, all in one container:** `export OPENAI_API_KEY=sk-...`, then `scripts/robot.sh up map`.
+- `manual` (default): dashboard, relay and pipeline.
+- `map`: adds SLAM.
+- `auto`: adds Nav2 and exploration.
+- Also: `status`, `logs NAME`, `down`; build once with `scripts/robot.sh build`.
+
+[docs/ROBOT_CONTAINER.md](docs/ROBOT_CONTAINER.md) explains the modes, the Jetson build and troubleshooting.
+The steps below run the same pieces by hand.
+
 No `PYTHONPATH=src` anywhere: it replaces the PYTHONPATH that sourcing ROS 2 sets, and ROS imports
 break. `pip install -e .` makes `ultron` importable from any folder, and the two ROS scripts find
 `src/` on their own. If you must set it by hand, append: `export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"`.
