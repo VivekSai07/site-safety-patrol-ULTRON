@@ -230,7 +230,9 @@ class OpenAIVlm:
         try:
             reply = self._post(body)
         except VlmError as error:
-            if "reasoning_effort" not in body or "reasoning" not in str(error):
+            # OpenAI names the field; Ollama says the model "does not support thinking" (the committed
+            # config/vlm.env sets an effort for every host, a local one included).
+            if "reasoning_effort" not in body or not any(w in str(error) for w in ("reasoning", "thinking")):
                 raise
             self.no_effort.add(model)  # this model takes no (such) effort: ask without it from now on
             del body["reasoning_effort"]
