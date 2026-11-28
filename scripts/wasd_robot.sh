@@ -15,7 +15,7 @@ set -euo pipefail
 
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 py="$repo/.venv-teamultron/bin/python"
-sdk="/home/icom/sdk-814556d"
+sdk="${ULTRON_B2_SDK_PATH:-$HOME/sdk-814556d}"
 interface="${ULTRON_B2_INTERFACE:-eno1}"
 domain="${ULTRON_B2_DOMAIN:-0}"
 speed=0.1
@@ -70,12 +70,8 @@ export PYTHONPATH="$repo/src${PYTHONPATH:+:$PYTHONPATH}"
 out="$repo/runs/phase2-readiness-20261128"
 mkdir -p "$out"
 bridge_log="$out/wasd_robot_bridge.log"
-rc_log="$out/wasd_robot_rc.log"
-rm -f "$bridge_log" "$rc_log"
+rm -f "$bridge_log"
 
-# Dead-man RC-clear: the software is inhibited unless this stays fresh.
-ros2 topic pub -r 20 /ultron/rc_active std_msgs/msg/Bool "{data: false}" > "$rc_log" 2>&1 &
-rc_pid=$!
 bridge_args=(--real --enable-motion --interface "$interface" --domain "$domain" \
              --rc-topic /ultron/rc_active --sdk-path "$sdk")
 if [[ $zero_stop -eq 1 ]]; then
@@ -90,8 +86,6 @@ cleanup() {
     cleaned=1
     kill -INT "$bridge_pid" 2>/dev/null || true
     wait "$bridge_pid" 2>/dev/null || true
-    kill "$rc_pid" 2>/dev/null || true
-    wait "$rc_pid" 2>/dev/null || true
     echo; echo "Stopped. Bridge log: $bridge_log"
 }
 trap cleanup EXIT INT TERM
@@ -122,7 +116,7 @@ fi
 echo "Operator: $operator"
 echo "Approved SDK: $sdk"
 echo "Command path: exactly one /cmd_vel subscriber (this bridge)."
-echo "RC gate: default-inhibit; dead-man /ultron/rc_active must stay fresh."
+echo "RC gate: default-inhibit; the verified RC-state publisher must keep /ultron/rc_active fresh."
 if [[ $check_only -eq 1 ]]; then
     echo "M1 check-only: transport initialized, no WASD commands sent. Stopping."
     exit 0
