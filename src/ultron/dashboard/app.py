@@ -274,10 +274,6 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
     async def set_goal(body: Goal):
         if not allow_goals:
             raise HTTPException(403, 'goals are disabled; start the dashboard with --goals')
-        if exploring():  # the explorer drives the same Nav2 action, and pausing it cancels every goal
-            raise HTTPException(409, 'the robot is exploring; finish mapping before setting a goal')
-        if (live['map'] or {}).get('source') == 'live_slam':
-            raise HTTPException(409, 'LIVE_MAP_PREVIEW: navigation requires a checked map')
         check_lease()
         current = ExplorationState(live['exploration']['state'])
         if current in EXPLORATION_DRIVING:  # the explorer drives the same Nav2 action
@@ -290,6 +286,8 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
         if body.by == 'operator' and current is ExplorationState.PAUSED and ex['by'] != 'operator':
             # the operator took over: the pipeline's lease and resume no longer end this pause
             set_exploration(ex['seq'], current, 'operator took over', 'operator')
+        if (live['map'] or {}).get('source') == 'live_slam':
+            raise HTTPException(409, 'LIVE_MAP_PREVIEW: navigation requires a checked map')
         seq = (live['goal'] or {}).get('seq', 0) + 1
         goal = body.model_dump(exclude_none=True)
         grid = live['map'] or {}
