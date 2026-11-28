@@ -29,7 +29,9 @@ def grid_png(width, height, data):
         raise ValueError(f'grid has {len(data)} cells, expected {width}x{height}')
     lut = bytes(205 if v < 0 or v > 100 else 254 - round(v * 254 / 100) for v in range(-128, 128))
     pixels = bytes(lut[(v + 128) & 0xFF] for v in data)
-    image = Image.frombytes('L', (width, height), pixels).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    # Image.Transpose is Pillow >= 9.1; Ubuntu 22.04 / Humble (the B2's Jetson) ships 9.0
+    flip = getattr(Image, 'Transpose', Image).FLIP_TOP_BOTTOM
+    image = Image.frombytes('L', (width, height), pixels).transpose(flip)
     out = io.BytesIO()
     image.save(out, 'PNG', optimize=True)
     return out.getvalue()
