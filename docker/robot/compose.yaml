@@ -1,0 +1,56 @@
+# The ULTRON robot container. Use scripts/robot.sh (it sets the variables below); by hand:
+#   ULTRON_MODE=map docker compose -f docker/robot/compose.yaml up -d
+# Host network and IPC: the container is one more ROS 2 node set next to the robot's drivers (same DDS domain, and
+# Fast DDS's shared-memory transport needs the host's /dev/shm). It runs as the host user, so files in runs/ stay
+# theirs. The repo is mounted, so `git pull` on the robot updates the code; rebuild only after a Dockerfile change.
+name: ultron
+services:
+  ultron:
+    image: ${ULTRON_IMAGE:-ultron-robot:humble}
+    build:
+      context: ../..
+      dockerfile: docker/robot/Dockerfile
+      args:
+        BASE: ${ULTRON_BASE:-ros:humble-ros-base}
+        TORCH_INDEX: ${ULTRON_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
+    container_name: ultron
+    command: ["${ULTRON_MODE:-manual}"]
+    network_mode: host
+    ipc: host
+    init: true
+    restart: "no"
+    runtime: ${ULTRON_RUNTIME:-runc}          # nvidia when the host has it (scripts/robot.sh picks): GPU for YOLOE
+    user: "${ULTRON_UID:-1000}:${ULTRON_GID:-1000}"
+    volumes:
+      - ../..:/ultron
+      - ${ULTRON_RUNS_DIR:-../../runs}:/ultron/runs
+    environment:
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      HOME: /tmp
+      USER: ultron                         # the host uid has no passwd entry here; torch asks for a user name
+      LOGNAME: ultron
+      # the vision model (models and settings: config/vlm.env)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      ULTRON_VLM_MODEL: ${ULTRON_VLM_MODEL:-}
+      ULTRON_TRIAGE_MODEL: ${ULTRON_TRIAGE_MODEL:-}
+      ULTRON_DETECTOR_IMGSZ: ${ULTRON_DETECTOR_IMGSZ:-}
+      # ROS 2: the same domain and middleware as the robot's drivers
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-0}
+      RMW_IMPLEMENTATION: ${RMW_IMPLEMENTATION:-rmw_fastrtps_cpp}
+      ROS_LOCALHOST_ONLY: ${ROS_LOCALHOST_ONLY:-0}
+      CYCLONEDDS_URI: ${CYCLONEDDS_URI:-}
+      FASTRTPS_DEFAULT_PROFILES_FILE: ${FASTRTPS_DEFAULT_PROFILES_FILE:-/ultron/docker/robot/fastdds.xml}
+      ROS_LOG_DIR: /ultron/runs/robot/logs/ros
+      # launcher (scripts/robot/launch.sh)
+      DASHBOARD_PORT: ${DASHBOARD_PORT:-8000}
+      RELAY_PORT: ${RELAY_PORT:-5600}
+      MISSION: ${MISSION:-}
+      SITE: ${SITE:-demo-site}
+      CLOUD_TOPIC: ${CLOUD_TOPIC:-/scan_cloud}
+      EXPLORE_COMMAND: ${EXPLORE_COMMAND:-}
+      PIPELINE_EXTRA: ${PIPELINE_EXTRA:-}
+      RELAY_EXTRA: ${RELAY_EXTRA:-}
+      ULTRON_MOTION: ${ULTRON_MOTION:-0}
+      ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}
