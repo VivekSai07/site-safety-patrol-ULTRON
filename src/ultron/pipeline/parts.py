@@ -100,8 +100,13 @@ STANDING = (
     Part("feet", "feet / caps on the floor", 0.0, 0.2, FEET),
     Part("lower", "lower rails, rungs, spreader", 0.15, 0.7, RAILS + RUNGS + SPREADER + FITTINGS + ("6.1",)),
     Part("middle", "middle rails, rungs, spreader, label", 0.6, 1.25, RAILS + RUNGS + SPREADER + FITTINGS + ("7.1",)),
-    Part("top", "upper rails, top cap, hinge", 1.15, 9.0, RAILS + RUNGS + FITTINGS),
+    Part("upper", "upper rails and rungs", 1.15, 1.9, RAILS + RUNGS + FITTINGS),
+    Part("top", "top cap, hinge, platform", 1.8, 9.0, RAILS + RUNGS + FITTINGS),
 )
+# Which part view to ask first when the budget is short: the middle band is the only one a condition row
+# (form.CONDITION) can be judged from, then the feet, the rest by height.
+PRIORITY = ("middle", "feet", "lower", "lying", "upper", "top")
+MAX_PLAN_RANGE = 3.0   # metres: a band that only fits from further is left to the overview frames
 LYING = (
     Part("lying", "whole ladder lying on the floor", 0.0, 0.15, RAILS + RUNGS + FEET + ("6.1", "7.1"), lying=True),
 )
@@ -230,16 +235,22 @@ def part_requests(site_object, keyframes, camera=None, is_free=None, exclude=(),
     sides = face_sides(site_object, lying) or seen_sides
     if not sides:
         return []
+    order = []
+    for side in sides[:2] + [(f + d) % 8 for f in sides[:2] for d in (1, -1)]:
+        if side not in order:
+            order.append(side)  # the broad sides first, then 45 degrees off them when those are blocked
     requests = []
-    for part in parts_for(site_object, lying):
+    for part in sorted(parts_for(site_object, lying), key=lambda p: PRIORITY.index(p.name)):
         if only is not None and part.name not in only:
             continue
         distance, detail = plan_range(part, camera)
+        if distance > MAX_PLAN_RANGE:
+            continue
         need = 0.8 * detail
         done = {k.side for k in keyframes if k.side is not None and frame_sees(
             part, camera, k.distance, (k.box[1] * camera.height_px / 1000, k.box[3] * camera.height_px / 1000), need)}
-        wanted = faces - len(done & set(sides[:2]))
-        for side in sides[:2]:
+        wanted = faces - len(done)
+        for side in order:
             if wanted <= 0:
                 break
             if side in done or ("part:" + part.name, side) in exclude:
