@@ -17,6 +17,9 @@
 - The user's dashboard on port 8011 and its database are not touched; this part uses port 8013 and `runs/live-replay-20261129/`.
 - Work stays uncommitted on `main`, like the rest of this session's work; no push.
 
+**Status 2026-11-29:** all three tasks done; results are in `docs/B2_LIVE_INSPECTION_TEST.md`, step 1. Part 2 was not
+planned: `origin/main` gained `ultron.pipeline online`, which already reads each ladder in the background.
+
 ---
 
 ### Task 1: Runtime env and a readable bag folder
@@ -27,7 +30,7 @@
 **Interfaces:**
 - Produces: env `ultron311`; bag path `runs/real-b2-20261129-a/bag-live` readable by `rosbags.rosbag2.Reader`.
 
-- [ ] **Step 1: Create the env and install the stack**
+- [x] **Step 1: Create the env and install the stack**
 
 ```bash
 conda create -y -n ultron311 python=3.11
@@ -35,18 +38,18 @@ conda run -n ultron311 python -m pip install --upgrade pip
 conda run -n ultron311 python -m pip install -e '/home/vivek/ULTRON[protocol,bags,detector,dashboard]'
 ```
 
-- [ ] **Step 2: Verify imports and the GPU**
+- [x] **Step 2: Verify imports and the GPU**
 
 ```bash
 conda run -n ultron311 python -c "import torch, ultralytics, rosbags, kiss_icp, lap, clip, fastapi; print(torch.__version__, torch.cuda.is_available())"
 ```
 Expected: a version and `True`.
 
-- [ ] **Step 3: Build the bag folder**
+- [x] **Step 3: Build the bag folder**
 
 The original bag is file-compressed (`.db3.zstd`); the decompressed copy already exists. Symlink it and write a metadata file that names it and declares no compression (`compression_format: ""`, `compression_mode: ""`, file paths `recording.db3`).
 
-- [ ] **Step 4: Verify the reader sees the recording**
+- [x] **Step 4: Verify the reader sees the recording**
 
 ```bash
 conda run -n ultron311 python -c "
@@ -66,7 +69,7 @@ Expected: 345293 messages and the colour, depth and `/scan_cloud` topics.
 **Interfaces:**
 - Produces: `paced(frames, speed=1.0, clock=time.monotonic, sleep=time.sleep)` yielding the same frames; source spec option `bag:PATH,pace=realtime[,speed=N]`.
 
-- [ ] **Step 1: Write the failing test**
+- [x] **Step 1: Write the failing test**
 
 ```python
 import unittest
@@ -102,12 +105,12 @@ class PacedTest(unittest.TestCase):
             open_source("bag:/nonexistent,pace=fast")
 ```
 
-- [ ] **Step 2: Run it and see it fail**
+- [x] **Step 2: Run it and see it fail**
 
 Run: `PYTHONPATH=src python3 -m unittest discover -s tests -p test_source_pacing.py -v`
 Expected: ImportError, `paced` is not defined.
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
 ```python
 def paced(frames, speed=1.0, clock=time.monotonic, sleep=time.sleep):
@@ -132,7 +135,7 @@ and in `open_source`, `bag` branch:
         return paced(frames, float(settings.get("speed", 1.0))) if pace else frames
 ```
 
-- [ ] **Step 4: Run the test and the neighbouring source tests**
+- [x] **Step 4: Run the test and the neighbouring source tests**
 
 Run: `PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_source*.py' -v` and `-p 'test_site_check_sources.py'`
 Expected: all pass.
@@ -146,7 +149,7 @@ Expected: all pass.
 - Consumes: env and bag folder (Task 1), pacing (Task 2).
 - Produces: `runs/live-replay-20261129/survey-fast/objects.json` and keyframes; a contact sheet of each object's best keyframes; the gate report to the user.
 
-- [ ] **Step 1: Fast pass without pacing, to judge detection**
+- [x] **Step 1: Fast pass without pacing, to judge detection**
 
 ```bash
 cd /home/vivek/ULTRON
@@ -158,11 +161,11 @@ PYTHONPATH=src conda run -n ultron311 python -m ultron.pipeline status --data ru
 ```
 Expected: an object list. Record how many ladders, their sightings and positions.
 
-- [ ] **Step 2: Contact sheet of the best keyframes per object**
+- [x] **Step 2: Contact sheet of the best keyframes per object**
 
 A throwaway script draws each object's four best keyframes with the detection box and the object id, so each object can be matched to one of the four real ladders (tall Layher, tall HACA, small stepladder, wooden ladder on the floor).
 
-- [ ] **Step 3: Paced pass with the dashboard**
+- [x] **Step 3: Paced pass with the dashboard**
 
 ```bash
 ULTRON_NESSELER_FORM=/home/vivek/ctrl-hackathon-2026/site-safety-patrol/nesseler-data/kontrollblatt_checkliste_leitern_tritte.pdf \
@@ -176,6 +179,6 @@ PYTHONPATH=src conda run --no-capture-output -n ultron311 python -m ultron.pipel
 ```
 Expected while it runs: `/api/live` shows mission LIVE-SURVEY-1 running, the camera sequence number rises, poses arrive.
 
-- [ ] **Step 4: Gate report**
+- [x] **Step 4: Gate report**
 
 Report to the user: ladders found out of four, any duplicates or false objects, whether revisits kept one id, frame rate and lag of the paced run. Stop here; Part 2 is planned from this result.

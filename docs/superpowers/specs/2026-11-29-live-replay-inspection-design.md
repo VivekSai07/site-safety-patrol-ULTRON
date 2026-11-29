@@ -2,6 +2,11 @@
 
 Approved by Vivek on 2026-11-29. Decisions taken in that conversation: direct bag reading at real-time pace (no ROS), a Python 3.11 conda env on the laptop, crops as bands from the detector's ladder box.
 
+**Status 2026-11-29, later the same day:** real-time pacing (new part 1) is built. Parts 2 to 4 were not built: after
+the team's main was pulled, `python -m ultron.pipeline online` already reads each ladder in a worker thread during
+the patrol and has its own `--realtime`. What remains open from this design is feeding that reader crops instead of
+whole keyframes.
+
 ## Goal
 
 Replay `/home/vivek/all_20261128_214907` through the patrol stack as if the robot were walking it. The dashboard shows the live camera, pose and events. Each ladder the patrol finds is inspected in the background with the nine-stage component inspection, using crops made without a person drawing boxes, and its record appears on the dashboard while the replay continues.
