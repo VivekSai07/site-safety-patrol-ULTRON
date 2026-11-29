@@ -8,9 +8,12 @@ from the box; the crop is cut from the full-resolution frame, never from a downs
 upscaled for the model only (`Crop.view`): the pixels per metre a row is judged on stay those of the
 camera (`Crop.detail`), so upscaling never makes a far photo count as a close one.
 
-Frame quality: sharpness (variance of the Laplacian inside the box, at full resolution), exposure
-(mean level and clipped share inside the box), range and viewing angle. A frame much blurrier than the
-object's best (motion blur) is dropped, as is one too dark or burnt out to show anything.
+Frame quality: focus, exposure (mean level and clipped share inside the box), range and viewing angle.
+Focus is the fine-scale edge energy inside the box over the same at half resolution: it falls when an
+image is smeared and, unlike the plain Laplacian variance, hardly depends on range or on how much
+texture the background has (main4 keyframes: 0.52-0.61 sharp at every range, 0.35-0.47 after a 7 px box
+blur; the plain variance ranged 84-418 between sharp frames and dropped a sharp 0.46 m close-up). A
+frame well below the object's best focus (motion blur) is dropped, as is one too dark or burnt out.
 """
 from dataclasses import dataclass, field
 import math
@@ -22,8 +25,9 @@ from ..protocol.crops import Crop
 from . import parts as P
 from .types import SIDE_STEP
 
-BLUR_SHARE = 0.35        # sharpness below this share of the object's best frame: motion blur, dropped
-MIN_SHARPNESS = 8.0      # ... and below this absolute floor (Laplacian variance, 0-255 grey)
+BLUR_SHARE = 0.78        # focus below this share of the object's best frame: motion blur, dropped
+MIN_FOCUS = 0.3          # ... and below this absolute floor
+MIN_SHARPNESS = 2.0      # Laplacian variance below this: a featureless region, nothing to judge
 DARK, BRIGHT = 25.0, 235.0  # mean grey inside the box outside this: not usable
 CLIPPED = 0.4            # share of saturated (or black) pixels inside the box above this: not usable
 MIN_CROP_PX = 48         # a part band shorter than this in a frame is not cut
@@ -33,11 +37,12 @@ MAX_PHOTOS = 6           # source frames a reading may use (the sheet keeps them
 
 @dataclass
 class Quality:
-    sharpness: float
+    sharpness: float         # variance of the Laplacian (kept for the record)
     brightness: float
     clipped: float
     usable: bool
     reason: str = ""
+    focus: float = 0.0       # fine over half-resolution edge energy: low means smeared
 
 
 @dataclass
@@ -52,6 +57,21 @@ class Plan:
 
 def _grey(image):
     return np.asarray(image.convert("L"), dtype=np.float32)
+
+
+def _laplacian(grey):
+    return grey[1:-1, :-2] + grey[1:-1, 2:] + grey[:-2, 1:-1] + grey[2:, 1:-1] - 4 * grey[1:-1, 1:-1]
+
+
+def focus(grey):
+    """Mean |Laplacian| at full resolution over the same at half resolution (2x2 mean): ~0.5-0.6 for a
+    sharp image whatever its range or texture, lower when smeared."""
+    h, w = grey.shape
+    if h < 8 or w < 8:
+        return 0.0
+    half = grey[:h // 2 * 2, :w // 2 * 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    coarse = float(np.abs(_laplacian(half)).mean())
+    return float(np.abs(_laplacian(grey)).mean()) / coarse if coarse > 1e-6 else 0.0
 
 
 def laplacian_variance(grey):
@@ -76,6 +96,7 @@ def frame_quality(image, box):
     if grey.size == 0:
         return Quality(0.0, 0.0, 1.0, False, "empty box")
     sharp = laplacian_variance(grey)
+    sharpness_ratio = focus(grey)
     brightness = float(grey.mean())
     clipped = float(((grey >= 250) | (grey <= 5)).mean())
     reason = ""
@@ -86,8 +107,10 @@ def frame_quality(image, box):
     elif clipped > CLIPPED:
         reason = "clipped"
     elif sharp < MIN_SHARPNESS:
+        reason = "featureless"
+    elif sharpness_ratio < MIN_FOCUS:
         reason = "blurred"
-    return Quality(round(sharp, 1), round(brightness, 1), round(clipped, 3), not reason, reason)
+    return Quality(round(sharp, 1), round(brightness, 1), round(clipped, 3), not reason, reason, round(sharpness_ratio, 3))
 
 
 def drop_blurred(qualities):
@@ -95,9 +118,9 @@ def drop_blurred(qualities):
     usable = {k: q for k, q in qualities.items() if q.usable}
     if not usable:
         return {}
-    best = max(q.sharpness for q in usable.values())
-    return {k: f"motion blur ({q.sharpness:.0f} of best {best:.0f})" for k, q in usable.items()
-            if q.sharpness < BLUR_SHARE * best}
+    best = max(q.focus for q in usable.values())
+    return {k: f"motion blur (focus {q.focus:.2f} of best {best:.2f})" for k, q in usable.items()
+            if q.focus < BLUR_SHARE * best}
 
 
 def angle_factor(side, faces):
@@ -166,16 +189,16 @@ def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_P
     result.dropped.update(drop_blurred(qualities))
     usable = [k for k in keyframes if k.id in images and k.id not in result.dropped]
     if not usable:  # nothing passes: keep the best there is rather than nothing, flagged by `dropped`
-        usable = sorted((k for k in keyframes if k.id in images), key=lambda k: -qualities[k.id].sharpness)[:1]
+        usable = sorted((k for k in keyframes if k.id in images), key=lambda k: -qualities[k.id].focus)[:1]
         for k in usable:
             result.dropped.pop(k.id, None)
     if not usable:
         return result
-    best_sharp = max(qualities[k.id].sharpness for k in usable) or 1.0
+    best_focus = max(qualities[k.id].focus for k in usable) or 1.0
     faces = P.face_sides(site_object, lying)
 
     def weight(k):
-        return min(1.0, qualities[k.id].sharpness / best_sharp) ** 0.5 * angle_factor(k.side, faces)
+        return min(1.0, qualities[k.id].focus / best_focus) ** 2 * angle_factor(k.side, faces)
 
     # Overview: the whole ladder in view, the largest box at a range where the box is not cut by the frame.
     def overview_score(k):

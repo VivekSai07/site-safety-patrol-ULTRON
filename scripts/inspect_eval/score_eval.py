@@ -10,6 +10,12 @@ import argparse
 import json
 from pathlib import Path
 
+try:
+    from ultron.pipeline.parts import LYING, STANDING
+    PART_ROWS = {p.name: set(p.criteria) for p in STANDING + LYING} | {"label": {"7.1"}}
+except ImportError:  # the code before part crops: no crops to check against
+    PART_ROWS = {}
+
 GT_ROWS = {
     ("1_holme", "verformung"): "1.1", ("1_holme", "beschaedigung"): "1.2", ("1_holme", "scharfe_kanten"): "1.3",
     ("1_holme", "abnutzung"): "1.4",
@@ -71,6 +77,11 @@ def score_run(run, gt, renders):
                         boxes = json.loads((renders / f"{view}.boxes.json").read_text())
                         box = boxes.get(ladder, {}).get("box")
                         supported = bool(box) and overlap(got["box"], box) >= 0.3
+                    crops = [c for c in last.get("evidence_crops") or [] if c["photo"] == got["photo"]]
+                    if supported and crops:  # part-aware: the cited region must be a crop of a part showing this row
+                        cx, cy = (got["box"][0] + got["box"][2]) / 2, (got["box"][1] + got["box"][3]) / 2
+                        holding = [c for c in crops if c["box"][0] <= cx <= c["box"][2] and c["box"][1] <= cy <= c["box"][3]]
+                        supported = any(cid in PART_ROWS.get(c["part"].split("-")[0], set()) for c in holding)
             rows[cid] = {"truth": want, "status": status, "supported": supported, "suspected": got.get("suspected")}
         n = len(rows)
         decided = [c for c, r in rows.items() if r["status"] in ("ok", "defect")]
@@ -80,6 +91,7 @@ def score_run(run, gt, renders):
         suspected = [c for c in defects if rows[c]["status"] == "human_check"]
         false_defects = [c for c, r in rows.items() if r["truth"] == "ok" and r["status"] == "defect"]
         unsupported = [c for c, r in rows.items() if r["status"] == "ok" and r["supported"] is False]
+        missed_as_ok = [c for c in defects if rows[c]["status"] == "ok"]
         master = {}
         for field, key in MASTER.items():
             t = truth["data"].get(key)
@@ -93,7 +105,8 @@ def score_run(run, gt, renders):
             master["naechste_pruefung"] = None if ni.get("year") is None else (ni.get("year"), ni.get("month")) == (y, m)
         out[ladder] = {"rows": n, "decided": len(decided), "correct": len(correct), "defects": len(defects),
                        "found": found, "suspected": suspected, "false_defects": false_defects,
-                       "unsupported_ok": unsupported, "master": master, "result": last["result"],
+                       "unsupported_ok": unsupported, "missed_as_ok": missed_as_ok, "light": last.get("light"),
+                       "master": master, "result": last["result"],
                        "truth_result": truth.get("result"), "goals": len(info.get("goals", [])),
                        "keyframes": info.get("keyframes"), "vlm_calls": info.get("vlm_calls"),
                        "label_conflicts": (last.get("label_reader") or {}).get("conflicts", []),
@@ -108,6 +121,8 @@ def table(name, scored):
     susp = sum(len(s["suspected"]) for s in scored.values())
     false = sum(len(s["false_defects"]) for s in scored.values())
     unsup = sum(len(s["unsupported_ok"]) for s in scored.values())
+    missed_ok = sum(len(s.get("missed_as_ok", [])) for s in scored.values())
+    green_bad = [k for k, s in scored.items() if s.get("light") == "green" and s["truth_result"] != "ok"]
     m_right = sum(1 for s in scored.values() for v in s["master"].values() if v)
     m_wrong = sum(1 for s in scored.values() for v in s["master"].values() if v is False)
     m_all = sum(len(s["master"]) for s in scored.values())
@@ -115,8 +130,8 @@ def table(name, scored):
     calls = sum(s["vlm_calls"] or 0 for s in scored.values())
     print(f"| {name} | {tot['decided']}/{tot['rows']} ({100 * tot['decided'] / max(1, tot['rows']):.0f} %) | "
           f"{tot['correct']}/{tot['decided']} ({100 * tot['correct'] / max(1, tot['decided']):.0f} %) | "
-          f"{found}/{tot['defects']} (+{susp} suspected) | {false} | {unsup} | {m_right} right, {m_wrong} wrong of {m_all} | "
-          f"{goals} | {calls} |")
+          f"{found}/{tot['defects']} (+{susp} suspected) | {missed_ok} | {false} | {unsup} | "
+          f"{m_right} right, {m_wrong} wrong of {m_all} | {', '.join(green_bad) or 'none'} | {goals} | {calls} |")
 
 
 def main():
@@ -127,8 +142,9 @@ def main():
     args = ap.parse_args()
     gt = json.loads((args.data / f"{args.world}_gt.json").read_text())
     renders = args.data / f"{args.world}_render"
-    print("| run | decided | correct of decided | defects found | false defects | unsupported OK | master data | view goals | VLM calls |")
-    print("|---|---|---|---|---|---|---|---|---|")
+    print("| run | decided | correct of decided | defects found | defect rows called OK | false defects | unsupported OK | "
+          "master data | green with a real defect | view goals | VLM calls |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|")
     for run in args.runs:
         scored = score_run(run, gt, renders)
         (run / "score.json").write_text(json.dumps(scored, indent=1, default=str))
@@ -138,7 +154,8 @@ def main():
         print(f"\n{run.name}")
         for ladder, s in scored.items():
             print(f"  {ladder}: decided {s['decided']}/{s['rows']} correct {s['correct']} found {s['found']} of "
-                  f"{s['defects']} suspected {s['suspected']} false {s['false_defects']} unsupported {s['unsupported_ok']} "
+                  f"{s['defects']} suspected {s['suspected']} called-ok {s.get('missed_as_ok')} false {s['false_defects']} "
+                  f"unsupported {s['unsupported_ok']} light {s.get('light')} "
                   f"result {s['result']} (truth {s['truth_result']}) master {s['master']} conflicts {s['label_conflicts']}")
 
 

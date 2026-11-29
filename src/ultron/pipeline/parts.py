@@ -125,8 +125,13 @@ def ladder_height(site_object):
 
 
 def is_lying(site_object, sightings_lying=None):
+    """Lying flat on the floor: as told, else the object's own `lying` flag where the survey keeps one
+    (hook: the per-sighting `Sighting.lying` vote is not stored on SiteObject yet), else a height band
+    under 0.35 m."""
     if sightings_lying is not None:
         return sightings_lying
+    if isinstance(getattr(site_object, "lying", None), bool):
+        return site_object.lying
     zband = getattr(site_object, "zband", None)
     return bool(zband and len(zband) == 2 and zband[1] - zband[0] < 0.35)
 

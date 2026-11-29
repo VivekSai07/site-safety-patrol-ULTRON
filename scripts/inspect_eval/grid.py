@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 CAM_H, PITCH, FORWARD, RADIUS = 0.885, math.radians(0.8), 0.34, 0.35
-FACE = (0.45, 0.6, 0.75, 0.95, 1.2, 1.5, 1.8, 2.3, 3.0)
+FACE = (0.38, 0.45, 0.6, 0.75, 0.95, 1.2, 1.5, 1.8, 2.3, 3.0)  # 0.38: close enough to read a label (1500 px/m)
 
 
 def footprint_extent(poly, centre, bearing):

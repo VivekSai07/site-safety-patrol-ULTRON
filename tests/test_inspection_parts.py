@@ -117,18 +117,32 @@ class PartViewTest(unittest.TestCase):
 
 class FrameQualityTest(unittest.TestCase):
     def test_blur_and_bad_exposure_are_told_apart_from_a_good_frame(self):
+        from PIL import ImageDraw
+
+        def room():                                         # smooth walls, no pixel noise (like a render)
+            ramp = np.linspace(70, 180, 1280, dtype=np.float32)[None, :, None].repeat(720, 0).repeat(3, 2)
+            return Image.fromarray(ramp.astype(np.uint8))
+
+        scene = room()
+        draw = ImageDraw.Draw(scene)
+        for x in range(300, 1000, 90):                      # rungs and rails: edges at every scale
+            draw.rectangle([x, 80, x + 12, 650], fill=(20, 20, 20))
+            draw.rectangle([250, x - 200, 1050, x - 190], fill=(230, 230, 230))
         box = [200, 100, 800, 900]
-        good = evidence.frame_quality(noise(), box)
-        blurred = evidence.frame_quality(noise().filter(ImageFilter.GaussianBlur(1.5)), box)
-        smeared = evidence.frame_quality(noise().filter(ImageFilter.GaussianBlur(8)), box)
-        self.assertEqual((smeared.usable, smeared.reason), (False, "blurred"))
+        good = evidence.frame_quality(scene, box)
+        canvas = room()
+        canvas.paste(scene.resize((640, 360), Image.LANCZOS), (320, 180))   # the same ladder from twice as far
+        far = evidence.frame_quality(canvas, [250, 250, 750, 750])
+        blurred = evidence.frame_quality(scene.filter(ImageFilter.BoxBlur(2)), box)
+        smeared = evidence.frame_quality(room(), box)       # nothing in focus at all
         dark = evidence.frame_quality(noise(level=10), box)
-        self.assertTrue(good.usable)
-        self.assertLess(blurred.sharpness, 0.35 * good.sharpness)
+        self.assertTrue(good.usable and far.usable)
+        self.assertFalse(smeared.usable)
         self.assertEqual((dark.usable, dark.reason), (False, "too dark"))
-        dropped = evidence.drop_blurred({"a": good, "b": blurred})
-        self.assertEqual(list(dropped), ["b"])
-        self.assertIn("motion blur", dropped["b"])
+        dropped = evidence.drop_blurred({"good": good, "blurred": blurred, "far": far})
+        self.assertNotIn("far", dropped)                    # a coarser sharp frame is not taken for a blurred one
+        self.assertTrue(not blurred.usable or "motion blur" in dropped.get("blurred", ""))
+        self.assertLess(blurred.focus, evidence.BLUR_SHARE * good.focus)
 
     def test_viewing_along_the_rungs_counts_less(self):
         self.assertEqual(evidence.angle_factor(0, [0, 4]), 1.0)
