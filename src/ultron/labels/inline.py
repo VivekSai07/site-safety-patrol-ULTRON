@@ -79,7 +79,7 @@ def _due(text):
     return (int(match.group(1)), int(match.group(2))) if match else None
 
 
-def merge(page1, ladder, plakette):
+def merge(page1, ladder, plakette, trusted=True):
     """(ladder, plakette, conflicts, provenance): the label reader's page 1 joined with the form reader's
     own "ladder" and "plakette" answers. Pure: no model, no I/O.
 
@@ -87,13 +87,25 @@ def merge(page1, ladder, plakette):
     different non-null values give a conflict {field, reader, model} and keep the reader's. The sticker:
     a date the reader read stands; a sticker the reader saw but could not read (ILLEGIBLE) or found
     missing stays without a date even if the model claims one (a conflict); only when the reader saw no
-    label at all does the model's sticker count."""
+    label at all does the model's sticker count.
+
+    `trusted` False: the reader only saw the label from too far or too oblique to read it (no source photo
+    at form.READING). Its values then do not stand and fill nothing; where they differ from the model's,
+    the conflict is still listed (kept: model), and the sticker is left to the model (and to `assess`,
+    which reads dates only off fine enough photos)."""
     ladder = dict(ladder or {})
     plakette = dict(plakette or {"present": False})
     conflicts, provenance = [], {}
     if not page1:
         return ladder, plakette, conflicts, {key: "model" for key, value in ladder.items() if value is not None}
     evidence = page1.get("evidence") or {}
+    if not trusted:
+        provenance = {key: "model" for key, value in ladder.items() if value is not None}
+        for reader_key, key in FIELDS.items():
+            mine, theirs = page1.get(reader_key), ladder.get(key)
+            if mine is not None and theirs is not None and not _same(mine, theirs):
+                conflicts.append({"field": key, "reader": mine, "model": theirs, "kept": "model"})
+        return ladder, plakette, conflicts, provenance
     for reader_key, key in FIELDS.items():
         mine, theirs = page1.get(reader_key), ladder.get(key)
         if mine is None:

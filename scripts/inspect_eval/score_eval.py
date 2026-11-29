@@ -90,6 +90,7 @@ def score_run(run, gt, renders):
         found = [c for c in defects if rows[c]["status"] == "defect"]
         suspected = [c for c in defects if rows[c]["status"] == "human_check"]
         false_defects = [c for c, r in rows.items() if r["truth"] == "ok" and r["status"] == "defect"]
+        false_suspicions = [c for c, r in rows.items() if r["truth"] == "ok" and r["status"] == "human_check" and r["suspected"]]
         unsupported = [c for c, r in rows.items() if r["status"] == "ok" and r["supported"] is False]
         missed_as_ok = [c for c in defects if rows[c]["status"] == "ok"]
         master = {}
@@ -104,7 +105,7 @@ def score_run(run, gt, renders):
             y, m = (int(v) for v in due.split("-"))
             master["naechste_pruefung"] = None if ni.get("year") is None else (ni.get("year"), ni.get("month")) == (y, m)
         out[ladder] = {"rows": n, "decided": len(decided), "correct": len(correct), "defects": len(defects),
-                       "found": found, "suspected": suspected, "false_defects": false_defects,
+                       "found": found, "suspected": suspected, "false_defects": false_defects, "false_suspicions": false_suspicions,
                        "unsupported_ok": unsupported, "missed_as_ok": missed_as_ok, "light": last.get("light"),
                        "master": master, "result": last["result"],
                        "truth_result": truth.get("result"), "goals": len(info.get("goals", [])),
@@ -123,6 +124,9 @@ def table(name, scored):
     unsup = sum(len(s["unsupported_ok"]) for s in scored.values())
     missed_ok = sum(len(s.get("missed_as_ok", [])) for s in scored.values())
     green_bad = [k for k, s in scored.items() if s.get("light") == "green" and s["truth_result"] != "ok"]
+    alarm_good = [f"{k} {s.get('light')}" for k, s in scored.items()
+                  if s.get("light") in ("red", "amber") and s["truth_result"] == "ok"]
+    false_susp = sum(len(s.get("false_suspicions", [])) for s in scored.values())
     m_right = sum(1 for s in scored.values() for v in s["master"].values() if v)
     m_wrong = sum(1 for s in scored.values() for v in s["master"].values() if v is False)
     m_all = sum(len(s["master"]) for s in scored.values())
@@ -130,7 +134,8 @@ def table(name, scored):
     calls = sum(s["vlm_calls"] or 0 for s in scored.values())
     print(f"| {name} | {tot['decided']}/{tot['rows']} ({100 * tot['decided'] / max(1, tot['rows']):.0f} %) | "
           f"{tot['correct']}/{tot['decided']} ({100 * tot['correct'] / max(1, tot['decided']):.0f} %) | "
-          f"{found}/{tot['defects']} (+{susp} suspected) | {missed_ok} | {false} | {unsup} | "
+          f"{found}/{tot['defects']} (+{susp} suspected) | {missed_ok} | {false} (+{false_susp} suspected) | "
+          f"{', '.join(alarm_good) or 'none'} | {unsup} | "
           f"{m_right} right, {m_wrong} wrong of {m_all} | {', '.join(green_bad) or 'none'} | {goals} | {calls} |")
 
 
@@ -142,9 +147,9 @@ def main():
     args = ap.parse_args()
     gt = json.loads((args.data / f"{args.world}_gt.json").read_text())
     renders = args.data / f"{args.world}_render"
-    print("| run | decided | correct of decided | defects found | defect rows called OK | false defects | unsupported OK | "
-          "master data | green with a real defect | view goals | VLM calls |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|")
+    print("| run | decided | correct of decided | defects found | defect rows called OK | false defects | "
+          "red/amber on a good ladder | unsupported OK | master data | green with a real defect | view goals | VLM calls |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for run in args.runs:
         scored = score_run(run, gt, renders)
         (run / "score.json").write_text(json.dumps(scored, indent=1, default=str))
@@ -154,7 +159,7 @@ def main():
         print(f"\n{run.name}")
         for ladder, s in scored.items():
             print(f"  {ladder}: decided {s['decided']}/{s['rows']} correct {s['correct']} found {s['found']} of "
-                  f"{s['defects']} suspected {s['suspected']} called-ok {s.get('missed_as_ok')} false {s['false_defects']} "
+                  f"{s['defects']} suspected {s['suspected']} called-ok {s.get('missed_as_ok')} false {s['false_defects']} susp {s.get('false_suspicions')} "
                   f"unsupported {s['unsupported_ok']} light {s.get('light')} "
                   f"result {s['result']} (truth {s['truth_result']}) master {s['master']} conflicts {s['label_conflicts']}")
 

@@ -130,9 +130,18 @@ def _schema(keys):
     })
 
 
-def _merge(page1, ladder, plakette):
+def _merge(page1, ladder, plakette, trusted=True):
     from ..labels.inline import merge  # lazy: protocol does not depend on the labels package at import
-    return merge(page1, ladder, plakette)
+    return merge(page1, ladder, plakette, trusted)
+
+
+def _reader_trusted(labels, details):
+    """Whether the label reader read from a photo fine enough to read text (form.READING); unknown detail
+    is not held against it. A label seen edge-on or from metres away gives guesses, not a reading."""
+    photos = {s.get("photo") for s in (labels or {}).get("sources") or [] if isinstance(s.get("photo"), int)}
+    if not details or not photos:
+        return True
+    return any(p >= len(details) or details[p] is None or details[p] >= form.READING for p in photos)
 
 
 def label_crops(labels, frames, details, focal_px):
@@ -185,6 +194,23 @@ def _nominal(source, details):
     return details[source[0]] if details and source[0] < len(details) else None
 
 
+def _in_image(box):
+    """The model's box clamped to its image (thousandths), or None if it is not four numbers."""
+    try:
+        values = [min(1000, max(0, int(v))) for v in box]
+    except (TypeError, ValueError):
+        return None
+    return values if len(values) == 4 else None
+
+
+def _valid(box):
+    """A box with an area (thousandths), or None: a point or a line cites nothing."""
+    if box is None:
+        return None
+    x0, y0, x1, y1 = box
+    return box if x1 - x0 >= 5 and y1 - y0 >= 5 else None
+
+
 def _judged(item, mine, sources, details, count):
     """One criterion answer in the shape `assess` expects, with the image mapped back to its photo.
     An OK must cite an image and a box, from an image detailed enough for this criterion."""
@@ -201,22 +227,30 @@ def _judged(item, mine, sources, details, count):
     if isinstance(image, int) and not isinstance(image, bool) and 0 <= image < len(sources):
         source = sources[image]
         detail = source_detail(source, _nominal(source, details))
-        photo, box = to_photo(source, box)
+        photo, box = to_photo(source, _in_image(box))
+        box = _valid(box)
         crops_shown = any(other[1] is not None for other in sources)
         rows = getattr(source[2], "rows", ()) if source[1] is not None else ()
         if state == form.OK and source[1] is None and crops_shown:
             state, remark = form.NOT_VISIBLE, (remark + " (nur aus der Übersicht belegt)").strip()
         elif state == form.OK and rows and mine.id not in rows:
             state, remark = form.NOT_VISIBLE, (remark + f" (Ausschnitt {source[2].part} zeigt dieses Teil nicht)").strip()
-        elif state == form.OK and (box is None or len(box) != 4):
+        elif state == form.OK and box is None:
             state, remark = form.NOT_VISIBLE, (remark + " (ohne Bildausschnitt)").strip()
         elif state == form.OK and detail is not None and detail < mine.detail:
             state, remark = form.NOT_VISIBLE, f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m)."
-        elif state == form.DEFECT and crops_shown and (source[1] is None or (rows and mine.id not in rows)):
-            # A defect seen only in the overview, or in a crop of another part, is kept as a suspicion for a
-            # person (amber), not a verdict (red): a false alarm costs a look, but not a ladder taken out of use.
-            confidence = 0.0
-            remark = ("Verdacht, nicht im Ausschnitt des Teils belegt: " + remark).strip()
+        elif state == form.DEFECT:
+            # A defect not pinned to the part it is about (seen only in the overview, in a crop of another
+            # part, with no box, or from a photo too coarse for the row) is kept as a suspicion for a person
+            # (amber), not a verdict (red): a false alarm costs a look, but not a ladder taken out of use.
+            why = ("nur in der Übersicht" if source[1] is None and crops_shown else
+                   f"Ausschnitt {source[2].part} zeigt dieses Teil nicht" if rows and mine.id not in rows else
+                   "ohne Bildausschnitt" if box is None else
+                   f"Aufnahme zu grob ({detail:.0f} von {mine.detail} px/m)" if detail is not None and detail < mine.detail
+                   else None)
+            if why:
+                confidence = 0.0
+                remark = (f"Verdacht ({why}): " + remark).strip()
     elif state in (form.OK, form.DEFECT):
         state, remark = form.NOT_VISIBLE, (remark + " (ohne Fotobeleg)").strip()
     if seen and state in (form.OK, form.DEFECT):
@@ -285,7 +319,7 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
         plakette["image"] = None
     ladder = {key: identity.get(key) for key in IDENTITY_SCHEMA["properties"] if key != "plakette"}
     page1 = (labels or {}).get("page1")
-    ladder, plakette, conflicts, provenance = _merge(page1, ladder, plakette)
+    ladder, plakette, conflicts, provenance = _merge(page1, ladder, plakette, _reader_trusted(labels, details))
     seen = [c for c in criteria if c["status"] in (form.OK, form.DEFECT)]
     defects = [c for c in criteria if c["status"] == form.DEFECT]
     summary = (f"{len(seen)} Kriterien anhand der Aufnahmen beurteilt, {len(defects)} mit Mangel."

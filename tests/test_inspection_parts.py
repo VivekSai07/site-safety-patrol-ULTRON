@@ -273,6 +273,19 @@ class LabelFusionTest(unittest.TestCase):
         self.assertEqual({c["field"] for c in conflicts}, {"artikel_typ_nummer", "plakette"})
         self.assertEqual((plakette["next_month"], plakette["next_year"], plakette["image"]), (3, 2026, 1))
 
+    def test_a_label_read_from_too_far_or_edge_on_does_not_stand(self):
+        model = {"hersteller": "LW Leitern", "artikel_typ_nummer": "85249", "aufstiegsart": "Stehleiter"}
+        ladder, plakette, conflicts, provenance = merge(self.page1(), dict(model), {"present": False}, trusted=False)
+        self.assertEqual(ladder, model)                                     # nothing overridden, nothing filled
+        self.assertEqual(plakette, {"present": False})
+        self.assertEqual({c["field"] for c in conflicts}, {"artikel_typ_nummer"})
+        self.assertEqual(conflicts[0]["kept"], "model")
+        self.assertEqual(set(provenance.values()), {"model"})
+        labels = {"sources": [{"photo": 1, "cls": "type_instruction_label", "box": [500, 300, 520, 700]}]}
+        self.assertFalse(sections._reader_trusted(labels, [300.0, 860.0]))  # 860 px/m: below READING
+        self.assertTrue(sections._reader_trusted(labels, [300.0, 1600.0]))
+        self.assertTrue(sections._reader_trusted(labels, None))
+
     def test_an_unreadable_sticker_stays_unread_whatever_the_model_claims(self):
         _, plakette, conflicts, _ = merge(
             self.page1(naechste_pruefung_mm_yyyy=None, plakette_status=fuse.ILLEGIBLE), {},
@@ -375,6 +388,21 @@ class LabelViewTest(unittest.TestCase):
         vlm.cite = 1                                                            # the overview
         by_id = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
         self.assertEqual(by_id["1.2"]["confidence"], 0.0)
+        # no box, or a point: an OK is refused, a defect is a suspicion; a box past the image edge is clamped
+        for box, ok_state, defect_confidence in (([0, 0, 0, 0], form.NOT_VISIBLE, 0.0), (None, form.NOT_VISIBLE, 0.0),
+                                                 ([0, 0, 2000, 1400], form.OK, 0.9)):
+            vlm = SectionCropTest.Vlm(cite=0, box=box)
+            got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
+            self.assertEqual(got["1.2"]["status"], ok_state)
+            if box and box[2] > 1000:
+                self.assertEqual(got["1.2"]["box"], lower.box)                  # the whole crop, not beyond it
+            vlm.state = "DEFECT"
+            got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
+            self.assertEqual(got["1.2"]["confidence"], defect_confidence)
+        # a wear defect (CONDITION, 800 px/m) from a crop at 400 px/m is a suspicion; a bent rail (SHAPE) stands
+        coarse = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 400, 1.6, rows=parts.STANDING[1].criteria)
+        got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 400.0], 643.6, crops=[coarse])["criteria"]}
+        self.assertEqual((got["1.4"]["confidence"], got["1.1"]["confidence"]), (0.0, 0.9))
         # assess turns a zero-confidence defect into a suspicion for a person (amber), not a red verdict
         sheet = assess.assess({"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"},
                                "criteria": [{**by_id["1.2"], "image": 0}]}, photo_count=2)
