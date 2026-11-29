@@ -1,5 +1,7 @@
-"""The label reader inside the patrol: same stages as `pipeline.run_ladder`, on frames already in memory,
-with the patrol's own vision model, writing nothing to disk. And the rule that joins its reading with the
+"""The label reader inside the patrol: the same stages as the offline reader (`pipeline.run_ladder`, used by
+`python -m ultron.labels --photos/--objectmap`; the stages after locating are the shared
+`pipeline.read_located`, the photo choice the shared `pipeline.spread`), on frames already in memory, with
+the patrol's own vision model, writing nothing to disk. And the rule that joins its reading with the
 form reader's own guesses (`merge`): the label reader's value stands, the vision model only fills what the
 reader could not read, and where both have a value and they differ, the field is flagged with both.
 """
@@ -8,9 +10,9 @@ import re
 
 from ..protocol import form
 from ..protocol.vlm import VlmError
-from . import barcode, fuse, locate, zoom
-from .pipeline import select
-from .read import Sized, read
+from . import fuse, locate, zoom
+from .pipeline import read_located, spread
+from .read import Sized
 
 MAX_FRAMES = 3     # photos searched for a label (one locate call each), closest first
 
@@ -19,21 +21,26 @@ FIELDS = {"hersteller": "hersteller", "artikel_typ_nr": "artikel_typ_nummer", "a
           "anzahl_stufen": "anzahl_sprossen", "leiterlaenge_m": "leiterlaenge", "inventar_nr": "inventar_nummer"}
 
 
-def candidates(details, count, max_frames=MAX_FRAMES):
-    """Photo indices worth searching for a label: close enough to show one (form.PRESENCE), closest first.
-    Unknown detail counts as close enough (no range sensor: the reader's own confidence decides)."""
+def candidates(details, count, max_frames=MAX_FRAMES, sides=None):
+    """Photo indices worth searching for a label: close enough to show one (form.PRESENCE), closest first,
+    and given the photos' `sides`, the closest of each side before a second one of any side (the
+    `--objectmap` rule: a label is on one face). Unknown detail counts as close enough (no range sensor:
+    the reader's own confidence decides)."""
     order = [i for i in range(count) if details is None or details[i] is None or details[i] >= form.PRESENCE]
-    return sorted(order, key=lambda i: -(details[i] or 0) if details else 0)[:max_frames]
+    order = sorted(order, key=lambda i: -(details[i] or 0) if details else 0)
+    if sides is not None:
+        order = spread(order, lambda i: sides[i])
+    return order[:max_frames]
 
 
 def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, max_images=6, max_side=1568,
-                box_pixels=False):
+                box_pixels=False, sides=None):
     """The label reader's page 1 for one ladder, or None when no photo is close enough to look.
 
     Returns {"page1", "sources", "searched", "errors"}; `sources[i]` is {photo, cls, box} for the reader's
     image i, `photo` an index into `frames`, `box` thousandths of that photo (None for the overview)."""
     today = today or (date.today().year, date.today().month)
-    searched = candidates(details, len(frames), max_frames)
+    searched = candidates(details, len(frames), max_frames, sides)
     if not searched:
         return None
     all_crops, errors = [], []
@@ -48,29 +55,13 @@ def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, ma
         for crop in zoom.crops(frames[index].image, detections):
             crop["photo"] = index
             all_crops.append(crop)
-    label_seen = any(c["cls"] != "handwritten_id" for c in all_crops)
     if not all_crops:
         # Nothing located: the reader has nothing to read. The form reader's identity call still looks.
         page1 = fuse.fuse({"fields": {}, "plakette": {"kind": "none_seen"}}, [], [], False, today)
         return {"page1": page1, "sources": [], "searched": searched, "errors": errors}
     best = max(all_crops, key=lambda c: c["score"])["photo"]
-    images, sources = [], []
-    for crop in select(all_crops, max_images):
-        if crop is None:
-            images.append(frames[best].image)
-            sources.append({"photo": best, "cls": "overview", "box": None})
-        else:
-            images.append(crop["image"])
-            sources.append({"photo": crop["photo"], "cls": crop["cls"], "box": crop["box"]})
-    codes = barcode.read([img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])])
-    try:
-        reading = read(vlm, images, max_side)
-    except VlmError as error:
-        errors.append(f"read: {error}")
-        reading = {"fields": {}, "plakette": {"kind": "none_seen"}, "notes": "model call failed"}
-    page1 = fuse.fuse(reading, codes, sources, label_seen, today)
-    if errors:
-        page1["flags"].append("MODEL_ERROR")
+    page1, sources, _ = read_located(vlm, all_crops, {"image": frames[best].image, "photo": best}, max_side,
+                                     max_images, today, errors, [frames[i].image for i in searched])
     return {"page1": page1, "sources": sources, "searched": searched, "errors": errors}
 
 

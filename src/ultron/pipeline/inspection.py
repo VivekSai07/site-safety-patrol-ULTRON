@@ -227,7 +227,8 @@ class Inspection:
                 labels = None
                 if self.labels:
                     from ..labels.inline import read_labels  # optional package, lazy
-                    labels = read_labels(self.vlm, frames, details)
+                    sides = [m.get("side") for m in job.get("photo_meta") or []]
+                    labels = read_labels(self.vlm, frames, details, sides=sides if len(sides) == len(frames) else None)
                 return sections.read(self.vlm, frames, details, job["focal"], crops=job.get("crops"), labels=labels)
             return self.vlm.inspect(frames)
         return self.vlm.ask(checklists.prompt(job["kind"], len(frames)), frames, "checklist",

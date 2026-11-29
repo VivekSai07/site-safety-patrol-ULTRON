@@ -290,6 +290,8 @@ class LabelFusionTest(unittest.TestCase):
 
     def test_only_close_frames_are_searched_and_sources_point_at_frames(self):
         self.assertEqual(candidates([200.0, 900.0, 600.0, None], 4), [1, 2, 3])
+        # with the photos' sides, the --objectmap rule: the closest of each side before a second of one side
+        self.assertEqual(candidates([900.0, 800.0, 600.0, 700.0], 4, 3, sides=[0, 0, 2, 4]), [0, 3, 2])
         self.assertIsNone(read_labels(None, [Frame(noise())], [200.0]))
 
         class Vlm:

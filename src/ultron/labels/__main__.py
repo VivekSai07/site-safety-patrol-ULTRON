@@ -61,11 +61,7 @@ def objectmap_ladders(root, max_photos=3, only=None):
                 raise ValueError(f"keyframe outside object map: {keyframe.file}")
             if path.is_file():
                 available.append(keyframe)
-        ranked = sorted(available, key=quality, reverse=True)
-        sides, rest = {}, []
-        for keyframe in ranked:
-            (rest if keyframe.side in sides else sides.setdefault(keyframe.side, [])).append(keyframe)
-        chosen = [group[0] for group in sides.values()] + rest
+        chosen = pipeline.spread(sorted(available, key=quality, reverse=True), lambda k: k.side)
         if chosen:
             paths = [root / k.file for k in chosen[:max_photos]]
             if len({path.name for path in paths}) != len(paths):
