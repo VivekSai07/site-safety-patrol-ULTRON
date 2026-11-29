@@ -22,7 +22,7 @@ A new dashboard goal cancels the running one, like RViz's 2D Goal Pose. Goals th
 bridge started are ignored, so a restart never replays an old goal, nor an old exploration request. The
 dashboard only accepts goals when started with --goals. Contract: docs/EXPLORATION_CONTRACT.md.
 
-See docs/dashboard_nav_goal.md for the simulation-only procedure and limits.
+See docs/DASHBOARD_NAV_GOAL.md for the simulation-only procedure and limits.
 """
 
 import queue
@@ -109,7 +109,7 @@ class DashboardBridge(Node):
                 ("nav_wait_s", 3.0),
                 ("nav_accept_timeout_s", 5.0),
                 # explore_lite's own launch file reads its package params (costmap_topic: map, i.e. unfenced);
-                # point it at /map_fenced with a params file or `ros2 run` (docs/dashboard_nav_goal.md)
+                # point it at /map_fenced with a params file or `ros2 run` (docs/DASHBOARD_NAV_GOAL.md)
                 # Reads the fenced map: the raw SLAM map is free beyond the windows, and its frontiers lie there.
                 (
                     "explore_command",
