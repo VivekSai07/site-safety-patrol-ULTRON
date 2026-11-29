@@ -13,6 +13,7 @@ Both stages work on the same --data folder; stop and restart either at any time.
 import argparse
 import json
 from pathlib import Path
+import os
 import sys
 import uuid
 
@@ -55,7 +56,17 @@ def build_detector(args, vlm):
 
 
 def load_calibration(args):
-    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording."""
+    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording;
+    --camera-mount FILE attaches the measured camera mount (lift places depth points through it)."""
+    calibration = _calibration(args)
+    mount = getattr(args, "camera_mount", None)
+    if calibration is not None and mount and mount.lower() != "none":
+        from .depth_points import apply_camera_config
+        apply_camera_config(calibration, mount)
+    return calibration
+
+
+def _calibration(args):
     if not args.calibration:
         return None
     if args.calibration.startswith("bag:"):
@@ -385,6 +396,10 @@ def main(argv=None):
     common.add_argument("--om-ros-options", default="",
                         help="for yolo+om_ros: TOPIC[,oracle=1][,tolerance=S][,min_score=X]")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
+    common.add_argument("--camera-mount", help="camera config FILE or none. Real sources (bag:, relay) load "
+                                               "config/robot/camera_mount.json by default: depth points go through "
+                                               "the measured mount and the D455's range bias on ladders is "
+                                               "corrected. Simulated sources only with an explicit FILE")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
     common.add_argument("--model")
@@ -470,6 +485,8 @@ def main(argv=None):
     bake.set_defaults(action=command_export)
 
     args = parser.parse_args(argv)
+    if getattr(args, "camera_mount", None):
+        os.environ["ULTRON_CAMERA_CONFIG"] = args.camera_mount  # real sources read it (depth_points.robot_camera)
     try:
         args.action(args)
     except (VlmError, ValueError, OSError) as error:
