@@ -3,6 +3,7 @@ import math
 
 from .catalog import KINDS
 from .keyframes import view_name
+from .parts import MAX_PART_VIEWS, part_requests
 from .types import SIDE_STEP, ViewRequest
 
 
@@ -22,12 +23,14 @@ def _request(site_object, view, side, reason, distance=None):
     return ViewRequest(site_object.id, view.name, side, round(x, 2), round(y, 2), round(yaw, 3), reason)
 
 
-def missing_views(site_object, keyframes, is_free=None, exclude=()):
+def missing_views(site_object, keyframes, is_free=None, exclude=(), camera=None):
     """View requests for this object, most useful first. Empty when nothing is missing.
 
     `is_free(x, y)` filters out goals the map says the robot cannot stand on, and `exclude`
     holds (view, side) pairs already tried in vain, so the next best direction is offered.
-    Without a map position nothing can be requested.
+    Without a map position nothing can be requested. A ladder also gets close-ups of its parts
+    (feet, lower, middle, top band: `parts.part_requests`, at most MAX_PART_VIEWS) once it has been
+    seen from somewhere; `camera` is the `parts.Camera` that plans them (default: the sim B2 rig).
     """
     def placement(view, side):
         """The first standable distance for this view and side, or None."""
@@ -63,4 +66,6 @@ def missing_views(site_object, keyframes, is_free=None, exclude=()):
         for side in by_closeness[:wanted]:
             requests.append(_request(site_object, kind.views[0], side, f"seen from {len(seen_sides)} of {kind.sides} sides",
                                      placement(kind.views[0], side)))
+    if kind.checklist == "ladder":
+        requests += part_requests(site_object, keyframes, camera, is_free, exclude, limit=MAX_PART_VIEWS)
     return requests

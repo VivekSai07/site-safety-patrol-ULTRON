@@ -34,6 +34,10 @@ OVERVIEW, CLOSE = View("overview", 2.0, 4.5), View("close", 0.8, 2.0)
 # Near enough to read a label or an inspection sticker: 1500 pixels per metre is about 0.4 m
 # with the B2's head camera (focal length 643 pixels). Only a part of the object fits in view.
 DETAIL = View("detail", 0.3, 0.5)
+# Between the two: close enough for cracks, wear and how a rung sits in the rail (form.CONDITION, 800
+# pixels per metre is 0.8 m). Without it a frame from 0.5-0.8 m served no view and was not kept, so no
+# ladder frame could ever show a condition row (parts.py plans the middle band from about 0.77 m).
+NEAR = View("near", 0.5, 0.8)
 
 # Prompts and thresholds were tuned on the hall recording with YOLOE. Wording matters: "red fire
 # extinguisher" scores 0.9 where "fire extinguisher" finds nothing, and near-synonyms of one kind
@@ -51,7 +55,7 @@ KINDS = {kind.name: kind for kind in (
     # A free-standing ladder can be walked around; three directions cover rails, rungs and feet.
     Kind("ladder", "LAD", "portable ladder or stepladder",
          ("ladder", "stepladder", "aluminium ladder", "wooden ladder", "wooden stepladder",
-          "ladder lying on the floor", "fallen ladder"), 0.5, (0.5, 8.0), 0.7, (OVERVIEW, CLOSE, DETAIL), 3, "ladder",
+          "ladder lying on the floor", "fallen ladder"), 0.5, (0.5, 8.0), 0.7, (OVERVIEW, CLOSE, NEAR, DETAIL), 3, "ladder",
          extent=1.8, lying=True),
     # Wall-mounted equipment: one direction, but close enough to read the inspection sticker.
     Kind("fire_extinguisher", "FEX", "portable red cylinder, about 0.5 m tall, with a hose and handle",

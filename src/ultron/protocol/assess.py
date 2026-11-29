@@ -11,9 +11,11 @@ MIN_CONFIDENCE = 0.5
 MIN_COVERAGE = 0.8  # share of visual criteria that must be seen before "nothing found" counts
 FLAG_OVERDUE = "pruefung_ueberfaellig"
 FLAG_NO_STICKER = "pruefplakette_nicht_lesbar"
+FLAG_LABEL_CONFLICT = "etikett_widerspruch"  # label reader and form reader read different values (both kept)
 FLAG_LABELS = {
     FLAG_OVERDUE: "Prüfung überfällig",
     FLAG_NO_STICKER: "Prüfplakette fehlt oder nicht lesbar",
+    FLAG_LABEL_CONFLICT: "Etikett und Bildauswertung widersprechen sich",
 }
 
 
