@@ -14,9 +14,10 @@ import json
 import os
 import socket
 import time
+from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import (
     HTTPRedirectHandler,
@@ -743,7 +744,7 @@ class OpenAIAdapter:
                     request_body,
                     self.limits.timeout_seconds,
                 )
-            except (TimeoutError, socket.timeout, URLError) as exc:
+            except (TimeoutError, URLError) as exc:
                 timed_out = _transport_is_timeout(exc)
                 if timed_out and attempt < max_attempts:
                     self._sleeper(min(0.25 * attempt, 0.5))

@@ -67,7 +67,7 @@ target-version = "py310"
 extend-exclude = ["ros2_ws/build", "ros2_ws/install", "ros2_ws/log"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B"]
+select = ["E", "F", "W", "I", "B", "UP"]
 ignore = [
     "E501", "E731", "E741", "E402",
     # flake8-bugbear: flagged patterns are intentional or would change behaviour; revisit case by case
@@ -75,6 +75,9 @@ ignore = [
     "B023",  # closures over loop variables that are called within the iteration
     "B904",  # raise ... from err would change exception chaining
     "B007",  # unused loop control variables kept for readability
+    # pyupgrade: style-only rewrites left as is
+    "UP038",  # isinstance(x, (A, B)) -> A | B is slower and deprecated upstream
+    "UP031",  # %-format strings in ROS log/config generators; manual rewrite not worth the risk
 ]
 
 [tool.ruff.lint.per-file-ignores]

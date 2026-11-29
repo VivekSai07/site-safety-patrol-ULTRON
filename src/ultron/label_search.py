@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Callable, Iterable
 
 # Ordered escalation; pose-changing steps are requests for the executive, never executed here.
 ESCALATION = (

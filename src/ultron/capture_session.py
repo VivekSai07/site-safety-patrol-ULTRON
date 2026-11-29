@@ -8,9 +8,10 @@ import mimetypes
 import re
 import shutil
 import uuid
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 SESSION_SCHEMA_VERSION = "1.0.0"
 SESSION_MODE = "SIMULATION_KINEMATIC"
@@ -62,7 +63,7 @@ class CaptureSession:
         operator_id: str | None = None,
         session_id: str | None = None,
         created_at: str | None = None,
-    ) -> "CaptureSession":
+    ) -> CaptureSession:
         if not isinstance(ladder_id, str) or not ladder_id.strip():
             raise ValueError("ladder_id must be a non-empty string")
         generated_id = session_id or (
@@ -96,7 +97,7 @@ class CaptureSession:
         return cls(session_path, metadata)
 
     @classmethod
-    def open(cls, path: str | Path) -> "CaptureSession":
+    def open(cls, path: str | Path) -> CaptureSession:
         """Reopen an existing session for append-only evidence additions."""
         session_path = Path(path)
         metadata_path = session_path / "session.json"

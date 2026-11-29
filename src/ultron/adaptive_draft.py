@@ -8,9 +8,10 @@ human sign-off.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from html import escape
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from .capture_session import EVIDENCE_KINDS, CaptureSession
 from .checklist import (
