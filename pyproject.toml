@@ -22,6 +22,8 @@ detector = ["ultralytics>=8.3", "lap>=0.5.12",
             "clip @ git+https://github.com/ultralytics/CLIP.git@7ffa84b3bfa40c42ecc1c77147a855e69cb2dd40"]
 # Ladder label + Prüfplakette reader (vision model over HTTP; barcodes and crops local, no GPU).
 labels = ["Pillow>=9", "numpy>=1.24", "zxing-cpp>=2.2", "opencv-python-headless>=4.8"]
+# Offline barcode search over saved frames (ultron.label_search).
+barcode = ["zxing-cpp>=3.2,<4", "numpy>=1.24", "Pillow>=9"]
 # 2D SLAM simulation; ROS 2 Humble rclpy comes from the system (see scripts/setup-ros-venv.sh).
 autonomy = ["mujoco>=3.3,<4", "numpy>=1.24", "Pillow>=9", "PyYAML>=5.4"]
 rerun = ["rerun-sdk==0.32.0", "numpy>=1.24", "Pillow>=9"]

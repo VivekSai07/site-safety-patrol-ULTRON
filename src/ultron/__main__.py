@@ -52,6 +52,30 @@ def main():
         help="v2 is an opt-in prompt candidate pending model evaluation",
     )
     demo.add_argument("--rerun", action="store_true", help="Export/open Rerun after simulation")
+    sweep = sub.add_parser(
+        "evidence-sweep", help="Local fixed-camera body-pitch capture; no hardware or uploads"
+    )
+    sweep.add_argument("--out", type=Path, required=True)
+    sweep.add_argument("--viewer", action="store_true")
+    sweep.add_argument("--variant", choices=["normal", "no-barcode", "blocked", "fault"], default="normal")
+    sweep.add_argument("--zip", action="store_true", help="Package selected images using ZIP_STORED")
+    sweep.add_argument("--max-frames", type=int, default=300)
+    sweep.add_argument("--deadline", type=float, default=600.0)
+    sweep.add_argument(
+        "--pitch-limit", type=float, default=35.0, help="Simulated envelope only, not a verified B2 limit"
+    )
+    sweep.add_argument(
+        "--pitch-step",
+        type=float,
+        default=3.0,
+        help="Maximum simulated pitch increment in degrees (at most 3)",
+    )
+    sweep.add_argument(
+        "--pitch-interval",
+        type=float,
+        default=0.1,
+        help="Simulated seconds per pitch increment (at least 0.1)",
+    )
     query = sub.add_parser("query")
     query.add_argument("database", type=Path)
     query.add_argument("--text", default="")
@@ -116,7 +140,26 @@ def main():
         return teleop_main(sys.argv[2:])
     args = parser.parse_args()
     try:
-        if args.command == "demo":
+        if args.command == "evidence-sweep":
+            os.environ.setdefault("MUJOCO_GL", "glfw" if args.viewer else "egl")
+            from .evidence_sweep import run_sweep
+            from .sweep_contract import SweepConfig
+
+            result = run_sweep(
+                args.out,
+                viewer=args.viewer,
+                variant=args.variant,
+                package=args.zip,
+                config=SweepConfig(
+                    max_frames=args.max_frames,
+                    deadline_s=args.deadline,
+                    pitch_limit_deg=args.pitch_limit,
+                    pitch_step_deg=args.pitch_step,
+                    pitch_interval_s=args.pitch_interval,
+                ),
+            )
+            print(json.dumps(result, indent=2))
+        elif args.command == "demo":
             if not args.viewer:
                 os.environ.setdefault("MUJOCO_GL", "egl")
             from .mission import run_demo

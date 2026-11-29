@@ -196,6 +196,11 @@ uvx ruff check . && uvx ruff format --check .
 
 # The simulation
 
+**Fixed-camera body-pitch capture:** the opt-in [evidence sweep](docs/EVIDENCE_SWEEP.md)
+saves a bounded accessible-angle sweep, decodes a rendered barcode, selects a
+coverage-preserving image subset and optionally creates a local ZIP. No retraining,
+hardware connection or upload; simulated pitch is not verified B2 balance.
+
 **Readiness:** [Integrated launch commands, tested evidence and remaining hardware blockers](docs/HARDWARE_READINESS.md). Hardware motion remains NO-GO; SLAM/Nav2 and real sensor/control validation are outstanding.
 
 **API prompts:** [Versioned ladder and site-safety prompt packs, schemas and request-building adapter](docs/API_PROMPTS.md). Targeted `inspection_v2` wording is available as an opt-in candidate; the evaluated v1 baseline is preserved. [Evaluation plan](docs/PROMPT_V2_EVALUATION.md).

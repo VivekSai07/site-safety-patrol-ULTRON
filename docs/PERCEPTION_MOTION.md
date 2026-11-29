@@ -55,7 +55,16 @@ With no checkpoint/model arguments, `analyze` exercises evidence capture/reporti
 
 Request views to answer a named gap: obscured feet, unseen spreader, unreadable label. Stop on a hard fail, resolved scope, budget, unsafe path or operator action. Report rejected/unseen views and incomplete coverage rather than guessing. A real 360 sequence requires verified space and a controller, not just a list of points.
 
+## Barcode search over a captured sweep
+
+`python -m ultron.label_search RUN_DIR` (extra: `pip install -e '.[barcode]'`) decodes saved frames offline and writes `label_search.json`. Escalation order: raw frames, upscaled/contrast-enhanced frames, then (only when an executive supplies frames) a costmap-gated close-up burst at 0.4-0.9 m and +/-50 deg side views, bounded by one retry. No hit gives `LABEL_UNREADABLE` -> `MANUAL_REVIEW`; a missing decoder gives `DECODER_UNAVAILABLE`, never "no label". It does not move the robot, and a decoded code is a proposal, not a verdict. The simulated ladder has no barcode fixture, so the `full360` run `b2-sweep-01` (24/24 cells) correctly reports `LABEL_UNREADABLE`; pose-changing escalation is not yet wired into the patrol.
+
 ## Live inspection view
+
+For saved capture thumbnails and fixed-camera body pitch in one simulation
+window, use the opt-in [evidence-sweep command](EVIDENCE_SWEEP.md). It wires
+asset-scoped decoding and one recovery into its own bounded capture sequence;
+the older patrol and offline barcode command remain separate.
 
 Start a demo with a chosen new output folder, then tail it from another terminal:
 
