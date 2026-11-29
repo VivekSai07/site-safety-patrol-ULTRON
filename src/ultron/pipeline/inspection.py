@@ -17,7 +17,7 @@ from .catalog import KINDS
 from .coverage import missing_views
 from .navigate import BUSY, PREEMPTED, UNAVAILABLE, Passive
 from ..protocol import sections
-from ..protocol.assess import FLAG_LABEL_CONFLICT, assess
+from ..protocol.assess import FLAG_LABEL_CONFLICT, FLAG_LABEL_UNCONFIRMED, assess
 from ..protocol.frames import Frame
 from ..protocol.store import LIGHT_COLOURS, evidence_crop
 from ..protocol.vlm import VlmError
@@ -253,6 +253,8 @@ class Inspection:
         reader = answer.get("label_reader") or {}
         if reader.get("conflicts"):
             inspection["flags"].append(FLAG_LABEL_CONFLICT)
+        if reader.get("unconfirmed"):
+            inspection["flags"].append(FLAG_LABEL_UNCONFIRMED)
         inspection["label_reader"] = reader
         inspection["missing_parts"] = answer.get("missing_parts") or []
         inspection["observations"] = answer.get("observations") or {}

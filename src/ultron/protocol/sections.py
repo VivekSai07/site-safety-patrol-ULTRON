@@ -136,15 +136,6 @@ def _merge(page1, ladder, plakette, trusted=True):
     return merge(page1, ladder, plakette, trusted)
 
 
-def _reader_trusted(labels, details):
-    """Whether the label reader read from a photo fine enough to read text (form.READING); unknown detail
-    is not held against it. A label seen edge-on or from metres away gives guesses, not a reading."""
-    photos = {s.get("photo") for s in (labels or {}).get("sources") or [] if isinstance(s.get("photo"), int)}
-    if not details or not photos:
-        return True
-    return any(p >= len(details) or details[p] is None or details[p] >= form.READING for p in photos)
-
-
 def label_crops(labels, frames, details, focal_px):
     """The label reader's located label and sticker as crops (part "label", row 7.1) for section 7 and the
     identity call: the form reader sees what the reader read, at the photo's native resolution."""
@@ -327,7 +318,14 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
         plakette["image"] = None
     ladder = {key: identity.get(key) for key in IDENTITY_SCHEMA["properties"] if key != "plakette"}
     page1 = (labels or {}).get("page1")
-    ladder, plakette, conflicts, provenance = _merge(page1, ladder, plakette, _reader_trusted(labels, details))
+    # The reader's values stand only if it read them from a photo known to be at READING detail
+    # (`labels.inline.trusted`); otherwise they are listed for manual review, never taken as fact.
+    trusted = (labels or {}).get("trusted") is True
+    ladder, plakette, conflicts, provenance = _merge(page1, ladder, plakette, trusted)
+    unconfirmed = {} if trusted or not page1 else {
+        key: page1.get(key) for key in ("hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen",
+                                        "leiterlaenge_m", "inventar_nr", "naechste_pruefung_mm_yyyy")
+        if page1.get(key) is not None}
     seen = [c for c in criteria if c["status"] in (form.OK, form.DEFECT)]
     defects = [c for c in criteria if c["status"] == form.DEFECT]
     summary = (f"{len(seen)} Kriterien anhand der Aufnahmen beurteilt, {len(defects)} mit Mangel."
@@ -337,6 +335,8 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
     return {"ladder": ladder, "plakette": plakette, "criteria": criteria, "summary": summary,
             "observations": observations, "missing_parts": missing,
             "label_reader": {"ran": bool(labels), "conflicts": conflicts, "provenance": provenance,
+                             "trusted": trusted, "unconfirmed": unconfirmed,
+                             "needs_manual_review": bool(unconfirmed or conflicts),
                              "status": (page1 or {}).get("plakette_status"), "flags": (page1 or {}).get("flags", []),
                              "searched": (labels or {}).get("searched", []),
                              "located": [s for s in (labels or {}).get("sources") or [] if s.get("box")]}}

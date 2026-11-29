@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ultron.labels.inline import read_labels
+from ultron.labels.inline import merge, read_labels
 from ultron.protocol.frames import Frame
 from ultron.protocol.vlm import OpenAIVlm
 
@@ -27,9 +27,12 @@ def main():
     result = read_labels(vlm, frames, [None] * len(frames), today=tuple(int(v) for v in args.today.split("-")),
                          max_frames=len(frames))
     page1 = result["page1"]
+    # what stands in the master data after the merge rule (no form-reader answer here: an empty one)
+    stands, _, conflicts, provenance = merge(page1, {}, {"present": False}, result["trusted"])
     keep = {k: page1.get(k) for k in ("hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen", "leiterlaenge_m",
                                       "inventar_nr", "naechste_pruefung_mm_yyyy", "plakette_status", "flags", "barcodes")}
-    print(json.dumps({"page1": keep, "evidence": page1.get("evidence"), "sources": result["sources"],
+    print(json.dumps({"trusted": result["trusted"], "stands": stands, "provenance": provenance,
+                      "needs_manual_review": page1.get("needs_manual_review"), "page1": keep, "evidence": page1.get("evidence"), "sources": result["sources"],
                       "searched": [args.names[i] for i in result["searched"]], "errors": result["errors"],
                       "details_px_per_m": details, "calls": vlm.calls}, indent=1, ensure_ascii=False, default=str))
 

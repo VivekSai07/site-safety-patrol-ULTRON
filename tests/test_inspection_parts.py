@@ -9,7 +9,7 @@ except ImportError:  # pragma: no cover
     raise unittest.SkipTest("numpy and Pillow are needed")
 
 from ultron.labels import fuse
-from ultron.labels.inline import candidates, merge, read_labels
+from ultron.labels.inline import candidates, merge, read_labels, trusted
 from ultron.pipeline import evidence, parts
 from ultron.pipeline.coverage import missing_views
 from ultron.pipeline.types import Keyframe, SiteObject
@@ -282,10 +282,44 @@ class LabelFusionTest(unittest.TestCase):
         self.assertEqual({c["field"] for c in conflicts}, {"artikel_typ_nummer"})
         self.assertEqual(conflicts[0]["kept"], "model")
         self.assertEqual(set(provenance.values()), {"model"})
-        labels = {"sources": [{"photo": 1, "cls": "type_instruction_label", "box": [500, 300, 520, 700]}]}
-        self.assertFalse(sections._reader_trusted(labels, [300.0, 860.0]))  # 860 px/m: below READING
-        self.assertTrue(sections._reader_trusted(labels, [300.0, 1600.0]))
-        self.assertTrue(sections._reader_trusted(labels, None))
+        sources = [{"photo": 1, "cls": "type_instruction_label", "box": [500, 300, 520, 700]}]
+        self.assertFalse(trusted(sources, [300.0, 860.0]))   # 860 px/m: below READING
+        self.assertTrue(trusted(sources, [300.0, 1600.0]))
+        self.assertFalse(trusted(sources, [300.0, None]))    # unknown range: not trusted either
+        self.assertFalse(trusted(sources, None))
+
+    def test_text_values_and_the_sticker_date_need_an_image_and_a_box(self):
+        reading = {"fields": {"hersteller": {"value": "Layher", "confidence": 0.9, "image": 0},
+                              "artikel_typ_nr": {"value": "34937", "confidence": 0.9, "image": 0},
+                              "leiterlaenge_m": {"value": "3,75", "confidence": 0.9, "image": 0, "box": [10, 10, 300, 90]},
+                              "inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 5, "box": [10, 10, 300, 90]}},
+                   "plakette": {"kind": "round_sticker", "marked": True, "month": 3, "year": 2027, "legible": True,
+                                "damaged": False, "confidence": 0.9, "literal_text": "27", "image": 0, "box": None}}
+        sources = [{"photo": 0, "cls": "type_instruction_label", "box": [100, 100, 400, 500]}]
+        page = fuse.fuse(reading, [], sources, True, (2026, 11))
+        self.assertEqual(page["hersteller"], "Layher")                     # a name: no box needed
+        self.assertIsNone(page["artikel_typ_nr"])                          # no box: dropped
+        self.assertEqual(page["leiterlaenge_m"], "3,75")
+        self.assertIsNone(page["inventar_nr"])                             # image 5 was never shown
+        self.assertEqual((page["plakette_status"], page["naechste_pruefung_mm_yyyy"]), (fuse.ILLEGIBLE, None))
+        self.assertIn("NOT_LOCATED:artikel_typ_nr", page["flags"])
+        self.assertIn("NOT_LOCATED:plakette", page["flags"])
+        self.assertEqual(page["evidence"]["artikel_typ_nr"]["dropped"], "34937")
+
+    def test_a_reader_with_unknown_detail_is_listed_for_review_not_taken(self):
+        frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
+        page1 = self.page1(aufstiegsart="Schiebeleiter")
+        for labels in ({"page1": page1, "sources": [], "trusted": False}, {"page1": page1, "sources": []}):
+            answer = sections.read(SectionCropTest.Vlm(cite=0), frames, None, None, labels=labels)
+            self.assertEqual(answer["ladder"]["aufstiegsart"], "Stehleiter")    # the model's, not the reader's
+            self.assertEqual(answer["ladder"]["hersteller"], "LW")
+            reader = answer["label_reader"]
+            self.assertFalse(reader["trusted"])
+            self.assertTrue(reader["needs_manual_review"])
+            self.assertEqual(reader["unconfirmed"]["artikel_typ_nr"], "85294")
+        answer = sections.read(SectionCropTest.Vlm(cite=0), frames, None, None,
+                               labels={"page1": page1, "sources": [], "trusted": True})
+        self.assertEqual(answer["ladder"]["artikel_typ_nummer"], "85294")
 
     def test_an_unreadable_sticker_stays_unread_whatever_the_model_claims(self):
         _, plakette, conflicts, _ = merge(
@@ -324,6 +358,10 @@ class LabelFusionTest(unittest.TestCase):
         self.assertEqual(result["sources"][0]["photo"], 1)
         self.assertEqual(result["page1"]["hersteller"], "LW-Leitern")
         self.assertEqual(result["page1"]["evidence"]["hersteller"]["photo"], 1)
+        # 900 px/m is below READING: the reading is flagged for review, and `merge` will not let it stand
+        self.assertFalse(result["trusted"])
+        self.assertIn("LABEL_DETAIL_UNKNOWN_OR_TOO_COARSE", result["page1"]["flags"])
+        self.assertTrue(result["page1"]["needs_manual_review"])
 
 
 if __name__ == "__main__":

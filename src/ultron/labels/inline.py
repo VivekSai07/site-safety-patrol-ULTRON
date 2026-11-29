@@ -15,6 +15,8 @@ from .pipeline import read_located, spread
 from .read import Sized
 
 MAX_FRAMES = 3     # photos searched for a label (one locate call each), closest first
+# The reader read only from photos of unknown or too coarse detail: its values are guesses, not readings.
+FLAG_UNTRUSTED = "LABEL_DETAIL_UNKNOWN_OR_TOO_COARSE"
 
 # label reader key -> form reader ("ladder" answer) key
 FIELDS = {"hersteller": "hersteller", "artikel_typ_nr": "artikel_typ_nummer", "aufstiegsart": "aufstiegsart",
@@ -33,11 +35,20 @@ def candidates(details, count, max_frames=MAX_FRAMES, sides=None):
     return order[:max_frames]
 
 
+def trusted(sources, details):
+    """Whether the reader read from a photo known to be fine enough to read text (form.READING px/m).
+    Unknown detail is not trusted: a label read from an unknown range may be invented."""
+    photos = {s.get("photo") for s in sources or [] if isinstance(s.get("photo"), int)}
+    return any(details and p < len(details) and details[p] is not None and details[p] >= form.READING
+               for p in photos)
+
+
 def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, max_images=6, max_side=1568,
                 box_pixels=False, sides=None):
     """The label reader's page 1 for one ladder, or None when no photo is close enough to look.
 
-    Returns {"page1", "sources", "searched", "errors"}; `sources[i]` is {photo, cls, box} for the reader's
+    Returns {"page1", "sources", "searched", "errors", "trusted"}; `trusted` False (`trusted`: no source
+    photo known to be at READING detail) flags page 1 for manual review, and `merge` lets none of it stand; `sources[i]` is {photo, cls, box} for the reader's
     image i, `photo` an index into `frames`, `box` thousandths of that photo (None for the overview)."""
     today = today or (date.today().year, date.today().month)
     searched = candidates(details, len(frames), max_frames, sides)
@@ -58,11 +69,15 @@ def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, ma
     if not all_crops:
         # Nothing located: the reader has nothing to read. The form reader's identity call still looks.
         page1 = fuse.fuse({"fields": {}, "plakette": {"kind": "none_seen"}}, [], [], False, today)
-        return {"page1": page1, "sources": [], "searched": searched, "errors": errors}
+        return {"page1": page1, "sources": [], "searched": searched, "errors": errors, "trusted": False}
     best = max(all_crops, key=lambda c: c["score"])["photo"]
     page1, sources, _ = read_located(vlm, all_crops, {"image": frames[best].image, "photo": best}, max_side,
                                      max_images, today, errors, [frames[i].image for i in searched])
-    return {"page1": page1, "sources": sources, "searched": searched, "errors": errors}
+    ok = trusted(sources, details)
+    if not ok:
+        page1["flags"].append(FLAG_UNTRUSTED)
+        page1["needs_manual_review"] = True
+    return {"page1": page1, "sources": sources, "searched": searched, "errors": errors, "trusted": ok}
 
 
 def _same(a, b):
