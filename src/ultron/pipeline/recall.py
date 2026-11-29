@@ -302,6 +302,8 @@ CHANGES_RULE = (" The question is about changes: report only the changes listed 
 ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer"],
                  "properties": {"answer": {"type": "string"}}}
 OBJECT_ID = re.compile(r"\b[A-Z]{3}-\d{3}\b")
+FINE = re.compile(r"in order|in ordnung|functional|funktion|working|confirmed|bestätigt|no (issue|problem)|kein(e)? (mangel|problem)|\bok\b", re.I)
+DOUBT = re.compile(r"\bopen\b|offen|\bnot\b|nicht|missing|fehlt|unreadable|unlesbar|unclear|unklar|\bno\b|\bkein", re.I)
 CERTIFIES = re.compile(r"\b(is|are) (completely |fully )?safe\b|\bist (vollständig |komplett )?sicher\b|"
                        r"\bsind (vollständig |komplett )?sicher\b|certif|zertifiz", re.I)
 
@@ -388,9 +390,19 @@ def _model_answer(vlm, memory_map, question, found, lang, written, changes=False
     if not text:
         raise ValueError("empty answer")
     known = {o["id"] for o in found["objects"]}
-    if set(OBJECT_ID.findall(text)) - known or CERTIFIES.search(text):
+    if set(OBJECT_ID.findall(text)) - known or CERTIFIES.search(text) or praises_open(text, found):
         return None
     return text
+
+
+def praises_open(text, found):
+    """A sentence calling an object with an open row (or one gone or not seen) in order."""
+    doubtful = {o["id"] for o in found["objects"]
+                if (o["checklist"] and o["checklist"]["open"]) or not o["present"] or o["latest_patrol_state"] == "not_seen"}
+    for sentence in re.split(r"(?<=[.!?;])\s+", text):
+        if doubtful & set(OBJECT_ID.findall(sentence)) and FINE.search(sentence) and not DOUBT.search(sentence):
+            return True
+    return False
 
 
 def _when(ref, lang):
@@ -400,6 +412,17 @@ def _when(ref, lang):
         return ref["patrol"]
     local = started.astimezone()
     return f"{ref['patrol']} ({local:%d.%m. %H:%M})" if lang == "de" else f"{ref['patrol']} ({local:%d %b %H:%M})"
+
+
+def _open_row(code, row, de):
+    """An open checklist row. Its text is the requirement as a statement ("the inspection is not
+    overdue"): said alone it reads as met, so without a remark it is quoted as not confirmed."""
+    if not row:
+        return code
+    if row.get("remark"):
+        return f"{code}: {row['remark'].rstrip('.')}"
+    text = (row.get("text") or "").rstrip(".")
+    return f"{code} nicht bestätigt: „{text}“" if de else f"{code} not confirmed: \"{text}\""
 
 
 def _where(position):
@@ -434,8 +457,7 @@ def template(found, lang, query):
         sheet = o["checklist"]
         if sheet and sheet["open"]:
             rows = {r["code"]: r for r in sheet["rows"]}
-            details = "; ".join(f"{code}: {(rows[code]['remark'] or rows[code]['text'] or '').rstrip('.')}" if code in rows else code
-                                for code in sheet["open"])
+            details = "; ".join(_open_row(code, rows.get(code), de) for code in sheet["open"])
             text += (f". Offen: {details}" if de else f". Open: {details}")
         elif sheet and sheet["status"]:
             text += (f". Prüfliste: {sheet['status']}" if de else f". Checklist: {sheet['status']}")

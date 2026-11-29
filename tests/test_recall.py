@@ -130,6 +130,14 @@ class StatesTest(Patrols):
         self.assertEqual("not_seen", {o["kind"]: o for o in rows[3]["objects"]}["fire_hydrant"]["state"])
 
 
+class OpenRowTest(unittest.TestCase):
+    def test_an_open_row_without_remark_is_not_read_as_met(self):
+        row = {"text": "Die Prüffrist der Feuerlöscher ist nicht abgelaufen.", "remark": None}
+        self.assertEqual('BS-2 not confirmed: "Die Prüffrist der Feuerlöscher ist nicht abgelaufen"',
+                         recall._open_row("BS-2", row, de=False))
+        self.assertEqual("BS-2: Sticker unreadable", recall._open_row("BS-2", {"remark": "Sticker unreadable."}, de=False))
+
+
 class RecallTest(Patrols):
     def test_questions_pick_their_kinds(self):
         self.assertEqual(["fire_extinguisher", "fire_hydrant", "fire_alarm"], recall.plan(FIRE).kinds)
@@ -193,11 +201,17 @@ class RecallTest(Patrols):
 
             def ask(self, *args, **kwargs):
                 return {"answer": self.text}
-        for text in ("HYD-009 covers the north wall.", "The site is safe against fire.", "Die Baustelle ist sicher."):
+        ObjectMap(self.root).update("FEX-001", result={"sheet": "objects/FEX-001/checklist.json", "status": "OFFEN",
+                                                       "open": ["BS-2"]})
+        self.memory = recall.Memory([self.root])
+        for text in ("HYD-009 covers the north wall.", "The site is safe against fire.", "Die Baustelle ist sicher.",
+                     "There is FEX-001. FEX-001 is confirmed to be in order."):
             answer = recall.ask(self.memory, FIRE, vlm=Model(text))
             self.assertEqual("template", answer["by"], text)
             self.assertNotEqual(text, answer["answer"])
             self.assertTrue(answer["model_error"])
+        kept = recall.ask(self.memory, FIRE, vlm=Model("FEX-001 hangs there; its sticker is not readable, so BS-2 is open."))
+        self.assertEqual("fake-model", kept["by"])
 
     def test_a_failing_model_falls_back_to_the_template(self):
         class Down:
