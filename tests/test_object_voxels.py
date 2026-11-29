@@ -270,10 +270,6 @@ class CameraTest(unittest.TestCase):
         np.testing.assert_allclose(v3.camera_matrix(frame, (0, 0, 1), None), np.eye(4) * 2)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SurveyEvidenceTest(unittest.TestCase):
     """Through the survey: keyframes are kept only from photos that show the object in 3D."""
 
@@ -300,7 +296,8 @@ class SurveyEvidenceTest(unittest.TestCase):
             self.survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [ladder], float(stamp)))
         [found] = self.objects.all()
         kept = self.keyframes.for_object(found.id)
-        self.assertTrue(kept and all(k.camera and k.depth and k.detected for k in kept))
+        # the detector's box stays the photo's box by default (it fits the ladder better, measured)
+        self.assertTrue(kept and all(k.camera and k.depth and k.detected is None for k in kept))
         clear = rendered("clear", facing((5.0, 5.0), 0, 3.0), [ladder], 10.0)
         self.assertIsInstance(self.survey.evidence(clear, found), dict)
         # a board between the camera and the ladder: the ladder's voxels are behind something nearer
@@ -323,6 +320,17 @@ class SurveyEvidenceTest(unittest.TestCase):
         self.assertNotIn(first.id, [k.id for k in self.keyframes.for_object(found.id)])
 
 
+    def test_project_boxes_puts_the_voxels_box_on_the_photo(self):
+        cal, facing, rectangle, rendered = self.helpers
+        self.survey.project_boxes = True
+        ladder = rectangle(5.0, 5.0, 0.3, 1.0)
+        for stamp in range(3):
+            self.survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [ladder], float(stamp)))
+        [found] = self.objects.all()
+        kept = self.keyframes.for_object(found.id)
+        self.assertTrue(kept and all(k.detected and k.box for k in kept))
+
+
 class SwitchTest(unittest.TestCase):
     def test_objects_2d_keeps_the_footprint_matching(self):
         try:
@@ -340,3 +348,7 @@ class SwitchTest(unittest.TestCase):
             [found] = objects.all()
             self.assertEqual(found.sightings, 3)
             self.assertIsNone(objects.voxels.get(found.id))
+
+
+if __name__ == "__main__":
+    unittest.main()

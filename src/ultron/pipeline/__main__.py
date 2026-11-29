@@ -106,7 +106,7 @@ def build_survey(args, store, vlm, sweep_workers=None):
     return Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
                   load_calibration(args), args.interval, args.min_sharpness,
                   verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep,
-                  voxels=not getattr(args, "objects_2d", False))
+                  voxels=not getattr(args, "objects_2d", False), project_boxes=getattr(args, "project_boxes", False))
 
 
 def build_gate(args, survey, navigator, saved_map=None):
@@ -405,6 +405,8 @@ def main(argv=None):
     common.add_argument("--min-sharpness", type=float, default=0.0)
     common.add_argument("--objects-2d", action="store_true",
                         help="match sightings to objects by floor footprints only (the pre-voxel behaviour)")
+    common.add_argument("--project-boxes", action="store_true",
+                        help="evidence photos carry the object's voxels projected as box, not the detector's box")
     common.add_argument("--model")
     common.add_argument("--triage-model")
     common.add_argument("--base-url")

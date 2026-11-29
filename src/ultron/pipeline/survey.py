@@ -140,7 +140,7 @@ def distinct(detections):
 
 class Survey:
     def __init__(self, detector, objects, keyframes, store, calibration=None, interval=1.0, min_sharpness=0.0,
-                 verifier=None, map_id=None, sweep=None, voxels=True):
+                 verifier=None, map_id=None, sweep=None, voxels=True, project_boxes=False):
         self.detector, self.objects, self.keyframes, self.store = detector, objects, keyframes, store
         self.verifier = verifier            # optional second opinion from the vision model, one call per object
         self.sweep = sweep                  # optional vision-model sweep for objects the detector misses
@@ -167,6 +167,10 @@ class Survey:
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
         self._dropped_seen = {}  # reason -> the detector's dropped count last announced
         self.voxels = voxels    # False: objects matched by floor footprints only, as before the voxel map
+        # True: a keyframe's box is the object's voxels projected into the photo instead of the detector's
+        # box. Off: against the ground-truth ladders the detector's box fits better (IoU 0.80 vs 0.73 on
+        # main4, 0.84 vs 0.81 on main2; docs/OBJECT_MAP_3D.md); the projection still decides membership.
+        self.project_boxes = project_boxes
         self._heights = []      # camera heights over the floor planes seen
         self.unseen = {}        # reason -> keyframes not kept because the photo does not show the object
         self._map_odom = None   # the localisation correction last applied to stored sightings
@@ -307,7 +311,7 @@ class Survey:
     def evidence(self, frame, site_object):
         """Does this photo show the object? Its voxels must project into it and the depth image must
         agree with their range there (not hidden by something nearer, not empty space): then
-        {"box": the seen voxels' extent, "camera", "depth"} for the keyframe; False if not; None
+        {"box": the seen voxels' extent (with project_boxes), "camera", "depth"} for the keyframe; False if not; None
         when it cannot be told (no voxels or depth): the frame is kept as before."""
         voxels = self.objects.voxels.get(site_object.id)
         depth = getattr(frame, "depth", None)
@@ -322,11 +326,11 @@ class Survey:
         if not view.member:
             self.unseen[view.reason] = self.unseen.get(view.reason, 0) + 1
             return False
-        return {"box": view.box, "camera": matrix, "depth": v3.thumbnail(depth)}
+        return {"box": view.box if self.project_boxes else None, "camera": matrix, "depth": v3.thumbnail(depth)}
 
     def recheck_evidence(self):
         """After merges and corrections: each keyframe still has to show its object (with the
-        object's final voxels), and its box becomes theirs in the photo. Returns the dropped ids."""
+        object's final voxels), and with project_boxes its box becomes theirs in the photo. Returns the dropped ids."""
         dropped = []
         if self.calibration is None:
             return dropped
@@ -342,7 +346,8 @@ class Survey:
                 matrix = np.vstack([np.asarray(keyframe.camera, dtype=float).reshape(3, 4), [0, 0, 0, 1]])
                 view = v3.visible(keys, counts, matrix, self.calibration, depth)
                 if view.member:
-                    self.keyframes.rebox(keyframe, view.box)
+                    if self.project_boxes:
+                        self.keyframes.rebox(keyframe, view.box)
                 else:
                     self.keyframes.remove(keyframe)
                     dropped.append(keyframe.id)

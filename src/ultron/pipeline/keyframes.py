@@ -103,7 +103,7 @@ class KeyframeStore:
         It serves no view: the robot is still sent to take them.
 
         `evidence` (survey.evidence: the photo was checked to show the object in 3D) gives the
-        object's box in the photo (its voxels projected), the camera pose and a small depth copy,
+        camera pose, a small depth copy and, if asked for, the object's voxels projected as its box,
         kept so that the photo can be checked again after merges. It may be a callable giving that
         (or False: the photo does not show it), called only for a frame good enough to keep."""
         view = view_name(site_object.kind, sighting.distance)
@@ -122,10 +122,9 @@ class KeyframeStore:
                 evidence = evidence()
                 if evidence is False:
                     return None
-            if evidence:
+            if evidence and evidence.get("box"):
                 candidate.detected = list(sighting.detection.box)
-                if evidence.get("box"):
-                    candidate.box = list(evidence["box"])
+                candidate.box = list(evidence["box"])
             if worst is not None:
                 self._delete(worst)
             self._count += 1
