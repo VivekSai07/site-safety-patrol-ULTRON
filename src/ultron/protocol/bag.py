@@ -70,14 +70,21 @@ def _intrinsics(info):
     return (info.k[0], info.k[4], info.k[2], info.k[5])
 
 
+def robot_camera(calibration):
+    """The robot's measured camera config (mount, depth range bias) on a real recording's camera."""
+    from ..pipeline.depth_points import robot_camera as apply
+    return apply(calibration)
+
+
 def calibration(path):
-    """Colour camera `Calibration` from the bag's camera_info. No lidar transform is recorded."""
+    """Colour camera `Calibration` from the bag's camera_info, with the robot's measured camera
+    config (config/robot/camera_mount.json, see depth_points.robot_camera). No lidar transform is recorded."""
     from rosbags.rosbag2 import Reader
     store = _typestore()
     with Reader(Path(path)) as reader:
         for connection, _, raw in reader.messages([c for c in reader.connections if c.topic == COLOR_INFO]):
             info = store.deserialize_cdr(raw, connection.msgtype)
-            return Calibration(_intrinsics(info), (info.width, info.height))
+            return robot_camera(Calibration(_intrinsics(info), (info.width, info.height)))
     raise ValueError(f"No {COLOR_INFO} in {path}")
 
 
@@ -191,7 +198,7 @@ def frames(path, rate=2.0, pose="lidar", lidar=False):
                     robot = tuple(float(np.interp(stamp, trajectory[0], values)) for values in trajectory[1:])
                 elif pose == "imu" and yaw is not None:
                     robot = (0.0, 0.0, yaw)
-                camera = Calibration(_intrinsics(color_info), (message.width, message.height)) if color_info else None
+                camera = robot_camera(Calibration(_intrinsics(color_info), (message.width, message.height))) if color_info else None
                 frame = Frame(Image.fromarray(pixels), name=f"bag-{count:05}", stamp=stamp, pose=robot,
                               pose_frame="odometry" if robot else None,
                               depth=registered, camera=camera)

@@ -218,7 +218,7 @@ def relay(port, host="0.0.0.0", log=print):
     """
     import socket
 
-    from .bag import LidarOdometry, register_depth
+    from .bag import LidarOdometry, register_depth, robot_camera
     from .lidar import Calibration
     from .relay_wire import unpack
 
@@ -256,7 +256,7 @@ def relay(port, host="0.0.0.0", log=print):
                 frame = Frame(Image.fromarray(color), name=f"live-{count:05}", stamp=header["stamp"],
                               pose=tuple(pose) if pose else None, depth=registered,
                               pose_frame="map" if header["pose"] else ("odometry" if pose else None),
-                              camera=Calibration(header["color_k"], size))
+                              camera=robot_camera(Calibration(header["color_k"], size)))
                 if cloud is not None:  # each cloud goes with one frame: discovery accumulates them
                     frame.cloud, cloud = cloud, None
                 mailbox.put(frame)

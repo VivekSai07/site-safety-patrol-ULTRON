@@ -146,6 +146,20 @@ class CleanPointsTest(unittest.TestCase):
 
 
 class MountTest(unittest.TestCase):
+    def test_real_sources_get_the_robots_camera_config_unless_turned_off(self):
+        import os
+        from unittest import mock
+        from ultron.pipeline.depth_points import robot_camera
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ULTRON_CAMERA_CONFIG", None)
+            real = robot_camera(Calibration([500, 500, 320, 240], [640, 480]))
+            self.assertGreater(real.range_bias, 0.0)
+            self.assertEqual(real.mount.shape, (4, 4))
+            os.environ["ULTRON_CAMERA_CONFIG"] = "none"
+            plain = robot_camera(Calibration([500, 500, 320, 240], [640, 480]))
+            self.assertFalse(hasattr(plain, "range_bias"))
+
+
     def test_lift_places_depth_points_through_the_mount(self):
         import copy
         from PIL import Image

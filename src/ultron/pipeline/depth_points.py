@@ -8,6 +8,8 @@ range and a reason when the result is empty or degraded. lift.py and the object 
 numpy and OpenCV only: it runs on the robot's CPU next to SLAM and Nav2.
 """
 import math
+import os
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -454,6 +456,20 @@ def apply_camera_config(calibration, path):
     calibration.mount = np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4)
     calibration.range_bias = float(config.get("depth_range_bias", 0.0))
     return calibration
+
+
+ROBOT_CAMERA_CONFIG = Path(__file__).resolve().parents[3] / "config" / "robot" / "camera_mount.json"
+
+
+def robot_camera(calibration):
+    """The real robot's camera config applied to a colour camera `Calibration` (see
+    `apply_camera_config`): what real sources (recorded B2 bags, the robot's relay) call. The file is
+    $ULTRON_CAMERA_CONFIG, else config/robot/camera_mount.json; "none" (or a missing file) leaves the
+    calibration as it is. Simulated sources never call this."""
+    path = os.environ.get("ULTRON_CAMERA_CONFIG", str(ROBOT_CAMERA_CONFIG))
+    if calibration is None or not path or path.lower() == "none" or not Path(path).is_file():
+        return calibration
+    return apply_camera_config(calibration, path)
 
 
 def load_camera_mount(path):
