@@ -264,3 +264,52 @@ class CameraTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SurveyEvidenceTest(unittest.TestCase):
+    """Through the survey: keyframes are kept only from photos that show the object in 3D."""
+
+    def setUp(self):
+        try:
+            from test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+        except ImportError:
+            from tests.test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+        from ultron.pipeline.keyframes import KeyframeStore
+        from ultron.pipeline.survey import Survey
+        from ultron.protocol.store import Store
+        self.helpers = (cal, facing, rectangle, rendered)
+        self.root = tempfile.TemporaryDirectory()
+        self.objects, self.keyframes = ObjectMap(self.root.name), KeyframeStore(self.root.name)
+        self.survey = Survey(Rendered(), self.objects, self.keyframes, Store(self.root.name), cal, interval=0)
+
+    def tearDown(self):
+        self.root.cleanup()
+
+    def test_a_photo_with_the_object_hidden_is_not_its_evidence(self):
+        cal, facing, rectangle, rendered = self.helpers
+        ladder = rectangle(5.0, 5.0, 0.3, 1.0)
+        for stamp in range(3):
+            self.survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [ladder], float(stamp)))
+        [found] = self.objects.all()
+        kept = self.keyframes.for_object(found.id)
+        self.assertTrue(kept and all(k.camera and k.depth and k.detected for k in kept))
+        clear = rendered("clear", facing((5.0, 5.0), 0, 3.0), [ladder], 10.0)
+        self.assertIsInstance(self.survey.evidence(clear, found), dict)
+        # a board between the camera and the ladder: the ladder's voxels are behind something nearer
+        board = rectangle(6.5, 5.0, 0.1, 2.0)
+        hidden = rendered("hidden", facing((5.0, 5.0), 0, 3.0), [ladder, board], 11.0)
+        self.assertIs(self.survey.evidence(hidden, found), False)
+        # looking the other way: not in view
+        away = rendered("away", (8.0, 5.0, 0.0), [ladder], 12.0)
+        self.assertIs(self.survey.evidence(away, found), False)
+
+    def test_kept_photos_are_checked_again_after_the_object_changes(self):
+        cal, facing, rectangle, rendered = self.helpers
+        ladder = rectangle(5.0, 5.0, 0.3, 1.0)
+        for stamp in range(3):
+            self.survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [ladder], float(stamp)))
+        [found] = self.objects.all()
+        [first, *_] = self.keyframes.for_object(found.id)
+        np.save(self.keyframes.root / first.depth, np.full((240, 320), 1.0, dtype=np.float16))  # now shows a wall
+        self.assertIn(first.id, self.survey.recheck_evidence())
+        self.assertNotIn(first.id, [k.id for k in self.keyframes.for_object(found.id)])

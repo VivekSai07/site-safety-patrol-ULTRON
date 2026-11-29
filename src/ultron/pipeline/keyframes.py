@@ -104,24 +104,29 @@ class KeyframeStore:
 
         `evidence` (survey.evidence: the photo was checked to show the object in 3D) gives the
         object's box in the photo (its voxels projected), the camera pose and a small depth copy,
-        kept so that the photo can be checked again after merges."""
+        kept so that the photo can be checked again after merges. It may be a callable giving that
+        (or False: the photo does not show it), called only for a frame good enough to keep."""
         view = view_name(site_object.kind, sighting.distance)
         if view is None and not any_range:
             return None
         with self._lock:
-            box = sighting.detection.box
-            if evidence and evidence.get("box"):
-                box = list(evidence["box"])
-            candidate = Keyframe(f"KF-{self._count + 1:05}", site_object.id, "", frame.stamp, box,
+            candidate = Keyframe(f"KF-{self._count + 1:05}", site_object.id, "", frame.stamp, list(sighting.detection.box),
                                  list(frame.pose) if frame.pose else None, sighting.distance,
-                                 sighting.side(frame.pose), round(sharpness, 1), sighting.detection.score,
-                                 detected=list(sighting.detection.box) if evidence else None)
+                                 sighting.side(frame.pose), round(sharpness, 1), sighting.detection.score)
             cell = [k for k in self.for_object(site_object.id)
                     if k.side == candidate.side and view_name(site_object.kind, k.distance) == view]
-            if len(cell) >= self.per_cell:
-                worst = min(cell, key=quality)
-                if quality(candidate) <= quality(worst):
+            worst = min(cell, key=quality) if len(cell) >= self.per_cell else None
+            if worst is not None and quality(candidate) <= quality(worst):
+                return None
+            if callable(evidence):
+                evidence = evidence()
+                if evidence is False:
                     return None
+            if evidence:
+                candidate.detected = list(sighting.detection.box)
+                if evidence.get("box"):
+                    candidate.box = list(evidence["box"])
+            if worst is not None:
                 self._delete(worst)
             self._count += 1
             candidate.file = f"keyframes/{candidate.id}.jpg"

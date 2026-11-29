@@ -255,9 +255,8 @@ class Survey:
                 self.store.emit("object_back", object=site_object.id, position=site_object.position)
             if detection.track is not None:
                 self._tracks[detection.track] = site_object.id
-            evidence = self.evidence(frame, site_object)
-            if evidence is not False:
-                self.keyframes.offer(frame, site_object, sighting, sharpness, evidence=evidence)
+            self.keyframes.offer(frame, site_object, sighting, sharpness,
+                                 evidence=lambda o=site_object: self.evidence(frame, o))
             self.seen_now[site_object.id] = self.seen_now.get(site_object.id, 0) + 1
             seen.append(site_object)
         for kind in {o.kind for o in seen}:
@@ -603,9 +602,8 @@ class Survey:
                 if found is None or site_object and found.id != site_object.id:
                     continue
                 site_object = found
-                evidence = self.evidence(frame, site_object)
-                if evidence is not False:
-                    self.keyframes.offer(frame, site_object, sighting, frame.sharpness(), any_range=True, evidence=evidence)
+                self.keyframes.offer(frame, site_object, sighting, frame.sharpness(), any_range=True,
+                                     evidence=lambda o=site_object, f=frame: self.evidence(f, o))
                 self.seen_now[site_object.id] = self.seen_now.get(site_object.id, 0) + 1
             if site_object and site_object.id not in added:  # two groups may join one object
                 self.swept.add(site_object.id)
