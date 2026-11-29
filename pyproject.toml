@@ -67,8 +67,15 @@ target-version = "py310"
 extend-exclude = ["ros2_ws/build", "ros2_ws/install", "ros2_ws/log"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I"]
-ignore = ["E501", "E731", "E741", "E402"]
+select = ["E", "F", "W", "I", "B"]
+ignore = [
+    "E501", "E731", "E741", "E402",
+    # flake8-bugbear: flagged patterns are intentional or would change behaviour; revisit case by case
+    "B905",  # zip() without strict=; adding strict would raise on length mismatch
+    "B023",  # closures over loop variables that are called within the iteration
+    "B904",  # raise ... from err would change exception chaining
+    "B007",  # unused loop control variables kept for readability
+]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]

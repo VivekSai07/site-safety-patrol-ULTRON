@@ -250,7 +250,7 @@ def test_every_message_has_schema_version_field_and_constant():
     for cls in [getattr(msg, n) for n in dir(msg) if not n.startswith("_")]:
         fields = cls.get_fields_and_field_types()
         assert "schema_version" in fields, cls.__name__
-        assert getattr(cls, "SCHEMA_VERSION").startswith("ultron."), cls.__name__
+        assert cls.SCHEMA_VERSION.startswith("ultron."), cls.__name__
 
 
 def test_generic_rejects_unknown_fields_and_schema_mismatch():
