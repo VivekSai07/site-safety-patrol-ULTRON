@@ -25,8 +25,10 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import time
 
 PATH_STEP = 0.5   # metres between kept path points
+LIVE_EVERY = 5.0  # seconds between rewrites of the running patrol's record (history-live.json)
 TRACKED = {"object_moved", "object_back", "object_rejected", "object_relabelled", "object_merged",
            "object_verified", "checklist", "protocol", "localisation_suspect", "localisation_anchored"}
 
@@ -35,17 +37,27 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def read(folder):
-    """The patrols recorded in `folder`, oldest first."""
+def read(folder, live=False):
+    """The patrols recorded in `folder`, oldest first; with `live`, also the one still running
+    (history-live.json, marked "live": true) as the latest."""
     path = Path(folder) / "history.jsonl"
-    if not path.is_file():
-        return []
     rows = []
-    for line in path.read_text().splitlines():
+    for line in (path.read_text().splitlines() if path.is_file() else []):
         try:
             rows.append(json.loads(line))
         except ValueError:
             continue  # a line cut short by a crash
+    running = Path(folder) / "history-live.json"
+    if live and running.is_file():
+        try:
+            record = json.loads(running.read_text())
+        except ValueError:
+            return rows
+        if rows and rows[-1].get("patrol") == record.get("patrol"):
+            record = merge(rows.pop(), record)  # a restarted process of a patrol already recorded
+        else:
+            record["seq"] = len(rows) + 1
+        rows.append({**record, "live": True})
     return rows
 
 
@@ -61,6 +73,7 @@ class PatrolHistory:
         self.had_keyframes = {k.id for k in self._keyframes()}
         self.path, self.frames, self.events = [], 0, []
         self.closed = False
+        self._written = 0.0
         store.subscribe(self.on_event)
 
     def _keyframes(self):
@@ -76,6 +89,20 @@ class PatrolHistory:
                 self.path.append([round(pose[0], 2), round(pose[1], 2)])
         elif kind in TRACKED:
             self.events.append({k: v for k, v in event.items() if k not in ("announced",)})
+        if kind in TRACKED or kind == "object_found" or time.monotonic() - self._written >= LIVE_EVERY:
+            self.write_live()
+
+    def write_live(self):
+        """The running patrol as history-live.json, so questions asked during it see it."""
+        if self.closed:
+            return
+        self._written = time.monotonic()
+        try:
+            temporary = self.folder / "history-live.tmp"
+            temporary.write_text(json.dumps(self.record(), ensure_ascii=False))
+            temporary.replace(self.folder / "history-live.json")
+        except (OSError, RuntimeError, ValueError):
+            pass  # a record for questions must never stop the patrol
 
     def record(self):
         """This patrol as a dict (also usable before the end, for a live view)."""
@@ -129,6 +156,7 @@ class PatrolHistory:
         temporary = self.folder / "history.tmp"
         temporary.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
         temporary.replace(self.folder / "history.jsonl")
+        (self.folder / "history-live.json").unlink(missing_ok=True)
         return record
 
 

@@ -70,6 +70,24 @@ class HistoryTest(Patrols):
         self.assertEqual("new", {o["kind"]: o for o in rows[1]["objects"]}["first_aid_kit"]["state"])
 
 
+class LiveTest(Patrols):
+    def test_a_running_patrol_is_answered_from_before_it_ends(self):
+        store = Store(self.root)
+        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
+        for side in (0, 1, 2, 3):
+            survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
+        self.assertTrue((self.root / "history-live.json").is_file())
+        answer = recall.ask(recall.Memory([self.root]), FIRE)
+        hydrant = next(o for o in answer["evidence"] if o["kind"] == "fire_hydrant")
+        self.assertEqual("P3", hydrant["first_patrol"]["patrol"])
+        self.assertEqual("new", hydrant["latest_patrol_state"])
+        self.assertTrue(answer["patrols"][-1]["patrol"] == "P3")
+        record.close()
+        self.assertFalse((self.root / "history-live.json").exists())
+        self.assertEqual(["P1", "P2", "P3"], [r["patrol"] for r in history.read(self.root, live=True)])
+
+
 class RecallTest(Patrols):
     def test_questions_pick_their_kinds(self):
         self.assertEqual(["fire_extinguisher", "fire_hydrant", "fire_alarm"], recall.plan(FIRE).kinds)

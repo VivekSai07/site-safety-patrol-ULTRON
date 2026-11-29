@@ -119,7 +119,7 @@ class MapMemory:
         self.objects = json.loads((self.folder / "objects.json").read_text())
         path = self.folder / "keyframes.json"
         self.keyframes = json.loads(path.read_text()) if path.is_file() else []
-        self.patrols = history.read(self.folder)
+        self.patrols = history.read(self.folder, live=True)
         self.site = next((p.get("site") for p in reversed(self.patrols) if p.get("site")), None) or self._site_from_path()
 
     def _site_from_path(self):
