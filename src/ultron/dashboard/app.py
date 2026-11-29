@@ -50,10 +50,13 @@ def route_point_due(last, pose):
 
 
 def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_config=None, channels=None,
-               escalation_period_s=5.0, allow_goals=False, fence=None, clock=time.time):
+               escalation_period_s=5.0, allow_goals=False, fence=None, clock=time.time, memory=None,
+               ask_model=None):
     """allow_goals: accept navigation goals from the map. Off by default: a goal is motion authority.
     fence: the room's polygon at start-up (a Fence dict), so a dashboard restart does not drop it.
-    clock: wall time for pause leases (tests pass a fake one)."""
+    clock: wall time for pause leases (tests pass a fake one).
+    memory: folders holding the pipeline's object maps, for the Ask tab (ask.py); None: none.
+    ask_model: callable returning the vision-model client for answers (None: ask.default_vlm)."""
     store, bus = Store(db_path), Bus()
     media = Path(media_dir)
     notifier = Notifier(store, bus, notify_config or load_config(), channels)
@@ -110,6 +113,9 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
         except Exception:
             raise HTTPException(400, 'the JPEG could not be decoded')
         return data
+
+    from . import ask
+    ask.register(app, [Path(m) for m in (memory or [])], checked_id, ask_model or ask.default_vlm)
 
     # Pages: one app shell. The path picks the opening view (Ladders, History, a round, a ladder).
     @app.get('/', include_in_schema=False)

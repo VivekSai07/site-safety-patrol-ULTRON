@@ -34,6 +34,12 @@ def main(argv=None):
     parser.add_argument('--notify', help='notification config JSON (see config/notify.example.json)')
     parser.add_argument('--fence', help='the room\'s fence at start-up, JSON {"frame_id": "map", "polygon": [[x, y], ...]}'
                         ' (docs/EXPLORATION_CONTRACT.md); kept across dashboard restarts this way')
+    parser.add_argument('--memory', action='append',
+                        help='folder with the pipeline\'s object maps (its --data or --sites), searched for '
+                        'objects.json; repeatable. Default: runs. The Ask tab answers from them')
+    parser.add_argument('--ask-model', choices=['auto', 'none'], default='auto',
+                        help='auto: answers written by the vision model of config/vlm.env when one is '
+                        'configured; none: template answers only (no network)')
     args = parser.parse_args(argv)
 
     import json
@@ -47,7 +53,9 @@ def main(argv=None):
         config['public_url'] = f'http://127.0.0.1:{args.port}'
     # Open browser tabs hold the live stream; without a limit, shutdown waits for them to close.
     fence = json.loads(open(args.fence).read()) if args.fence else None
-    uvicorn.run(create_app(args.db, args.media, config, allow_goals=args.goals, fence=fence), host='0.0.0.0' if args.lan else '127.0.0.1',
+    uvicorn.run(create_app(args.db, args.media, config, allow_goals=args.goals, fence=fence,
+                           memory=args.memory or ['runs'],
+                           ask_model=(lambda: None) if args.ask_model == 'none' else None), host='0.0.0.0' if args.lan else '127.0.0.1',
                 port=args.port, timeout_graceful_shutdown=3)
 
 

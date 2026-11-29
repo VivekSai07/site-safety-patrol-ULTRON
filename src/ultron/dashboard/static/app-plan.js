@@ -28,12 +28,17 @@ function planModel() {
     const pts = [...((round && round.trail) || []), ...((round && round.records) || []).map(r => r.position).filter(Boolean)];
     b = pts.length ? [Math.min(...pts.map(p => p[0])) - 1, Math.min(...pts.map(p => p[1])) - 1, Math.max(...pts.map(p => p[0])) + 1, Math.max(...pts.map(p => p[1])) + 1] : [0, 0, 12, 9];
   }
+  const ask = A.view.tab === 'ask' && typeof askPins === 'function' ? {pins: askPins(), path: askPath()} : {pins: [], path: []};
+  if (!g && !(m && m.map && m.map.bounds) && ask.pins.length) {   // no floor plan: make room for the answer's objects
+    const pts = [...ask.pins.map(p => p.pos), ...ask.path, ...((round && round.trail) || [])];
+    b = [Math.min(...pts.map(p => p[0])) - 1, Math.min(...pts.map(p => p[1])) - 1, Math.max(...pts.map(p => p[0])) + 1, Math.max(...pts.map(p => p[1])) + 1];
+  }
   const pins = ((round && round.records) || []).filter(r => r.position).map(r => ({asset: r.asset_id, status: r.status, pos: r.position,
     open: live && !!openAlert(r.asset_id)}));
   return {round, key: `${round ? round.id : '-'}|${b.map(v => v.toFixed(2)).join(',')}`, b, grid: g, gridHref: round && round.gridHref,
     keepouts: !g && m && m.map ? m.map.keepouts || [] : [], zone: !g && !!(m && m.map && m.map.bounds), base: m && m.map && m.map.base,
     trail: (round && round.trail) || [], pins, robot: live && L.pose ? L.pose : null, goal: live ? L.goal : null,
-    fence: live && L.fence ? L.fence : null, objects: ((round && round.objects) || []).filter(c => c.position)};
+    fence: live && L.fence ? L.fence : null, objects: ((round && round.objects) || []).filter(c => c.position), ask};
 }
 
 function freeArea() {
@@ -66,6 +71,13 @@ function showOnPlan(asset) {
   if (!pin) return;
   if (narrow()) $('map').scrollIntoView({behavior: 'smooth', block: 'start'});
   const {r, L, R, T, B} = freeArea(), [x, y] = P(pin.pos[0], pin.pos[1]);
+  Z.k = Math.max(Z.k, Z.kFit * 1.6);
+  Z.ox = L + (r.width - L - R) / 2 - x * Z.k; Z.oy = T + (r.height - T - B) / 2 - y * Z.k;
+  draw();
+}
+function showPoint(pos) {
+  if (narrow()) $('map').scrollIntoView({behavior: 'smooth', block: 'start'});
+  const {r, L, R, T, B} = freeArea(), [x, y] = P(pos[0], pos[1]);
   Z.k = Math.max(Z.k, Z.kFit * 1.6);
   Z.ox = L + (r.width - L - R) / 2 - x * Z.k; Z.oy = T + (r.height - T - B) / 2 - y * Z.k;
   draw();
@@ -109,6 +121,23 @@ function draw() {
   for (const c of M.objects) {
     const [x, y] = P(c.position[0], c.position[1]);
     out.push(svgEl('rect', {transform: `${at(x, y)} rotate(45)`, x: -5, y: -5, width: 10, height: 10, rx: 2, fill: 'var(--text-2)', opacity: '.7', 'aria-hidden': 'true'}));
+  }
+  // Ask tab: the newest answer's objects (and the latest patrol's path, what it covered)
+  if (M.ask.path.length > 1) out.push(svgEl('polyline', {points: M.ask.path.map(([x, y]) => P(x, y).join(',')).join(' '), fill: 'none',
+    stroke: 'var(--text-2)', 'stroke-width': u(2.5), 'stroke-dasharray': `${u(6)} ${u(5)}`, 'stroke-linejoin': 'round', opacity: '.55'}));
+  for (const p of M.ask.pins.slice().sort((a, b) => (a.id === A.ask.focus) - (b.id === A.ask.focus))) {
+    const [x, y] = P(p.pos[0], p.pos[1]), focus = p.id === A.ask.focus;
+    const g = svgEl('g', {class: 'pin', tabindex: '0', role: 'button', 'aria-label': p.id, transform: at(x, y, focus ? 1.25 : 1)});
+    g.append(svgEl('circle', {class: 'pin-ring', r: 15, fill: '#fff', stroke: focus ? 'var(--blue)' : 'none', 'stroke-width': 3}));
+    g.append(svgEl('rect', {x: -10, y: -10, width: 20, height: 20, rx: 5,
+      fill: `var(--${p.open ? 'amber' : p.deciding ? 'green' : 'text-2'})`}));
+    const lw = p.id.length * 7.2 + 14;
+    g.append(svgEl('rect', {class: 'pin-label-bg', x: -lw / 2, y: 20, width: lw, height: 22, rx: 11}));
+    g.append(svgEl('text', {class: 'pin-label', y: 35, 'text-anchor': 'middle'}, p.id));
+    const go = () => { if (!A.tool) focusObject(p.id); };
+    g.addEventListener('click', e => { e.stopPropagation(); go(); });
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+    out.push(g);
   }
   // ladder pins; a label is left out where it would sit on top of another (the selected one wins)
   const sel = A.view.ladder;

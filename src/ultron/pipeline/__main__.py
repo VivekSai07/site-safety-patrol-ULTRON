@@ -27,6 +27,7 @@ from .gate import DashboardFence, DashboardMap, Fence, Gate
 from .online import OnlinePatrol, stdin_commands
 from .survey import Survey
 from .sweep import Sweep
+from .history import PatrolHistory
 from .verify import Verifier
 from ..protocol.__main__ import build_vlm, connect_dashboard
 from ..protocol.lidar import Calibration
@@ -109,6 +110,12 @@ def build_survey(args, store, vlm, sweep_workers=None):
                   voxels=not getattr(args, "objects_2d", False), project_boxes=getattr(args, "project_boxes", False))
 
 
+def open_history(args, store, survey, mission):
+    """This patrol's line in the object map's history.jsonl (pipeline/history.py), written by close()."""
+    return PatrolHistory(store, survey.objects, survey.keyframes, mission, site=args.site, map_id=map_id(args),
+                         survey=survey)
+
+
 def build_gate(args, survey, navigator, saved_map=None):
     """Where goals may go: inside the fence, known free and reachable in the dashboard's map (or
     free in the saved map), clear of known objects. Also filters the focus guidance without a navigator."""
@@ -129,10 +136,12 @@ def command_survey(args):
     survey = build_survey(args, store, None if args.no_verify and args.detector != "vlm" else build_vlm(args))
     connect_dashboard(store, args, mission)  # the mission stays open for the inspection stage
     print_events(store)
+    history = open_history(args, store, survey, mission)
     try:
         survey.run(open_source(args.source, args.pace))
     except KeyboardInterrupt:
         pass
+    history.close()
     print(f"{len(survey.objects.all())} objects in {args.data}/objects.json", flush=True)
 
 
@@ -191,8 +200,12 @@ def command_inspect(args):
     frames = iter(open_source(args.camera)) if args.camera else None
     publisher = connect_dashboard(store, args, mission)
     print_events(store)
-    Inspection(survey.objects, survey.keyframes, vlm, store, survey, navigator,
-               camera=(lambda: next(frames)) if frames else None, is_free=is_free, mission=mission).run()
+    history = open_history(args, store, survey, mission)
+    try:
+        Inspection(survey.objects, survey.keyframes, vlm, store, survey, navigator,
+                   camera=(lambda: next(frames)) if frames else None, is_free=is_free, mission=mission).run()
+    finally:
+        history.close()
     if publisher:
         publisher.end()
     command_status(args)
@@ -208,6 +221,7 @@ def command_patrol(args):
     survey = build_survey(args, store, vlm)
     publisher = connect_dashboard(store, args, mission)
     print_events(store)
+    history = open_history(args, store, survey, mission)
     frames, first = iter(open_source(args.source, args.pace)), None
     try:
         for frame in frames:
@@ -220,8 +234,11 @@ def command_patrol(args):
     store.emit("stage", name="inspection", objects=len(survey.objects.all()))
     navigator, is_free = build_navigator(args, mission)
     is_free = build_gate(args, survey, navigator, is_free)
-    Inspection(survey.objects, survey.keyframes, vlm, store, survey, navigator,
-               camera=(lambda: next(frames)) if navigator.moves else None, is_free=is_free, mission=mission).run()
+    try:
+        Inspection(survey.objects, survey.keyframes, vlm, store, survey, navigator,
+                   camera=(lambda: next(frames)) if navigator.moves else None, is_free=is_free, mission=mission).run()
+    finally:
+        history.close()
     if publisher:
         publisher.end()
     command_status(args)
@@ -295,7 +312,11 @@ def command_online(args):
                           stall_seconds=args.stall_seconds, exploration=exploration, pause_cap=args.pause_cap,
                           obstacles=obstacles, commands=stdin_commands(), candidates=build_candidates(args))
     frames = open_source(args.source, args.pace)
-    online.run(realtime(frames) if args.realtime else frames)
+    history = open_history(args, store, survey, mission)
+    try:
+        online.run(realtime(frames) if args.realtime else frames)
+    finally:
+        history.close()
     if publisher:
         publisher.end()
     command_status(args)

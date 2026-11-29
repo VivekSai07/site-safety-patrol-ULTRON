@@ -1,4 +1,4 @@
-// ULTRON dashboard: state, data loading and the sidebar (Ladders, Robot, History).
+// ULTRON dashboard: state, data loading and the sidebar (Ladders, Robot, History; Ask in app-ask.js).
 // The plan is drawn in app-plan.js; routing, the live stream and start-up are in app-main.js.
 // All text reaches the page through textContent (h() below); nothing from the server is parsed as HTML.
 
@@ -188,6 +188,7 @@ function renderSide() {
   let content;
   if (A.error && !A.live) content = errorBox(A.error);
   else if (!A.live) content = h('p', {class: 'empty'}, t('mode.loading'));
+  else if (v.tab === 'ask') { askView(body); return; }
   else if (v.tab === 'robot') content = robotView();
   else if (v.ladder) content = ladderView(v.ladder);
   else if (v.tab === 'history') content = v.round ? roundView(v.round) : roundsView();

@@ -1,0 +1,447 @@
+"""Ask the site's memory a question: "is the site safe against fire?" answered with evidence.
+
+STaR-style retrieval over what the patrols stored, then an answer written only from what was
+retrieved. Two fixed steps, no agent loop:
+
+1. Question -> query. Which kinds of object the question is about (a keyword and catalog mapping:
+   fire -> extinguisher, hose cabinet, alarm; injuries -> first-aid kit, ladders), and whether it
+   asks what changed. The vision model is asked only when no keyword matches.
+2. Query -> facts -> answer. For each kind: every object of the map with where it is, which patrol
+   first and last saw it, what the latest patrol made of it (seen, new, moved, not seen), its
+   checklist, and its best keyframe photos; for a kind with no object, which patrols looked and
+   how much ground they covered. The model writes the answer from these facts and photos, citing
+   object ids; ids it was not given are dropped. Without a model the same facts are written out
+   from a template, so the answer never depends on the network.
+
+Memory is the pipeline's plain files: every folder holding an `objects.json` (the object map, its
+`keyframes.json` and `history.jsonl`, see history.py) under the given roots. Nothing here writes.
+
+The answer never calls the site safe: it says what was found, where and when, what is still open,
+and that a qualified person decides.
+"""
+from dataclasses import dataclass, field
+from datetime import datetime
+import json
+import math
+from pathlib import Path
+import re
+
+from .catalog import KINDS
+from . import history
+
+MAX_DEPTH = 4         # folder levels searched below each root for object maps
+PHOTOS_PER_OBJECT = 2
+MIN_SIGHTINGS = 3     # objects seen less often (and not verified) were never announced
+MAX_PHOTOS = 6        # photos sent to the model with one question
+
+LABELS = {
+    "en": {"ladder": "ladder", "fire_extinguisher": "fire extinguisher", "fire_hydrant": "fire hose cabinet / hydrant",
+           "fire_alarm": "fire alarm call point", "first_aid_kit": "first-aid kit"},
+    "de": {"ladder": "Leiter", "fire_extinguisher": "Feuerlöscher", "fire_hydrant": "Wandhydrant / Löschschlauchschrank",
+           "fire_alarm": "Brandmelder", "first_aid_kit": "Erste-Hilfe-Kasten"},
+}
+
+# Topics a site manager asks about -> the kinds that answer them. `context` kinds are mentioned as
+# related (a ladder is where injuries happen) but do not decide whether the topic is covered.
+TOPICS = {
+    "fire": {"kinds": ("fire_extinguisher", "fire_hydrant", "fire_alarm"), "context": (),
+             "words": ("fire", "feuer", "brand", "lösch", "losch", "extinguish", "hydrant", "flame", "burn",
+                       "smoke", "rauch", "alarm", "melder", "hose", "schlauch")},
+    "injury": {"kinds": ("first_aid_kit",), "context": ("ladder",),
+               "words": ("injur", "first aid", "first-aid", "erste hilfe", "erste-hilfe", "verletz", "wound",
+                         "accident", "unfall", "medic", "sanit", "verband", "hurt", "bleed", "blut",
+                         "rescue", "rettung", "worker safety", "arbeitsschutz")},
+    "ladder": {"kinds": ("ladder",), "context": (),
+               "words": ("ladder", "leiter", "fall", "sturz", "absturz", "height", "höhe", "climb", "steig")},
+}
+CHANGE_WORDS = ("change", "changed", "moved", "new", "since", "differ", "last patrol", "previous", "before",
+                "ändert", "änder", "verschoben", "bewegt", "neu", "seit", "letzte", "vorher", "unterschied")
+GERMAN = re.compile(r"[äöüß]|\b(ist|sind|gibt|es|die|der|das|und|gegen|für|wo|wie|welche|baustelle|sicher)\b", re.I)
+
+
+def language(question):
+    return "de" if GERMAN.search(question) else "en"
+
+
+def stamp(text):
+    try:
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+@dataclass
+class Query:
+    kinds: list                     # kinds that decide the answer
+    context: list = field(default_factory=list)   # related kinds, shown but not deciding
+    topics: list = field(default_factory=list)
+    changes: bool = False           # the question asks what changed
+
+
+def plan(question, vlm=None):
+    """Which kinds (and whether changes) the question is about. Keywords first; the model only
+    when none match; every kind as the last resort."""
+    text = question.lower()
+    topics = [name for name, topic in TOPICS.items() if any(word in text for word in topic["words"])]
+    kinds = [k for name in topics for k in TOPICS[name]["kinds"]]
+    for kind in KINDS:  # a kind named directly ("where are the extinguishers")
+        names = (kind.replace("_", " "), LABELS["de"][kind].lower(), LABELS["en"][kind].split(" /")[0])
+        if kind not in kinds and any(n in text for n in names):
+            kinds.append(kind)
+    context = [k for name in topics for k in TOPICS[name]["context"] if k not in kinds]
+    changes = any(word in text for word in CHANGE_WORDS)
+    if not kinds and vlm is not None:
+        try:
+            answer = vlm.ask(PLAN_PROMPT.format(question=question, kinds=", ".join(KINDS)), [], "plan",
+                             PLAN_SCHEMA, quick=True)
+            kinds = [k for k in answer.get("kinds", []) if k in KINDS]
+            changes = changes or bool(answer.get("changes"))
+        except Exception:
+            pass
+    if not kinds:
+        kinds = list(KINDS)
+    return Query(kinds=list(dict.fromkeys(kinds)), context=list(dict.fromkeys(context)), topics=topics, changes=changes)
+
+
+PLAN_PROMPT = ("A site manager asks a robot that patrols a construction site: \"{question}\"\n"
+               "Which kinds of object the robot maps answer it? Kinds: {kinds}. Also say whether the question asks "
+               "what changed between patrols. JSON only.")
+PLAN_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["kinds", "changes"],
+               "properties": {"kinds": {"type": "array", "items": {"type": "string", "enum": list(KINDS)}},
+                              "changes": {"type": "boolean"}}}
+
+
+class MapMemory:
+    """One object map folder: objects now, their keyframes, and the patrols that built it."""
+
+    def __init__(self, folder, index):
+        self.folder, self.index = Path(folder), index
+        self.objects = json.loads((self.folder / "objects.json").read_text())
+        path = self.folder / "keyframes.json"
+        self.keyframes = json.loads(path.read_text()) if path.is_file() else []
+        self.patrols = history.read(self.folder)
+        self.site = next((p.get("site") for p in reversed(self.patrols) if p.get("site")), None) or self._site_from_path()
+
+    def _site_from_path(self):
+        # runs/sites/<site>/<map id>/objects.json
+        parts = self.folder.parts
+        return parts[-2] if len(parts) >= 3 and parts[-3] == "sites" else None
+
+    def keyframes_of(self, object_id, prefer=()):
+        """Best photos of an object, those named in `prefer` (from the latest patrol) first."""
+        frames = [k for k in self.keyframes if k["object_id"] == object_id and (self.folder / k["file"]).is_file()]
+
+        def quality(k):
+            x0, y0, x1, y1 = k["box"]
+            area = (x1 - x0) * (y1 - y0) / 1e6
+            sharp = k.get("sharpness") or 0.0
+            return (k["id"] in prefer, k.get("score", 1.0) * min(1.0, area / 0.25) * sharp / (sharp + 100.0))
+        return sorted(frames, key=quality, reverse=True)
+
+    def checklist(self, site_object, entry=None):
+        """The object's latest checklist sheet (rows with their answers), if one can be found."""
+        if entry is None:  # the latest patrol that read it knows where its sheet was written
+            entry = next((e for p in reversed(self.patrols) for e in p["objects"]
+                          if e["id"] == site_object["id"] and e.get("checklist")), None)
+        result = (entry or {}).get("checklist") or site_object.get("result") or {}
+        sheet = result.get("sheet")
+        if not sheet:
+            return None
+        for base in filter(None, (result.get("data"), self.folder)):
+            path = Path(base) / sheet
+            if path.is_file():
+                try:
+                    data = json.loads(path.read_text())
+                except ValueError:
+                    return None
+                data["_folder"] = str(path.parent)
+                return data
+        return {"status": result.get("status"), "open": result.get("open", []), "rows": {}}
+
+
+class Memory:
+    """Every object map under `roots`."""
+
+    def __init__(self, roots):
+        self.roots = [Path(r) for r in roots]
+        self.maps = []
+        for root in self.roots:
+            for path in sorted(self._find(root)):
+                try:
+                    self.maps.append(MapMemory(path.parent, len(self.maps)))
+                except (OSError, ValueError):
+                    continue
+
+    @staticmethod
+    def _find(root, depth=0):
+        if not root.is_dir():
+            return
+        if (root / "objects.json").is_file():
+            yield root / "objects.json"
+        if depth < MAX_DEPTH:
+            for child in root.iterdir():
+                if child.is_dir() and child.name not in ("keyframes", "objects", "ladders", "vlm-cache", "media"):
+                    yield from Memory._find(child, depth + 1)
+
+    def sites(self):
+        return sorted({m.site for m in self.maps if m.site})
+
+    def for_site(self, site=None):
+        """The maps of `site` (all maps when none matches: a single deployment is one site)."""
+        chosen = [m for m in self.maps if site and m.site == site]
+        return chosen or self.maps
+
+    def latest(self, site=None):
+        """The map most recently written to: the one the latest patrol used."""
+        maps = self.for_site(site)
+        if not maps:
+            return None
+        return max(maps, key=lambda m: (m.folder / "objects.json").stat().st_mtime)
+
+
+def _round(position):
+    return [round(v, 2) for v in position] if position else None
+
+
+def facts(memory_map, query, lang="en"):
+    """What the map says about the query's kinds: the facts the answer is written from."""
+    patrols = memory_map.patrols
+    latest = patrols[-1] if patrols else None
+    by_object = {}
+    for patrol in patrols:
+        for entry in patrol["objects"]:
+            by_object.setdefault(entry["id"], []).append((patrol, entry))
+    wanted = list(query.kinds) + list(query.context)
+    objects = []
+    for site_object in memory_map.objects:
+        if site_object["kind"] not in wanted or site_object.get("status") == "REJECTED":
+            continue
+        if not site_object.get("verified") and site_object.get("sightings", 0) < MIN_SIGHTINGS:
+            continue  # a stray box the patrol never announced
+        timeline = by_object.get(site_object["id"], [])
+        seen_in = [p for p, e in timeline if e["seen"] or e["state"] in ("new", "seen", "back")]
+        last_entry = timeline[-1][1] if timeline and timeline[-1][0] is latest else None
+        prefer = set(last_entry["keyframes"]) if last_entry else set()
+        photos = memory_map.keyframes_of(site_object["id"], prefer)[:PHOTOS_PER_OBJECT]
+        sheet = memory_map.checklist(site_object, next((e for _, e in reversed(timeline) if e.get("checklist")), None))
+        rows = []
+        for code, row in sorted((sheet or {}).get("rows", {}).items()):
+            rows.append({"code": code, "text": row.get("text"), "answer": row.get("answer"), "remark": row.get("remark"),
+                         "evidence": row.get("evidence")})
+        moved = [{"patrol": p["patrol"], "seq": p["seq"], "to": e.get("moved_to")} for p, e in timeline if e["state"] == "moved"]
+        objects.append({
+            "id": site_object["id"], "kind": site_object["kind"], "label": LABELS[lang][site_object["kind"]],
+            "deciding": site_object["kind"] in query.kinds,
+            "position": _round(site_object.get("position")), "status": site_object.get("status"),
+            "verified": site_object.get("verified"),
+            "first_patrol": _patrol_ref(seen_in[0]) if seen_in else None,
+            "last_patrol": _patrol_ref(seen_in[-1]) if seen_in else None,
+            "latest_patrol_state": last_entry["state"] if last_entry else None,
+            "patrols_seen": len(seen_in), "moved": moved,
+            "checklist": {"status": sheet.get("status"), "open": sheet.get("open", []), "remarks": sheet.get("remarks"),
+                          "rows": rows, "folder": sheet.get("_folder")} if sheet else None,
+            "photos": [{"id": k["id"], "file": k["file"], "box": k["box"], "patrol_of_photo": _photo_patrol(k["id"], timeline)}
+                       for k in photos],
+        })
+    missing = [kind for kind in query.kinds if not any(o["kind"] == kind for o in objects)]
+    covered = {"patrols": len(patrols), "frames": sum(p.get("frames", 0) for p in patrols),
+               "path_m": round(sum(_length(p.get("path", [])) for p in patrols), 1)}
+    changes = []
+    if latest:
+        for entry in latest["objects"]:
+            if entry["kind"] in wanted and entry["state"] in ("new", "moved", "back", "not_seen"):
+                changes.append({"id": entry["id"], "kind": entry["kind"], "state": entry["state"],
+                                "position": _round(entry.get("position")), "moved_to": entry.get("moved_to")})
+    return {"site": memory_map.site, "patrols": [_patrol_ref(p) | {"frames": p.get("frames", 0),
+                                                                   "path_m": round(_length(p.get("path", [])), 1)}
+                                                 for p in patrols],
+            "latest_patrol": _patrol_ref(latest) if latest else None,
+            "kinds": {kind: LABELS[lang][kind] for kind in wanted},
+            "objects": objects, "not_found": missing, "coverage": covered,
+            "changes_in_latest_patrol": changes}
+
+
+def _patrol_ref(patrol):
+    return {"seq": patrol.get("seq"), "patrol": patrol.get("patrol"), "started": patrol.get("started")}
+
+
+def _photo_patrol(keyframe_id, timeline):
+    for patrol, entry in timeline:
+        if keyframe_id in entry.get("keyframes", []):
+            return patrol.get("patrol")
+    return None
+
+
+def _length(path):
+    return sum(math.dist(a, b) for a, b in zip(path, path[1:]))
+
+
+ANSWER_PROMPT = """You answer a site manager's question about a construction site, using only the robot patrols' \
+memory below. The photos are the robot's own keyframes; each is labelled with the object it shows.
+
+Question: "{question}"
+
+Memory (JSON): {facts}
+
+Rules:
+- Answer in {language}, in 2 to 5 short sentences, then list the evidence points.
+- Use only these facts and photos. Name objects by their id (e.g. FEX-001) with their position in metres.
+- Say when each object was first and last seen (patrol ids), and what the latest patrol made of it.
+- An object in "not_found" was not seen in any patrol: say "not seen in the patrols", never "not present".
+- Say what is still open (checklist rows answered "offen"/"nein"/unreadable) and what the photos show.
+- Never say the site is safe or certified: say what the robot found; a qualified person decides.
+- coverage: "covered" when every deciding kind was found, "partly" when some were, "not_covered" when none was.
+- Each point cites the object ids it is about (empty list for absence or coverage points)."""
+ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer", "coverage", "points"],
+                 "properties": {
+                     "answer": {"type": "string"},
+                     "coverage": {"type": "string", "enum": ["covered", "partly", "not_covered", "unknown"]},
+                     "points": {"type": "array", "items": {
+                         "type": "object", "additionalProperties": False, "required": ["text", "objects"],
+                         "properties": {"text": {"type": "string"},
+                                        "objects": {"type": "array", "items": {"type": "string"}}}}}}}
+
+
+class Photo:
+    """A keyframe file as the vision-model client takes frames (name + jpeg())."""
+
+    def __init__(self, path, name):
+        self.path, self.name = Path(path), name
+
+    def jpeg(self):
+        return self.path.read_bytes()
+
+
+def coverage(found):
+    """covered: every kind the question is about was found; partly: some; not_covered: none."""
+    kinds = {o["kind"] for o in found["objects"] if o["deciding"]}
+    if not found["patrols"] and not kinds:
+        return "unknown"
+    if not kinds:
+        return "not_covered"
+    return "covered" if not found["not_found"] else "partly"
+
+
+def ask(memory, question, site=None, vlm=None, lang=None):
+    """The answer to `question` with its evidence: {answer, coverage, points, evidence, query, by}."""
+    lang = lang or language(question)
+    memory_map = memory.latest(site)
+    query = plan(question, vlm)
+    if memory_map is None:
+        text = {"en": "No patrol has stored anything yet: the robot has not mapped this site.",
+                "de": "Noch keine Patrouille hat etwas gespeichert: der Roboter hat diese Baustelle noch nicht erfasst."}[lang]
+        return {"answer": text, "coverage": "unknown", "points": [], "evidence": [], "query": query.__dict__, "by": "memory",
+                "site": site, "patrols": []}
+    found = facts(memory_map, query, lang)
+    result, by = None, "template"
+    if vlm is not None:
+        try:
+            result = _model_answer(vlm, memory_map, question, found, lang)
+            by = getattr(vlm, "model", "model")
+        except Exception as error:  # an unreachable or confused model: the template answers
+            found["model_error"] = str(error)[:200]
+    if result is None:
+        result = template(found, lang, query)
+    known = {o["id"] for o in found["objects"]}
+    for point in result["points"]:
+        point["objects"] = [i for i in point.get("objects", []) if i in known]
+    result["coverage"] = coverage(found)  # counted, not the model's word
+    cited = {i for p in result["points"] for i in p["objects"]}
+    evidence = [o for o in found["objects"] if o["id"] in cited or o["deciding"]]
+    return {**result, "evidence": evidence, "not_found": found["not_found"], "query": query.__dict__, "by": by,
+            "site": found["site"], "map": memory_map.index, "patrols": found["patrols"],
+            "coverage_detail": found["coverage"], "changes": found["changes_in_latest_patrol"],
+            "path": memory_map.patrols[-1].get("path", []) if memory_map.patrols else []}
+
+
+def _model_answer(vlm, memory_map, question, found, lang):
+    photos, labelled = [], []
+    for site_object in sorted(found["objects"], key=lambda o: not o["deciding"]):
+        for photo in site_object["photos"][:1]:
+            if len(photos) < MAX_PHOTOS:
+                photos.append(Photo(memory_map.folder / photo["file"], photo["id"]))
+                labelled.append(f"photo {len(photos)}: {site_object['id']} ({site_object['label']})")
+    compact = {k: v for k, v in found.items() if k not in ("patrols",)}
+    compact["objects"] = [{k: v for k, v in o.items() if k not in ("photos",)} | {"checklist": _short(o["checklist"])}
+                          for o in found["objects"]]
+    compact["photos"] = labelled
+    prompt = ANSWER_PROMPT.format(question=question, facts=json.dumps(compact, ensure_ascii=False),
+                                  language={"de": "German", "en": "English"}[lang])
+    answer = vlm.ask(prompt, photos, "recall", ANSWER_SCHEMA, quick=False)
+    if not isinstance(answer, dict) or not answer.get("answer"):
+        raise ValueError("empty answer")
+    return {"answer": answer["answer"], "coverage": answer.get("coverage", "unknown"),
+            "points": [{"text": p.get("text", ""), "objects": list(p.get("objects", []))} for p in answer.get("points", [])]}
+
+
+def _short(checklist):
+    if not checklist:
+        return None
+    return {"status": checklist["status"], "open": checklist["open"], "remarks": checklist.get("remarks"),
+            "rows": [{k: r[k] for k in ("code", "text", "answer", "remark")} for r in checklist["rows"]]}
+
+
+def _where(position):
+    return f"({position[0]:.1f}, {position[1]:.1f}) m" if position else "?"
+
+
+def template(found, lang, query):
+    """The answer written from the facts without a model."""
+    de = lang == "de"
+    points = []
+    for o in found["objects"]:
+        first, last = o["first_patrol"], o["last_patrol"]
+        if de:
+            text = f"{o['label']} {o['id']} bei {_where(o['position'])}"
+            if first:
+                text += f", zuerst gesehen in {first['patrol']}" + (f", zuletzt in {last['patrol']}" if last and last != first else "")
+        else:
+            text = f"{o['label'].capitalize()} {o['id']} at {_where(o['position'])}"
+            if first:
+                text += f", first seen in {first['patrol']}" + (f", last seen in {last['patrol']}" if last and last != first else "")
+        state = o["latest_patrol_state"]
+        if state:
+            text += {"en": {"new": " (new in the latest patrol)", "moved": " (gone from its place in the latest patrol)",
+                            "back": " (back in its place)", "not_seen": " (not seen in the latest patrol)", "seen": ""},
+                     "de": {"new": " (neu in der letzten Patrouille)", "moved": " (in der letzten Patrouille nicht mehr an seinem Platz)",
+                            "back": " (wieder an seinem Platz)", "not_seen": " (in der letzten Patrouille nicht gesehen)",
+                            "seen": ""}}[lang][state]
+        sheet = o["checklist"]
+        if sheet and sheet["open"]:
+            rows = {r["code"]: r for r in sheet["rows"]}
+            details = "; ".join(f"{code}: {(rows[code]['remark'] or rows[code]['text'] or '').rstrip('.')}" if code in rows else code
+                                for code in sheet["open"])
+            text += (f". Offen: {details}" if de else f". Open: {details}")
+        elif sheet and sheet["status"]:
+            text += (f". Prüfliste: {sheet['status']}" if de else f". Checklist: {sheet['status']}")
+        if not o["deciding"]:
+            text += (" (Kontext)" if de else " (context)")
+        points.append({"text": text + ".", "objects": [o["id"]]})
+    cover = found["coverage"]
+    for kind in found["not_found"]:
+        label = found["kinds"][kind]
+        if not cover["patrols"]:  # a map from before patrols were recorded
+            points.append({"text": f"Kein {label} in der Objektkarte." if de else f"No {label} in the object map.",
+                           "objects": []})
+            continue
+        text = (f"Kein {label} in {cover['patrols']} Patrouille(n) gesehen ({cover['frames']} Bilder, {cover['path_m']} m Weg)."
+                if de else f"No {label} seen in {cover['patrols']} patrol(s) ({cover['frames']} frames, {cover['path_m']} m walked).")
+        points.append({"text": text, "objects": []})
+    deciding = [o for o in found["objects"] if o["deciding"]]
+    labels = ", ".join(sorted({o["label"] for o in deciding}))
+    missing = ", ".join(found["kinds"][k] for k in found["not_found"])
+    if de:
+        answer = (f"Gefunden: {labels}." if deciding else "Der Roboter hat dazu nichts gefunden.")
+        if missing:
+            answer += f" Nicht gesehen: {missing}."
+        if any(o["checklist"] and o["checklist"]["open"] for o in deciding):
+            answer += " Einige Prüfpunkte sind offen."
+        answer += " Ob das ausreicht, entscheidet eine befähigte Person."
+    else:
+        answer = (f"Found: {labels}." if deciding else "The robot found nothing for this.")
+        if missing:
+            answer += f" Not seen: {missing}."
+        if any(o["checklist"] and o["checklist"]["open"] for o in deciding):
+            answer += " Some checklist items are still open."
+        answer += " Whether that is enough is for a qualified person to decide."
+    return {"answer": answer, "coverage": "unknown", "points": points}

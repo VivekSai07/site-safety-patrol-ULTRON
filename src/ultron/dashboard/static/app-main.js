@@ -1,7 +1,7 @@
 // Start-up, routing (one page for /, /history, /patrol, /ladder), the live stream and the header controls.
 
 // ----- Routing -----
-// /                       Ladders (the live or newest round)        /?tab=robot  Robot
+// /                       Ladders (the live or newest round)        /?tab=robot  Robot   /?tab=ask  Ask
 // /history                History                                    /patrol?mission=ID (or ?id=)  that round
 // /ladder?site=S&id=ID    that ladder's detail                       ?site=S on any of them picks the site
 function readUrl() {
@@ -10,7 +10,7 @@ function readUrl() {
   if (path === '/history') v.tab = 'history';
   else if (path === '/patrol') { v.tab = 'history'; v.round = q.get('mission') || q.get('id'); }
   else if (path === '/ladder') { v.ladder = q.get('id'); if (q.get('mission')) { v.tab = 'history'; v.round = q.get('mission'); } }
-  else if (q.get('tab') === 'robot' || q.get('tab') === 'history') v.tab = q.get('tab');
+  else if (['robot', 'history', 'ask'].includes(q.get('tab'))) v.tab = q.get('tab');
   return {view: v, site: q.get('site')};
 }
 function urlOf(v) {
@@ -20,7 +20,7 @@ function urlOf(v) {
   if (v.ladder) { path = '/ladder'; q.set('site', A.site || ''); q.set('id', v.ladder); if (v.tab === 'history' && v.round) q.set('mission', v.round); }
   else if (v.tab === 'history' && v.round) { path = '/patrol'; q.set('mission', v.round); }
   else if (v.tab === 'history') path = '/history';
-  else if (v.tab === 'robot') q.set('tab', 'robot');
+  else if (v.tab === 'robot' || v.tab === 'ask') q.set('tab', v.tab);
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }

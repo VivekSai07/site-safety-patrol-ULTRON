@@ -1,0 +1,151 @@
+"""What each patrol saw: the time axis of the object map.
+
+`objects.json` holds the site as it is now (where each object is, when it was first and last seen).
+What it cannot say is *when* things changed: which patrol first found the hydrant, in which one the
+first-aid kit was missing, where the robot walked when it found nothing. `PatrolHistory` adds that:
+one JSON line per patrol, appended to `history.jsonl` next to `objects.json` when the patrol ends.
+
+Each line holds the patrol's id and wall-clock times, the robot's path (one point every
+PATH_STEP metres, in the map frame: what the patrol covered, so "not seen" can be told from "not
+looked"), and every object of the map with what this patrol made of it:
+
+  new       first found by this patrol
+  seen      known before and seen again
+  moved     known before, judged gone from its place (and, if found elsewhere, `moved_to`)
+  back      had been judged gone, seen in its place again
+  not_seen  known before, not seen this time (the robot may not have looked)
+
+with the keyframes this patrol added and the checklist it read, if any. Patrols are ordered by
+`seq` (the line number), not by frame stamps: replays of one recording carry the same stamps.
+
+Wall-clock times are what a person asks about ("since yesterday"); frame stamps stay in the
+keyframes. Read by `recall.py`.
+"""
+from datetime import datetime, timezone
+import json
+import math
+from pathlib import Path
+
+PATH_STEP = 0.5   # metres between kept path points
+TRACKED = {"object_moved", "object_back", "object_rejected", "object_relabelled", "object_merged",
+           "object_verified", "checklist", "protocol", "localisation_suspect", "localisation_anchored"}
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def read(folder):
+    """The patrols recorded in `folder`, oldest first."""
+    path = Path(folder) / "history.jsonl"
+    if not path.is_file():
+        return []
+    rows = []
+    for line in path.read_text().splitlines():
+        try:
+            rows.append(json.loads(line))
+        except ValueError:
+            continue  # a line cut short by a crash
+    return rows
+
+
+class PatrolHistory:
+    """Collects one patrol from the store's events; `close()` appends it to the object map's folder."""
+
+    def __init__(self, store, objects, keyframes, mission, site=None, map_id=None, survey=None):
+        self.store, self.objects, self.keyframes, self.survey = store, objects, keyframes, survey
+        self.mission, self.site, self.map_id = mission, site, map_id
+        self.folder = objects.path.parent
+        self.started = now()
+        self.known = {o.id for o in objects.all()}      # objects from earlier patrols
+        self.had_keyframes = {k.id for k in self._keyframes()}
+        self.path, self.frames, self.events = [], 0, []
+        self.closed = False
+        store.subscribe(self.on_event)
+
+    def _keyframes(self):
+        with self.keyframes._lock:
+            return list(self.keyframes._frames)
+
+    def on_event(self, event):
+        kind = event.get("kind")
+        if kind == "look":
+            self.frames += 1
+            pose = event.get("pose")
+            if pose and (not self.path or math.dist(pose[:2], self.path[-1][:2]) >= PATH_STEP):
+                self.path.append([round(pose[0], 2), round(pose[1], 2)])
+        elif kind in TRACKED:
+            self.events.append({k: v for k, v in event.items() if k not in ("announced",)})
+
+    def record(self):
+        """This patrol as a dict (also usable before the end, for a live view)."""
+        seen_now = getattr(self.survey, "seen_now", {}) if self.survey else {}
+        moved = {e["object"]: e for e in self.events if e["kind"] == "object_moved"}
+        back = {e["object"] for e in self.events if e["kind"] == "object_back"}
+        added = {}
+        for keyframe in self._keyframes():
+            if keyframe.id not in self.had_keyframes:
+                added.setdefault(keyframe.object_id, []).append(keyframe.id)
+        objects = []
+        for site_object in self.objects.all():
+            seen = seen_now.get(site_object.id, 0)
+            if site_object.id not in self.known:
+                state = "new"
+            elif site_object.id in moved:
+                state = "moved"
+            elif site_object.id in back:
+                state = "back"
+            elif seen:
+                state = "seen"
+            else:
+                state = "not_seen"
+            entry = {"id": site_object.id, "kind": site_object.kind, "position": site_object.position,
+                     "state": state, "seen": seen, "status": site_object.status,
+                     "verified": site_object.verified, "keyframes": added.get(site_object.id, [])}
+            if site_object.id in moved and moved[site_object.id].get("moved_to"):
+                entry["moved_to"] = moved[site_object.id]["moved_to"]
+            result = site_object.result or {}
+            if self.mission and result.get("mission") == self.mission:
+                entry["checklist"] = {k: result[k] for k in ("form", "status", "open", "sheet") if k in result}
+                entry["checklist"]["data"] = str(Path(self.store.root).resolve())
+            objects.append(entry)
+        return {"patrol": self.mission, "site": self.site, "map": self.map_id, "started": self.started,
+                "ended": now(), "frames": self.frames, "path": self.path, "objects": objects,
+                "events": self.events}
+
+    def close(self):
+        """Append this patrol to `history.jsonl` (once). A patrol run as two processes (survey, then
+        inspect with the same mission) stays one line: the second adds to the first."""
+        if self.closed:
+            return None
+        self.closed = True
+        self.store.unsubscribe(self.on_event)
+        record, rows = self.record(), read(self.folder)
+        if rows and self.mission and rows[-1].get("patrol") == self.mission:
+            record = merge(rows.pop(), record)
+        else:
+            record["seq"] = len(rows) + 1
+        rows.append(record)
+        temporary = self.folder / "history.tmp"
+        temporary.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+        temporary.replace(self.folder / "history.jsonl")
+        return record
+
+
+def merge(first, second):
+    """One patrol recorded twice: the second's objects, keeping what the first saw of each."""
+    before = {o["id"]: o for o in first["objects"]}
+    for entry in second["objects"]:
+        old = before.get(entry["id"])
+        if old and entry["state"] == "not_seen":
+            entry["state"], entry["seen"] = old["state"], old["seen"]
+        elif old and entry["state"] == "new" and old["state"] != "new":
+            entry["state"] = old["state"]
+        if old:
+            entry["keyframes"] = old["keyframes"] + [k for k in entry["keyframes"] if k not in old["keyframes"]]
+            if "checklist" in old and "checklist" not in entry:
+                entry["checklist"] = old["checklist"]
+            if "moved_to" in old and "moved_to" not in entry:
+                entry["moved_to"] = old["moved_to"]
+    return {**second, "seq": first["seq"], "started": first["started"], "frames": first["frames"] + second["frames"],
+            "path": first["path"] + second["path"], "events": first["events"] + second["events"]}
