@@ -25,6 +25,8 @@ from .navigate import BUSY, PREEMPTED, UNAVAILABLE, Passive
 
 
 class Inspection:
+    """Stage 2: gets the views each found object's form needs, then reads and saves the form."""
+
     def __init__(
         self,
         objects,

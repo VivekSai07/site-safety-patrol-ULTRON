@@ -101,6 +101,7 @@ def calibrate(frames, detector, verifier, kinds=None, per_prompt=6, log=print):
 
 
 def save(report, workspace):
+    """Write the calibration report to `<workspace>/prompts.json` and return its path."""
     path = Path(workspace) / "prompts.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(report, ensure_ascii=False, indent=1))

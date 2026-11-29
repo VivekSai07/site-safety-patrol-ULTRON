@@ -54,6 +54,8 @@ def crop(image, box, context=CONTEXT):
 
 
 class Verifier:
+    """Asks the vision model what a detected crop really shows before the object is trusted."""
+
     def __init__(self, vlm, min_confidence=0.6):
         self.vlm, self.min_confidence = vlm, min_confidence
         self.kinds = "\n".join(f"- {k.name}: {k.description}" for k in KINDS.values())

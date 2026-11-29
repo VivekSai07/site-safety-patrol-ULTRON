@@ -44,6 +44,8 @@ class Candidate(tuple):
 
 
 class LidarCandidates:
+    """Finds upright, ladder-sized lidar blobs (and lying ones) for the camera to confirm or dismiss."""
+
     def __init__(
         self,
         floor=None,
@@ -248,4 +250,5 @@ def world_cloud(points, transform):
 
 
 def bearing(pose, point):
+    """Map-frame bearing in radians from a pose (x, y, ...) to a point (x, y)."""
     return math.atan2(point[1] - pose[1], point[0] - pose[0])

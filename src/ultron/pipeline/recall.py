@@ -134,10 +134,12 @@ GERMAN = re.compile(
 
 
 def language(question):
+    """ "de" if the question looks German, else "en"."""
     return "de" if GERMAN.search(question) else "en"
 
 
 def stamp(text):
+    """Parse an ISO timestamp, or None if it is missing or malformed."""
     try:
         return datetime.fromisoformat(text)
     except (TypeError, ValueError):
@@ -146,6 +148,8 @@ def stamp(text):
 
 @dataclass
 class Query:
+    """What a question asks for: deciding kinds, context kinds, topics and whether it asks what changed."""
+
     kinds: list  # kinds that decide the answer
     context: list = field(default_factory=list)  # related kinds, shown but not deciding
     topics: list = field(default_factory=list)

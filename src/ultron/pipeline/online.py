@@ -97,6 +97,8 @@ class Worker:
 
 @dataclass
 class Track:
+    """Online state of one object being collected and read during the patrol."""
+
     object_id: str
     since: float  # stamp the patrol started collecting it (again)
     state: str = COLLECTING
@@ -113,6 +115,8 @@ class Track:
 
 @dataclass
 class Candidate:
+    """A lidar candidate waiting to be looked at, explained by an object, or dismissed."""
+
     id: str
     position: tuple
     hits: int = 1
@@ -125,6 +129,8 @@ class Candidate:
 
 
 class OnlinePatrol:
+    """Runs survey and inspection together: objects are checked and read while the robot walks on."""
+
     def __init__(
         self,
         survey,

@@ -99,6 +99,7 @@ def overlap(a, b):
 
 
 def iou(a, b):
+    """Intersection over union of two boxes (x0, y0, x1, y1)."""
     width = min(a[2], b[2]) - max(a[0], b[0])
     height = min(a[3], b[3]) - max(a[1], b[1])
     if width <= 0 or height <= 0:
@@ -145,6 +146,8 @@ def distinct(detections):
 
 
 class Survey:
+    """Stage 1: turns camera frames into the object map and keyframes, frame by frame."""
+
     def __init__(
         self,
         detector,

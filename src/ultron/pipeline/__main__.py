@@ -46,6 +46,7 @@ from .verify import Verifier
 
 
 def build_detector(args, vlm):
+    """Build the fast detector named by `--detector` (vlm, yolo, yolo+om_ros, replay:FILE, om_ros)."""
     kind, _, option = args.detector.partition(":")
     if kind == "vlm":
         return VlmDetector(vlm)
@@ -119,6 +120,7 @@ def object_folder(args):
 
 
 def build_survey(args, store, vlm, sweep_workers=None):
+    """Build the stage-1 `Survey` (detector, object map, keyframes, optional verifier and sweep) from the CLI args."""
     folder = object_folder(args)
     checked = vlm and not args.no_verify  # sweep objects are announced only once verified
     sweep = (
@@ -161,6 +163,8 @@ def open_history(args, store, survey, mission):
 
 
 class NoHistory:
+    """Stand-in for the patrol history when it could not be opened: closing it does nothing."""
+
     def close(self):
         return None
 
@@ -188,6 +192,7 @@ def print_events(store, quiet=()):
 
 
 def command_survey(args):
+    """`ultron-pipeline survey`: run stage 1 over a frame source until it ends or Ctrl+C."""
     store, mission = Store(args.data), args.mission or "PATROL-" + uuid.uuid4().hex[:6]
     survey = build_survey(args, store, None if args.no_verify and args.detector != "vlm" else build_vlm(args))
     connect_dashboard(store, args, mission)  # the mission stays open for the inspection stage
@@ -269,6 +274,7 @@ def build_navigator(args, mission):
 
 
 def command_inspect(args):
+    """`ultron-pipeline inspect`: survey and inspect online, sending view requests to the chosen navigator."""
     store, mission, vlm = Store(args.data), args.mission or "PATROL-" + uuid.uuid4().hex[:6], build_vlm(args)
     survey = build_survey(args, store, vlm)
     navigator, is_free = build_navigator(args, mission)
@@ -504,6 +510,7 @@ def command_export(args):
 
 
 def command_status(args):
+    """`ultron-pipeline status`: print one line per object in the object map."""
     for site_object in ObjectMap(object_folder(args)).all():
         result = site_object.result
         print(
@@ -527,6 +534,7 @@ def gone_check(site_object):
 
 
 def main(argv=None):
+    """Console entry point `ultron-pipeline`: parse the sub-command and run it."""
     parser = argparse.ArgumentParser(prog="ultron-pipeline", description=__doc__.splitlines()[0])
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--data", default="runs/pipeline", help="workspace folder shared by all stages")

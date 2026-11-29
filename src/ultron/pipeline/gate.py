@@ -31,6 +31,7 @@ FREE_AT_LEAST = 250  # PNG grey from the dashboard: free 254, unknown 205, occup
 
 
 def segment_distance(segment, x, y):
+    """Distance in metres from point (x, y) to a line segment ((x0, y0), (x1, y1))."""
     (x0, y0), (x1, y1) = segment
     dx, dy = x1 - x0, y1 - y0
     t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)))
@@ -213,6 +214,11 @@ class DashboardMap:
 
 
 class Gate:
+    """Goal gate `is_free(x, y)`: True only where a goal is behind every line, free, reachable and clear.
+
+    The reason for the last refusal is kept in `reason`.
+    """
+
     def __init__(
         self,
         fence=None,

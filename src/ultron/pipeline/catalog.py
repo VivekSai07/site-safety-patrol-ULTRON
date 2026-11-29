@@ -20,6 +20,8 @@ class View:
 
 @dataclass(frozen=True)
 class Kind:
+    """One kind of site object the pipeline looks for, with its detector prompts, size limits and form."""
+
     name: str
     prefix: str  # object ids: LAD-001, FEX-001, ...
     description: str  # what the vision model is told this kind looks like

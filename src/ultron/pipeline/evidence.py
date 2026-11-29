@@ -37,6 +37,8 @@ MAX_PHOTOS = 6  # source frames a reading may use (the sheet keeps them as its p
 
 @dataclass
 class Quality:
+    """Image quality of one keyframe crop: sharpness, exposure and whether it is usable as evidence."""
+
     sharpness: float  # variance of the Laplacian (kept for the record)
     brightness: float
     clipped: float
@@ -47,6 +49,8 @@ class Quality:
 
 @dataclass
 class Plan:
+    """Which keyframes and crops a form read uses, and why the others were dropped."""
+
     photos: list = field(default_factory=list)  # Keyframe per photo index
     frames: list = field(default_factory=list)  # Frame per photo index
     crops: list = field(default_factory=list)
@@ -75,6 +79,7 @@ def focus(grey):
 
 
 def laplacian_variance(grey):
+    """Variance of the 4-neighbour Laplacian of a greyscale array (0.0 if too small)."""
     if grey.shape[0] < 3 or grey.shape[1] < 3:
         return 0.0
     lap = grey[1:-1, :-2] + grey[1:-1, 2:] + grey[:-2, 1:-1] + grey[2:, 1:-1] - 4 * grey[1:-1, 1:-1]
@@ -82,6 +87,7 @@ def laplacian_variance(grey):
 
 
 def pixel_box(box, size, pad=0.0):
+    """Box in thousandths of the image to integer pixels, padded by `pad` of its size and clipped."""
     width, height = size
     x0, y0, x1, y1 = (
         box[0] * width / 1000,
@@ -183,6 +189,7 @@ def tiles(pixels, max_tiles=3, overlap=0.15):
 
 
 def thousandths(pixels, size):
+    """Pixel box to thousandths of the image size (inverse of `pixel_box` without padding)."""
     width, height = size
     return [
         round(pixels[0] * 1000 / width),

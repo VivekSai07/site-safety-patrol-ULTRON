@@ -35,11 +35,13 @@ _MASK = (1 << 21) - 1
 
 # --- keys ----------------------------------------------------------------------------------------
 def pack(ijk):
+    """Integer voxel indices (N x 3) to int64 keys."""
     ijk = np.asarray(ijk, dtype=np.int64).reshape(-1, 3) + _OFF
     return (ijk[:, 0] << 42) | (ijk[:, 1] << 21) | ijk[:, 2]
 
 
 def unpack(keys):
+    """int64 voxel keys back to integer indices (N x 3)."""
     keys = np.asarray(keys, dtype=np.int64)
     return np.stack([(keys >> 42) & _MASK, (keys >> 21) & _MASK, keys & _MASK], axis=1) - _OFF
 
@@ -59,10 +61,12 @@ def keys_of(points):
 
 
 def centres(keys):
+    """Map-frame centres in metres of the voxels with these keys."""
     return (unpack(keys) + 0.5) * VOXEL
 
 
 def coarse(keys):
+    """Keys of the coarse voxels (COARSE voxels per side) containing these voxels."""
     return pack(np.floor_divide(unpack(keys), COARSE))
 
 
@@ -128,6 +132,7 @@ def camera_matrix(frame, plane=None, mount=None, height=DEFAULT_HEIGHT):
 
 
 def to_map(points, matrix):
+    """Apply a 4x4 homogeneous transform to N x 3 points."""
     points = np.asarray(points, dtype=np.float64).reshape(-1, 3)
     return points @ matrix[:3, :3].T + matrix[:3, 3]
 
@@ -155,6 +160,7 @@ class Solid:
 
 
 def relative(points, pose):
+    """Points relative to a planar pose (x forward, y left, z up) as int16 centimetres."""
     x, y, yaw = pose
     c, s = math.cos(yaw), math.sin(yaw)
     d = points[:, :2] - (x, y)
@@ -199,6 +205,8 @@ def solid(points, weights, matrix, pose, stamp, odom=None, reason=""):
 # --- the per-object store ------------------------------------------------------------------------
 @dataclass
 class Chunk:
+    """Points of one or more folded sightings stored relative to the pose they were seen from."""
+
     stamp: float
     pose: tuple
     local: np.ndarray  # int16 centimetres, Nx3, relative to `pose`
@@ -401,6 +409,8 @@ HIDDEN_SHARE = 0.6  # of the in-view voxel weight behind something nearer: hidde
 
 @dataclass
 class View:
+    """Whether and how well a photo shows an object's voxels (seen, hidden, in view)."""
+
     member: bool
     box: list = None  # [x0, y0, x1, y1] thousandths: the seen voxels' extent in the photo
     seen: int = 0
@@ -610,5 +620,6 @@ def compose(a, b):
 
 
 def inverse(a):
+    """Inverse of a planar pose (x, y, yaw), so that compose(a, inverse(a)) is the identity."""
     c, s = math.cos(a[2]), math.sin(a[2])
     return (-c * a[0] - s * a[1], s * a[0] - c * a[1], -a[2])

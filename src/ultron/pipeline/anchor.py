@@ -46,12 +46,14 @@ def fit(pairs, rotate=True):
 
 
 def apply(transform, point):
+    """Apply a planar transform (angle, tx, ty) to a point (x, y)."""
     angle, tx, ty = transform
     c, s = math.cos(angle), math.sin(angle)
     return c * point[0] - s * point[1] + tx, s * point[0] + c * point[1] + ty
 
 
 def invert(transform):
+    """Inverse of a planar transform (angle, tx, ty)."""
     angle, tx, ty = transform
     c, s = math.cos(-angle), math.sin(-angle)
     return -angle, -(c * tx - s * ty), -(s * tx + c * ty)

@@ -33,6 +33,8 @@ def rectangle(detection):
 
 
 class Sweep:
+    """Keeps a few distinct whole frames and asks the vision model about each in the background."""
+
     def __init__(self, detector, max_frames=MAX_FRAMES, step=STEP, turn=TURN, workers=WORKERS, wait=WAIT):
         self.detector = detector  # anything with detect(frame): the vision model (`VlmDetector`)
         self.max_frames, self.step, self.turn, self.wait = max_frames, step, turn, wait

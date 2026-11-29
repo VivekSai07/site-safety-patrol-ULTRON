@@ -28,6 +28,7 @@ def view_name(kind, distance):
 
 
 def quality(keyframe):
+    """Keyframe score: detector confidence weighted by box area and sharpness."""
     x0, y0, x1, y1 = keyframe.box
     area = (x1 - x0) * (y1 - y0) / 1e6
     return (
@@ -36,6 +37,8 @@ def quality(keyframe):
 
 
 class KeyframeStore:
+    """Bounded on-disk store of the best keyframes per object and view cell (`keyframes.json`)."""
+
     def __init__(self, root, per_cell=2):
         self.root = Path(root)
         (self.root / "keyframes").mkdir(parents=True, exist_ok=True)

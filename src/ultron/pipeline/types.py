@@ -44,6 +44,8 @@ class Sighting:
 
 @dataclass
 class SiteObject:
+    """One object in the object map: kind, position, sightings, status and inspection result."""
+
     id: str
     kind: str
     position: list = None  # running mean of sighting positions, map frame

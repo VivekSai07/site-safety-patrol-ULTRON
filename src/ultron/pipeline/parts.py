@@ -34,6 +34,8 @@ CELL = 0.1  # metres per footprint cell (lift.CELL)
 
 @dataclass(frozen=True)
 class Camera:
+    """Pinhole and mounting parameters of the inspection camera used to plan part views."""
+
     fy: float = 643.64
     cy: float = 359.5
     height_px: int = 720
@@ -75,6 +77,8 @@ class Camera:
 
 @dataclass(frozen=True)
 class Part:
+    """A height band of a ladder (feet, lower, middle, top) and the form rows it answers."""
+
     name: str
     english: str
     low: float  # band, metres over the floor (fractions of the ladder's height where `relative`)

@@ -161,6 +161,8 @@ def _join(target, other, voxel_map=None):
 
 
 class ObjectMap:
+    """The persistent object map (`objects.json` plus a voxel sidecar); thread-safe."""
+
     def __init__(self, root):
         self.path = Path(root) / "objects.json"
         self.path.parent.mkdir(parents=True, exist_ok=True)

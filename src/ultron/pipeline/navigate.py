@@ -16,6 +16,8 @@ import urllib.request
 
 
 class Passive:
+    """Navigator that never moves: every view request is declined."""
+
     moves = False  # the inspection does not even ask
 
     def go_to(self, request):
@@ -23,6 +25,8 @@ class Passive:
 
 
 class Operator:
+    """Navigator that asks a person on the console to drive to the request and confirm."""
+
     moves = True
 
     def __init__(self, ask=input):
@@ -62,6 +66,7 @@ def http_json(url, timeout=10):
 
 
 def detail(answer):
+    """The `detail` text of a dashboard answer, or an empty string."""
     return str(answer.get("detail", "")) if isinstance(answer, dict) else ""
 
 
