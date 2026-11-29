@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from . import form
-from .crops import job_images, source_detail, to_photo
+from .crops import Crop, job_images, source_detail, to_photo
 from .vlm import NULLABLE_BOX, NULLABLE_INT, NULLABLE_STRING, VlmError, _object
 
 RUBRIC = Path(__file__).resolve().parent.parent / "assets" / "inspection_v1" / "rubric.json"
@@ -134,6 +134,25 @@ def _merge(page1, ladder, plakette):
     return merge(page1, ladder, plakette)
 
 
+def label_crops(labels, frames, details, focal_px):
+    """The label reader's located label and sticker as crops (part "label", row 7.1) for section 7 and the
+    identity call: the form reader sees what the reader read, at the photo's native resolution."""
+    out = []
+    for source in (labels or {}).get("sources") or []:
+        photo, box = source.get("photo"), source.get("box")
+        if box is None or not isinstance(photo, int) or not 0 <= photo < len(frames):
+            continue
+        image = frames[photo].image
+        width, height = image.size
+        pixels = (int(box[0] * width / 1000), int(box[1] * height / 1000), int(box[2] * width / 1000) + 1,
+                  int(box[3] * height / 1000) + 1)
+        detail = details[photo] if details and photo < len(details) else None
+        out.append(Crop(photo, "label", list(box), image.crop(pixels), round(detail) if detail else None,
+                        round(focal_px / detail, 2) if detail and focal_px else 0.0, rows=("7.1",),
+                        caption=source.get("cls", "")))
+    return out[:2]
+
+
 def _whole_frames(frames, details, focal_px):
     """Images, captions and sources when no crops were made: every photo whole, as before."""
     captions, sources = [], []
@@ -178,8 +197,11 @@ def _judged(item, mine, sources, details, count):
         detail = source_detail(source, _nominal(source, details))
         photo, box = to_photo(source, box)
         crops_shown = any(other[1] is not None for other in sources)
+        rows = getattr(source[2], "rows", ()) if source[1] is not None else ()
         if state == form.OK and source[1] is None and crops_shown:
             state, remark = form.NOT_VISIBLE, (remark + " (nur aus der Übersicht belegt)").strip()
+        elif state == form.OK and rows and mine.id not in rows:
+            state, remark = form.NOT_VISIBLE, (remark + f" (Ausschnitt {source[2].part} zeigt dieses Teil nicht)").strip()
         elif state == form.OK and (box is None or len(box) != 4):
             state, remark = form.NOT_VISIBLE, (remark + " (ohne Bildausschnitt)").strip()
         elif state == form.OK and detail is not None and detail < mine.detail:
@@ -206,6 +228,8 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
     """
     count = len(frames)
     criteria, failures, observations, missing = [], [], {}, []
+    if crops is not None:
+        crops = label_crops(labels, frames, details, focal_px) + list(crops)
     for section, rows in sections():
         number = str(section["number"])
         if crops is not None:
@@ -261,4 +285,5 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
             "observations": observations, "missing_parts": missing,
             "label_reader": {"ran": bool(labels), "conflicts": conflicts, "provenance": provenance,
                              "status": (page1 or {}).get("plakette_status"), "flags": (page1 or {}).get("flags", []),
-                             "searched": (labels or {}).get("searched", [])}}
+                             "searched": (labels or {}).get("searched", []),
+                             "located": [s for s in (labels or {}).get("sources") or [] if s.get("box")]}}

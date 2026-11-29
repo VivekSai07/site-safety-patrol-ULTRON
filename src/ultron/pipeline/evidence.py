@@ -225,8 +225,9 @@ def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_P
             continue
         index = chosen.index(k)
         image = images[k.id].image
+        rows = next(p.criteria for p in P.parts_for(site_object, lying) if p.name == name)
         result.crops.append(Crop(index, label, thousandths(piece, image.size), image.crop(piece), round(detail),
-                                 round(k.distance, 2), k.side, round(score, 1)))
+                                 round(k.distance, 2), k.side, round(score, 1), rows=rows))
     return result
 
 

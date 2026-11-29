@@ -94,6 +94,7 @@ class Inspection:
                     if held >= self.max_hold:
                         break  # still not ours: read the form from what there is
                     tried.discard((request.view, request.side))
+                    attempts -= 1  # someone else drives: the place was not tried
                     self.store.emit("navigation_held", reason=outcome, detail=getattr(self.navigator, "detail", ""))
                     self.sleep(5.0)
                     held += 5.0
@@ -129,14 +130,28 @@ class Inspection:
         The model only names parts; geometry decides the view (and whether there is one)."""
         if KINDS[site_object.kind].checklist != "ladder":
             return []
+        camera, keyframes = self.camera_model(), self.keyframes.for_object(site_object.id)
+        requests = []
+        # A label or sticker the reader located but could not read from there: one view close enough to.
+        meta = job.get("photo_meta") or []
+        for found in (answer.get("label_reader") or {}).get("located") or []:
+            photo, box = found.get("photo"), found.get("box")
+            if not isinstance(photo, int) or photo >= len(meta) or not meta[photo].get("distance") or meta[photo].get("side") is None:
+                continue
+            row = (box[1] + box[3]) / 2 * camera.height_px / 1000
+            z = parts.height_in_frame(camera, meta[photo]["distance"], row)
+            request = parts.label_request(site_object, meta[photo]["side"], z, camera, self.is_free, tried, keyframes)
+            if request:
+                requests.append(request)
+                break
         opened = assess(answer, len(job["frames"]), details=job["details"])["needs_view"]
         named = set(answer.get("missing_parts") or [])
         known = parts.parts_for(site_object)
         wanted = {p.name for p in parts.parts_needed(opened, known)} | (named & {p.name for p in known})
-        if not wanted:
-            return []
-        return parts.part_requests(site_object, self.keyframes.for_object(site_object.id), self.camera_model(),
-                                   self.is_free, tried, only=wanted, limit=self.max_replan_views, faces=2)
+        if wanted:
+            requests += parts.part_requests(site_object, keyframes, camera, self.is_free, tried, only=wanted,
+                                            limit=self.max_replan_views, faces=2)
+        return requests[:self.max_replan_views]
 
     def replan(self, site_object, job, answer, tried):
         """One bounded round of extra part views after the first read. True if new frames were taken."""
@@ -179,6 +194,7 @@ class Inspection:
             return {"kind": site_object.kind, "frames": chosen.frames, "focal": focal, "crops": chosen.crops,
                     "details": [focal / k.distance if focal and k.distance else None for k in chosen.photos],
                     "dropped": chosen.dropped,
+                    "photo_meta": [{"side": k.side, "distance": k.distance} for k in chosen.photos],
                     "evidence": [{"photo": c.photo, "part": c.part, "box": c.box, "px_per_m": c.detail,
                                   "range_m": c.distance, "side": c.side} for c in chosen.crops]}
         chosen = self.keyframes.select(site_object)

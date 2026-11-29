@@ -26,6 +26,7 @@ class Crop:
     side: int = None
     score: float = 0.0
     caption: str = ""
+    rows: tuple = ()          # form rows this part can answer (empty: any); an OK citing it for another row is refused
 
     def view(self, side=VIEW_SIDE):
         """The crop as sent to the model: upscaled to `side` (never shrunk)."""

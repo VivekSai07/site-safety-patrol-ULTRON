@@ -198,6 +198,33 @@ def frame_sees(part, camera, distance, box_rows=None, need=None):
     return need is None or camera.detail((part.low + part.high) / 2, distance) >= need
 
 
+LABEL_STANDOFF = 0.35  # metres camera to label at the closest (the catalog's detail view starts at 0.3 m)
+
+
+def height_in_frame(camera, distance, row):
+    """Height over the floor of what image row `row` (pixels) shows at horizontal range `distance`."""
+    return camera.height - distance * math.tan(math.atan2(row - camera.cy, camera.fy) + camera.pitch)
+
+
+def label_request(site_object, side, z, camera, is_free=None, exclude=(), keyframes=()):
+    """A view close enough to read a label seen at height `z` from `side` (form.READING px/m), or None:
+    when no standable range both resolves it and keeps it in the image, or a keyframe already does."""
+    reach = camera.fy / form.READING
+    dz = abs(camera.height - z)
+    if dz >= reach or ("part:label", side) in exclude:
+        return None
+    distance = 0.95 * math.sqrt(reach ** 2 - dz ** 2)
+    t = math.tan(MARGIN * camera.half_fov - (camera.pitch if z > camera.height else -camera.pitch))
+    if distance < LABEL_STANDOFF or dz > distance * t:
+        return None
+    if any(k.side == side and k.distance and camera.detail(z, k.distance) >= form.READING for k in keyframes):
+        return None
+    goal = _goal(site_object, side, distance, "part:label", camera=camera,
+                 reason=f"part label: read the label seen at {z:.2f} m from {distance:.2f} m "
+                        f"(~{camera.detail(z, distance):.0f} px/m)")
+    return goal if is_free is None or is_free(goal.x, goal.y) else None
+
+
 def extent(site_object, side, default=0.3):
     """Metres from the object's position to its footprint's edge facing `side`: ranges are planned to
     the near face, as keyframe distances are measured, not to the centre of a 1.2 m wide A-frame."""
@@ -205,8 +232,10 @@ def extent(site_object, side, default=0.3):
     if not cells or site_object.position is None:
         return default
     direction = np.array([math.cos(side * SIDE_STEP), math.sin(side * SIDE_STEP)])
-    points = (np.array([[float(v) for v in key.split(",")] for key in cells]) + 0.5) * CELL
-    return max(0.0, float(((points - np.asarray(site_object.position[:2], float)) @ direction).max()) + CELL / 2)
+    repeated = {key: n for key, n in cells.items() if n >= 2} or cells   # a stray single sighting is not the face
+    points = (np.array([[float(v) for v in key.split(",")] for key in repeated]) + 0.5) * CELL
+    reach = (points - np.asarray(site_object.position[:2], float)) @ direction
+    return max(0.0, float(np.percentile(reach, 95)) + CELL / 2)
 
 
 def _goal(site_object, side, distance, view, reason, camera):

@@ -324,3 +324,25 @@ class ReplanTest(unittest.TestCase):
         none = inspection.replan_requests(ladder, job, answer, tried={(r.view, r.side) for r in requests} | {
             (f"part:{p}", s) for p in ("feet", "lower", "middle", "upper", "top") for s in range(8)})
         self.assertEqual(none, [])
+
+
+class LabelViewTest(unittest.TestCase):
+    def test_a_label_near_camera_height_gets_a_reading_view_and_a_high_one_none(self):
+        ladder = a_frame()
+        request = parts.label_request(ladder, 4, 0.75, CAMERA)
+        self.assertEqual(request.view, "part:label")
+        reach = math.dist((request.x, request.y), ladder.position) - parts.extent(ladder, 4) - CAMERA.forward
+        self.assertGreaterEqual(CAMERA.detail(0.75, reach), form.READING)
+        self.assertIsNone(parts.label_request(ladder, 4, 1.4, CAMERA))   # 0.5 m above the lens: never 1500 px/m
+        self.assertIsNone(parts.label_request(ladder, 4, 0.75, CAMERA, keyframes=[keyframe(4, 0.38)]))
+        row = CAMERA.row(0.75, 1.2)
+        self.assertAlmostEqual(parts.height_in_frame(CAMERA, 1.2, row), 0.75, places=3)
+
+    def test_an_ok_cited_from_a_crop_of_another_part_is_refused(self):
+        frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
+        lower = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria)
+        answer = sections.read(SectionCropTest.Vlm(cite=0), frames, [300.0, 900.0], 643.6, crops=[lower])
+        by_id = {c["id"]: c for c in answer["criteria"]}
+        self.assertEqual(by_id["1.2"]["status"], form.OK)                  # rails: the lower band shows them
+        self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)         # feet: not in the lower crop
+        self.assertIn("zeigt dieses Teil nicht", by_id["5.1"]["remark"])

@@ -22,9 +22,22 @@ SEVERITIES = ("none", "minor", "critical")
 NULLABLE_STRING = {"type": ["string", "null"]}
 NULLABLE_INT = {"type": ["integer", "null"]}
 # Boxes are [x0, y0, x1, y1] in thousandths of the image width/height.
-# Exactly four numbers: without the bound a local model under the JSON grammar was seen to write integers
-# into a box until its context ran out (qwen3-vl 8b, part crops of a lying ladder).
-NULLABLE_BOX = {"type": ["array", "null"], "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}
+NULLABLE_BOX = {"type": ["array", "null"], "items": {"type": "integer"}}
+
+
+def bounded_boxes(schema):
+    """A copy of `schema` with every box (an array of integers) held to exactly four. For local hosts: a
+    model under a JSON grammar was seen writing integers into a box until its context ran out (qwen3-vl
+    8b, part crops of a lying ladder). Not sent to OpenAI, where the bound is untested here."""
+    if isinstance(schema, list):
+        return [bounded_boxes(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    out = {key: bounded_boxes(value) for key, value in schema.items()}
+    kinds = out.get("type")
+    if (kinds == "array" or (isinstance(kinds, list) and "array" in kinds)) and out.get("items") == {"type": "integer"}:
+        out.update(minItems=4, maxItems=4)
+    return out
 
 
 def _object(properties):
@@ -201,6 +214,7 @@ class OpenAIVlm:
         # A local model under a JSON grammar can run on in an array until its context is full (qwen3-vl 8b
         # on a section call: minutes at full GPU). Local hosts get a ceiling; the cut answer fails that
         # call ("length"), which leaves its rows open. OpenAI's own models are not capped here.
+        self.local = not openai
         self.max_tokens = int(os.environ.get("ULTRON_VLM_MAX_TOKENS") or (0 if openai else 3000))
 
     def triage(self, frame):
@@ -228,6 +242,8 @@ class OpenAIVlm:
             "url": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode(), "detail": detail}}
             for jpeg in jpegs]
         content.append({"type": "text", "text": prompt})
+        if self.local:
+            schema = bounded_boxes(schema)
         body = {"model": model, "messages": [{"role": "user", "content": content}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": name, "strict": True, "schema": schema}}}
