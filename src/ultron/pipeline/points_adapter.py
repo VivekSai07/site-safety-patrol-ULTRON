@@ -39,6 +39,13 @@ def _plane(depth, calibration):
     return _plane_cache[key]
 
 
+def remember_floor(depth, plane):
+    """Hand over a floor plane already fitted to this depth image (lift.frame_floor), so that it is
+    not fitted twice."""
+    _plane_cache.clear()
+    _plane_cache[(id(depth), depth.shape)] = plane
+
+
 def floor_of(depth, calibration):
     """The floor plane (a, b, c) of a depth image, computed once per image."""
     return _plane(np.asarray(depth), calibration)

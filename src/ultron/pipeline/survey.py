@@ -15,9 +15,10 @@ from .catalog import KINDS
 from .lift import frame_floor, lift, lying
 from . import voxels as v3
 try:  # the depth module's interface; the stand-in reuses lift.py's logic until it lands
-    from .depth_points import load_camera_mount, object_points
+    from . import depth_points as _points
 except ImportError:
-    from .points_adapter import load_camera_mount, object_points
+    from . import points_adapter as _points
+load_camera_mount, object_points = _points.load_camera_mount, _points.object_points
 from .moved import look_through
 from .objects import AMBIGUOUS, MIN_SHARE, footprint, offset, touching
 from .sweep import rectangle
@@ -297,6 +298,8 @@ class Survey:
         depth = getattr(frame, "depth", None)
         if depth is None or frame.pose is None or self.calibration is None or not detection.outline:
             return None
+        if hasattr(_points, "remember_floor"):  # the floor plane lift.py fitted to this frame, not fitted again
+            _points.remember_floor(depth, frame_floor(frame, np.asarray(depth, dtype=float), self.calibration))
         found = object_points(depth, detection.outline, self.calibration, detection.kind)
         if found.points is None or len(found.points) < 5:
             return None

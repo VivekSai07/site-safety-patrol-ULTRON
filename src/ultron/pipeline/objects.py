@@ -57,6 +57,7 @@ MERGE_3D = 0.6      # of the smaller object's voxels next to the other's, after 
 SIZE = 1.5
 LYING_LENGTH = 4.0  # metres: the extent of a kind that may lie, for a sighting flat on the floor
 LOW = 0.4           # metres: a sighting whose voxels all stay below this is flat on the floor
+SAME_HEIGHT = 0.5   # height bands (5-95 % of voxels) of two faces of one object overlap this much
 
 
 def _cell(key):
@@ -100,8 +101,14 @@ def offset(cells, area):
 
 
 def one_size(kind, keys, more):
-    """Are two voxel sets together no larger than one object of `kind` (horizontal extent of both)?
-    A kind that may lie is allowed a lying ladder's length when the added voxels are flat."""
+    """Could two voxel sets be faces of one object of `kind`? Together no larger than one (horizontal
+    extent of both; a kind that may lie is allowed a lying ladder's length when the added voxels are
+    flat), and spanning much the same heights: a ladder lying across a standing one's feet does not."""
+    low = [np.percentile(v3.unpack(k)[:, 2], (5, 95)) for k in (keys, more)]
+    shared = min(low[0][1], low[1][1]) - max(low[0][0], low[1][0]) + 1
+    spanned = max(low[0][1], low[1][1]) - min(low[0][0], low[1][0]) + 1
+    if shared < SAME_HEIGHT * spanned:
+        return False
     ijk = np.concatenate([v3.unpack(keys), v3.unpack(more)])
     span = (ijk[:, :2].max(axis=0) - ijk[:, :2].min(axis=0) + 1) * v3.VOXEL
     extent = KINDS[kind].extent
