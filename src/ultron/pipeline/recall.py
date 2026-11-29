@@ -363,7 +363,7 @@ def ask(memory, question, site=None, vlm=None, lang=None):
         point["objects"] = [i for i in point.get("objects", []) if i in known]
     result["coverage"] = None if query.changes else coverage(found)  # counted, not the model's word
     cited = {i for p in result["points"] for i in p["objects"]}
-    evidence = [o for o in found["objects"] if o["id"] in cited or o["deciding"]]
+    evidence = [o for o in found["objects"] if o["id"] in cited or (o["deciding"] and not query.changes)]
     return {**result, "evidence": evidence, "not_found": found["not_found"], "query": query.__dict__, "by": by,
             "site": found["site"], "map": memory_map.index, "patrols": found["patrols"],
             "coverage_detail": found["coverage"], "changes": found["changes_in_latest_patrol"],
@@ -532,7 +532,9 @@ def _changes(found, lang, points):
     change_points = []
     for change in changes:
         label = labels.get(change["id"], LABELS[lang][change["kind"]])
-        text = f"{label} {change['id']}: {CHANGE_WORDS_OUT[lang][change['state']]} ({_where(change['position'])})"
+        text = f"{label[:1].upper()}{label[1:]} {change['id']} at {_where(change['position'])}: {CHANGE_WORDS_OUT[lang][change['state']]}"
+        if de:
+            text = f"{label} {change['id']} bei {_where(change['position'])}: {CHANGE_WORDS_OUT[lang][change['state']]}"
         if change.get("moved_to"):
             text += (f", jetzt bei {_where(change['moved_to'])}" if de else f", now at {_where(change['moved_to'])}")
         change_points.append({"text": text + ".", "objects": [change["id"]]})
