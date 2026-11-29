@@ -5,7 +5,7 @@ walking controller. Its B2 base moves kinematically; its RGB-D, lidar and IMU
 are synthetic. The mission detector uses **ORACLE** simulator labels. These
 checks do not validate B2 locomotion, real perception or inspection results.
 The full mission simulation gate is **not accepted**; see
-[VALIDATION.md](VALIDATION.md#m6--full-system-simulation-acceptance).
+[VALIDATION.md](VALIDATION.md).
 For the separate organizer-provided Unitree MuJoCo DDS simulator and its
 viewer/stand limitations, see [ORGANIZER_B2_SIM.md](../ORGANIZER_B2_SIM.md).
 The organizer simulator is not the ROS hall stack described below.

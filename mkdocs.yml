@@ -1,15 +1,109 @@
 site_name: ULTRON · Site Safety Patrol
 site_description: Autonomous construction-site safety patrol on the Unitree B2
 repo_url: https://github.com/VivekSai07/site-safety-patrol-ULTRON
+edit_uri: edit/main/docs/
 docs_dir: docs
+exclude_docs: |
+  hooks/
+hooks:
+  - docs/hooks/repo_links.py
 theme:
   name: material
-  features: [navigation.instant, search.highlight, content.code.copy]
+  features: [navigation.instant, navigation.tabs, navigation.sections, navigation.top,
+             search.highlight, search.suggest, content.code.copy, toc.follow]
   palette:
     - scheme: default
+      primary: deep orange
       toggle: {icon: material/brightness-7, name: Dark mode}
     - scheme: slate
+      primary: deep orange
       toggle: {icon: material/brightness-4, name: Light mode}
-markdown_extensions: [tables, admonition, toc: {permalink: true}, pymdownx.superfences]
+markdown_extensions:
+  - tables
+  - admonition
+  - attr_list
+  - toc: {permalink: true}
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
 validation:
-  links: {not_found: info, absolute_links: info, unrecognized_links: info}
+  links: {not_found: warn, absolute_links: info, unrecognized_links: info, anchors: info}
+nav:
+  - Home: index.md
+  - Run it:
+      - Robot container: ROBOT_CONTAINER.md
+      - Online patrol: ONLINE.md
+      - Pipeline: PIPELINE.md
+      - Dashboard: DASHBOARD.md
+      - Ask tab: ASK.md
+      - Record on the B2: RECORD_ON_B2.md
+      - Recording bags: RECORDING.md
+      - Display troubleshooting: DISPLAY_TROUBLESHOOTING.md
+  - Architecture:
+      - Simulation design: DESIGN.md
+      - Integration: INTEGRATION.md
+      - Exploration contract: EXPLORATION_CONTRACT.md
+      - Object map 3D: OBJECT_MAP_3D.md
+      - Depth points: DEPTH_POINTS.md
+      - Autonomous supervisor: AUTONOMOUS_SUPERVISOR.md
+      - Dashboard nav goals: dashboard_nav_goal.md
+      - Dashboard map rate: dashboard_map_rate.md
+  - Perception:
+      - Label reader: LABEL_READER.md
+      - Checklist reader: PROTOCOL.md
+      - Site safety sweep: SITE_SAFETY.md
+      - API prompt packs: API_PROMPTS.md
+      - Inspection pack design: INSPECTION_PACK_DESIGN.md
+      - Prompt v2 evaluation: PROMPT_V2_EVALUATION.md
+      - Assessment runbook: ASSESSMENT_RUNBOOK.md
+      - Detection evaluation: DETECTION_EVALUATION.md
+      - Label baseline: DETECTION_LABEL_BASELINE.md
+      - Label-first baseline: LABEL_FIRST_BASELINE.md
+      - Label-first usage: LABEL_FIRST_USAGE.md
+      - Detection world: DETECTION_WORLD_USAGE.md
+      - Detection world sources: DETECTION_WORLD_SOURCES.md
+      - Data collection: DATA_COLLECTION.md
+      - Real-data shot list: REAL_DATA_SHOTS.md
+  - Safety & hardware:
+      - Simulation to hardware: SIM_TO_HARDWARE.md
+      - Hardware readiness: HARDWARE_READINESS.md
+      - First motion checklist: FIRST_MOTION.md
+      - Perception to motion: PERCEPTION_MOTION.md
+      - Organizer B2 sim: ORGANIZER_B2_SIM.md
+      - Validation: VALIDATION.md
+      - Runtime v0.4: RUNTIME_V04.md
+  - Autonomy:
+      - Handoff: SAHIL_HANDOFF.md
+      - SLAM plan: SAHIL_SLAM_PLAN.md
+      - Nav2 plan: SAHIL_NAV_PLAN.md
+      - Validation record: SAHIL_VALIDATION.md
+      - Isaac Sim feasibility: ISAAC_SIM_FEASIBILITY.md
+  - B2 ROS stack:
+      - Handoff: B2_STACK_HANDOFF.md
+      - Overview: b2_ros_stack/README.md
+      - Plan: b2_ros_stack/PLAN.md
+      - Sim test guide: b2_ros_stack/SIM_TEST_GUIDE.md
+      - Visualisation guide: b2_ros_stack/VIZ_GUIDE.md
+      - Validation: b2_ros_stack/VALIDATION.md
+      - Replay acceptance: b2_ros_stack/REPLAY_ACCEPTANCE.md
+      - Bag facts: b2_ros_stack/BAG_FACTS.md
+      - Real bag facts: b2_ros_stack/REAL_BAG_FACTS.md
+      - Calibration candidates: b2_ros_stack/CALIBRATION_CANDIDATES.md
+      - Integration adapters: b2_ros_stack/INTEGRATION_ADAPTERS.md
+      - Contract changes: b2_ros_stack/CONTRACT_CHANGES.md
+      - Fleet common: b2_ros_stack/FLEET_COMMON.md
+  - Project:
+      - Pitch: PITCH.md
+      - Jury strategy: JURY_STRATEGY.md
+      - 48h build plan: BUILD_PLAN_48H.md
+      - Weekend plan: WEEKEND_PLAN.md
+      - Source review: SOURCE_REVIEW.md
+      - Event handoff: EVENT_HANDOFF.md
+      - Organizer alignment: ORGANIZER_ALIGNMENT.md
+      - Reconciliation pass 7: RECONCILIATION_PASS7.md
+      - Dashboard team TODO: DASHBOARD_TEAM_TODO.md
+      - Dashboard import: DASHBOARD_IMPORT.md
+      - Build bible pass 7: bible/BUILD_BIBLE_PASS7.md

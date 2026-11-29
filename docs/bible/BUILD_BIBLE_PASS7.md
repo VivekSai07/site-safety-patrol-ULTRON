@@ -506,7 +506,7 @@ resolution as a new authorized event rather than rewriting the old history.
 
 ### 8.1 Team roles
 
-The [team handoff](../../README.md#team-owners-and-deliverables) describes
+The [team handoff](../../README.md#where-things-are) describes
 Sahil's autonomy, Om's detection/evaluation, Kaan's spatial memory, Vivek's
 assessment/integration and Aravind's dashboard workstreams. Confirm current ownership
 with the team; these descriptions are not verified GitHub issue assignments.

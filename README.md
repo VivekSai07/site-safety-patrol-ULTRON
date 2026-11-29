@@ -1,8 +1,55 @@
 # ULTRON · Site Safety Patrol
 
-[![Python tests](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml) [![Lint](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml)
+[![Python tests](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml) [![Lint](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml) ![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue) ![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-22314E)
 
-**Documentation:** [docs/index.md](docs/index.md) (also published to GitHub Pages) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+**A Unitree B2 that walks a construction site, finds ladders and safety equipment, reads their
+inspection forms with a vision model, and reports each finding with photo evidence on a live dashboard.**
+
+**[Documentation](docs/index.md)** · **[Contributing](CONTRIBUTING.md)** · **[Pitch](docs/PITCH.md)** · **[Safety policy](docs/SIM_TO_HARDWARE.md)**
+
+## At a glance
+
+| | |
+|---|---|
+| **Finds** | Ladders, fire extinguishers, hose cabinets, alarm boxes, first-aid kits (open-vocabulary YOLOE) |
+| **Reads** | nesseler's 23-row ladder *Kontrollblatt*, site fire/first-aid checklist, labels and Prüfplaketten |
+| **Remembers** | Per-site 3D object map: identity across patrols, moved or missing objects, an *Ask* tab over the history |
+| **Drives** | SLAM + Nav2 behind a motion gate; the dashboard draws no-cross lines and sends goals |
+| **Reports** | Live dashboard, evidence photos, export into the original form as PDF |
+| **Guarantees** | A row is filled only when a cited photo shows it; function checks stay with a person; nothing is a safe-to-use certificate |
+
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Robot["Unitree B2 (ROS 2)"]
+    CAM[camera · depth · lidar · pose]
+    NAV[SLAM + Nav2<br/>behind motion gate]
+    RELAY[scripts/ros_relay.py<br/>subscribe-only]
+    CAM --> RELAY
+  end
+  subgraph GPU["Pipeline machine · ultron.pipeline"]
+    S[1 Survey<br/>detector + depth + tracking] --> C[2 Check<br/>vision-language model]
+    C --> I[3 Inspect<br/>view planning + form reading]
+    I --> R[4 Report]
+    MEM[(Spatial memory<br/>per-site object map)]
+    S <--> MEM
+    I <--> MEM
+  end
+  subgraph DASH["ultron.dashboard"]
+    UI[Live map · checklists · PDF export · Ask tab]
+  end
+  RELAY -- TCP frames --> S
+  R -- HTTP records + evidence --> UI
+  I -- missing views --> UI
+  UI -- goals · no-cross lines --> NAV
+```
+
+## Contents
+
+[Quick launch](#quick-launch-demo) · [What has been shown](#what-has-been-shown-and-on-what) · [Run it](#run-it) ·
+[Where things are](#where-things-are) · [Tests](#tests) · [The simulation](#the-simulation) ·
+[Site safety sweep](#site-safety-sweep-beyond-ladders) · [What is real in the simulation](#what-is-real-in-the-simulation)
 
 > **Recording data on the real B2?** Follow [RECORD_ON_B2.md](docs/RECORD_ON_B2.md).
 
@@ -140,9 +187,10 @@ Documents: [pipeline](docs/PIPELINE.md) · [hardware readiness](docs/HARDWARE_RE
 ```bash
 pip install -e '.[sim,dashboard,autonomy,protocol]'
 python -m unittest discover -s tests
+uvx ruff check src scripts tests adapters ros2_ws && uvx ruff format --check src scripts tests adapters ros2_ws
 ```
 
-388 tests; CI runs them on Python 3.10 and 3.12. They need no GPU, no ROS and no network: detectors, vision models and Nav2 are replaced by stand-ins, so passing tests say the logic holds, not that a model sees correctly. `MUJOCO_GL=egl ULTRON_RENDER_TESTS=1` adds the camera-rendered simulation tests.
+767 tests; CI runs them on Python 3.10 and 3.12. They need no GPU, no ROS and no network: detectors, vision models and Nav2 are replaced by stand-ins, so passing tests say the logic holds, not that a model sees correctly. `MUJOCO_GL=egl ULTRON_RENDER_TESTS=1` adds the camera-rendered simulation tests.
 
 ---
 

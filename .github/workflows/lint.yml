@@ -6,6 +6,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/ruff-action@v3
-        with: {version: '0.8.4', args: 'check src scripts tests adapters ros2_ws'}
+        with: {version: '0.8.4', args: 'check src scripts tests adapters ros2_ws docs/hooks'}
       - uses: astral-sh/ruff-action@v3
-        with: {version: '0.8.4', args: 'format --check src scripts tests adapters ros2_ws'}
+        with: {version: '0.8.4', args: 'format --check src scripts tests adapters ros2_ws docs/hooks'}
