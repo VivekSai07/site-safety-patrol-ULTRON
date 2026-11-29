@@ -1,48 +1,147 @@
-# ULTRON · Site Safety Patrol — Documentation
+# ULTRON · Site Safety Patrol
 
-ULTRON is an autonomous site-safety patrol for the Unitree B2: it explores a construction site, finds
-ladders, inspection labels (Prüfplaketten), checklists and safety equipment, reads them with a vision
-model, and keeps a persistent evidence memory that the dashboard and the *Ask* tab query.
+<div class="hero" markdown>
 
-Start with the [project README](https://github.com/VivekSai07/site-safety-patrol-ULTRON#readme) for the quick launch.
+**A Unitree B2 that walks a construction site, finds ladders and safety equipment, reads their inspection forms with a vision model, and reports each finding with photo evidence on a live dashboard.**
 
-## How it fits together
+![Simulated ULTRON B2 patrolling a construction yard](images/ultron-patrol.gif)
+
+*The preview is the MuJoCo simulation: detections are oracles and base motion is kinematic, not walking.*
+
+</div>
+
+!!! warning "Not a safe-to-use certificate"
+    A form row is filled only when a cited photo shows it. Function checks stay with a person, and every
+    result is a proposal for a qualified inspector to countersign. Nothing here is hardware-ready.
+
+## How it works
 
 ```mermaid
 flowchart LR
-  subgraph Robot["Unitree B2 (ROS 2)"]
-    CAM[camera · depth · lidar · pose]
-    NAV[SLAM + Nav2<br/>behind motion gate]
-    RELAY[scripts/ros_relay.py<br/>subscribe-only]
-    CAM --> RELAY
-  end
-  subgraph GPU["Pipeline machine · ultron.pipeline"]
-    S[1 Survey<br/>detector + depth + tracking] --> C[2 Check<br/>vision-language model]
-    C --> I[3 Inspect<br/>view planning + form reading]
-    I --> R[4 Report]
-    MEM[(Spatial memory<br/>per-site object map)]
-    S <--> MEM
-    I <--> MEM
-  end
-  subgraph DASH["ultron.dashboard"]
-    UI[Live map · checklists · PDF export · Ask tab]
-  end
-  RELAY -- TCP frames --> S
-  R -- HTTP records + evidence --> UI
-  I -- missing views --> UI
-  UI -- goals · no-cross lines --> NAV
+  A[Robot camera, depth, pose] --> S[1 Survey]
+  S --> C[2 Check]
+  C --> I[3 Inspect]
+  I --> R[4 Report]
+  S <--> M[(Spatial memory)]
+  I <--> M
+  R --> D[Dashboard + PDF]
+  D -- goals, no-cross lines --> N[Nav2 behind motion gate]
 ```
 
-1. **Survey**: an open-vocabulary detector finds objects; depth and pose place them in the map.
-2. **Check**: a vision-language model confirms, corrects or rejects each detection.
-3. **Inspect**: the pipeline plans the views each form still lacks and reads the form.
-4. **Report**: records and evidence photos go to the dashboard, which exports the original form as PDF.
+<div class="grid cards" markdown>
 
-!!! warning "Not a certificate"
-    A form row is filled only when a cited photo shows it. Function checks stay with a person, and every
-    result is a proposal for a qualified inspector to countersign.
+-   ![Top-down view of the simulated construction yard with scripted ladders and obstacles](images/sim-yard-overview.png)
 
-## Run it
+    **1 · Survey and detect.** An open-vocabulary detector (YOLOE) finds ladders and safety equipment;
+    depth and pose place each one in the site map.
+    *Simulation: scripted yard, oracle detections.*
+
+-   ![Simulated safety sweep in which a first-aid sign is marked model-confirmed](images/ultron-safety-sweep-model.gif)
+
+    **2 · Vision-model check.** A vision-language model confirms, corrects or rejects each detection.
+    *Simulation: model-backed confirmation on a synthetic scene; targets and routing still come from the simulator.*
+
+-   ![Simulated close-up of a ladder carrying a synthetic barcode label](images/sim-wall-leaning-label-close.png)
+
+    **3 · Filled Kontrollblatt.** The pipeline plans the views a form still lacks, reads labels and fills
+    nesseler's 23-row *Kontrollblatt* only where a cited photo shows the row.
+    *Simulation: synthetic label; no real sticker has been read yet.*
+
+-   ![Close-up of a damaged A-frame ladder from the simulation](images/sim-damaged-aframe-close.png)
+
+    **4 · Dashboard.** Records and evidence photos go to the live [dashboard](DASHBOARD.md), which exports
+    the original form as PDF for an inspector to countersign.
+    *Simulation: the evidence photo shown is a scripted fault.*
+
+</div>
+
+All images on this page are from the simulation (scripted scenes, oracle detections, kinematic base
+motion). The real-robot results are in the table below.
+
+## Results
+
+What has been shown, and on what:
+
+| Part | Shown on | Result |
+|---|---|---|
+| Survey | 36 s recording of the real B2 in the hackathon hall | 5 objects, each real and correctly typed: two ladders, fire extinguisher, hose cabinet, alarm box |
+| Object check | same recording, Qwen3-VL 8B | ladders, extinguisher and hose cabinet confirmed in every run |
+| Ladder form | same recording | shape rows filled with photo and box (22 % and 31 % of visual rows); the rest reported as "close-up needed" |
+| Whole chain, live | the recording replayed as ROS topics through the relay | mission, live view, both ladders and all events on the dashboard |
+| SLAM, localisation, Nav2 behind a motion gate | simulation only | see the [validation record](SAHIL_VALIDATION.md) |
+| Patrol, coverage planner, safety sweep, 360° capture | MuJoCo simulation with ground-truth detections | see [Simulation](SIMULATION.md) |
+
+!!! info "Not yet shown"
+    The relay on the robot itself, a pose from running localisation, the robot driving to a requested
+    view, and any close-up (about 0.4 m) of a label or inspection sticker. Until a close-up exists, no
+    sticker date and no fine row (cracks, wear, burrs) has been read for real. Thresholds are fitted
+    to one recording. Details: [Pipeline](PIPELINE.md).
+
+## Gallery
+
+<div class="grid cards" markdown>
+
+-   ![Fallen ladder in the simulated yard](images/sim-fallen-ladder-close.png)
+
+    Fallen ladder (simulation, scripted scenario).
+
+-   ![A-frame ladder blocked by an obstacle in the simulation](images/sim-blocked-aframe-close.png)
+
+    Blocked A-frame (simulation, scripted scenario).
+
+-   ![Simulated workers next to ladders, one without helmet or vest](images/safety-ppe-violation.jpg)
+
+    PPE violation flagged by the safety sweep (simulation, primitive figures).
+
+-   ![Simulated safety sweep over fire, first-aid and escape-route signs](images/ultron-safety-sweep.gif)
+
+    Site safety sweep (simulation, oracle targets). [Details](SITE_SAFETY.md).
+
+-   ![Open A-frame ladder close-up from the simulation](images/sim-open-aframe-close.png)
+
+    Open A-frame close-up (simulation).
+
+-   ![Isaac Sim scene with a primitive room and A-frame ladder](images/isaac/isaac_scene.png)
+
+    Isaac Sim feasibility scene, box as robot stand-in ([notes](ISAAC_SIM_FEASIBILITY.md)).
+
+</div>
+
+## Demo video & slides
+
+!!! note "Coming soon"
+    The demo video and the slides will be linked here after the final presentation.
+
+<!-- TODO(om): paste YouTube embed iframe here -->
+<!-- TODO(om): slides URL -->
+
+## Start here
+
+<div class="grid cards" markdown>
+
+-   :material-play-circle: **[Run the demo](ONLINE.md)**
+
+    Replay a bag or patrol live, step by step.
+
+-   :material-sitemap: **[Architecture](ARCHITECTURE.md)**
+
+    Pipeline stages, dashboard to Nav2 goal sequence, spatial memory.
+
+-   :material-shield-check: **[Safety policy](SIM_TO_HARDWARE.md)**
+
+    Simulation first; hardware is separately gated.
+
+-   :material-account-group: **[Team](https://github.com/VivekSai07/site-safety-patrol-ULTRON#team)**
+
+    Kaan, Aravind, Sahil, Vivek and Om, and who owns what.
+
+-   :material-book-alphabet: **[Glossary](GLOSSARY.md)** · **[Troubleshooting](TROUBLESHOOTING.md)**
+
+</div>
+
+## Documentation map
+
+### Run it
 
 | Guide | What it covers |
 |---|---|
@@ -54,7 +153,7 @@ flowchart LR
 | [Record on the B2](RECORD_ON_B2.md) · [Recording](RECORDING.md) | Capturing bags on the real robot |
 | [Display troubleshooting](DISPLAY_TROUBLESHOOTING.md) | Rendering, GPU and resource issues |
 
-## Architecture
+### Architecture
 
 | Doc | What it covers |
 |---|---|
@@ -65,7 +164,7 @@ flowchart LR
 | [Autonomous supervisor](AUTONOMOUS_SUPERVISOR.md) | Inspection supervisor |
 | [B2 ROS stack](B2_STACK_HANDOFF.md) | `ros2_ws/`: odometry, SLAM, Nav2, bag replay |
 
-## Perception and reading
+### Perception and reading
 
 [Label reader](LABEL_READER.md) · [Protocol / checklist reader](PROTOCOL.md) · [Site safety sweep](SITE_SAFETY.md) ·
 [API prompt packs](API_PROMPTS.md) · [Inspection pack design](INSPECTION_PACK_DESIGN.md) ·
@@ -74,18 +173,18 @@ flowchart LR
 [Label-first usage](LABEL_FIRST_USAGE.md) · [Detection world](DETECTION_WORLD_USAGE.md) ·
 [Detection world sources](DETECTION_WORLD_SOURCES.md) · [Data collection](DATA_COLLECTION.md)
 
-## Safety and hardware
+### Safety and hardware
 
 [Simulation to hardware policy](SIM_TO_HARDWARE.md) · [Hardware readiness](HARDWARE_READINESS.md) ·
 [First motion checklist](FIRST_MOTION.md) · [Perception to motion](PERCEPTION_MOTION.md) ·
 [Organizer B2 sim](ORGANIZER_B2_SIM.md) · [Validation](VALIDATION.md) · [Runtime v0.4](RUNTIME_V04.md)
 
-## Autonomy workstream
+### Autonomy workstream
 
 [Handoff](SAHIL_HANDOFF.md) · [SLAM plan](SAHIL_SLAM_PLAN.md) · [Nav plan](SAHIL_NAV_PLAN.md) ·
 [Validation](SAHIL_VALIDATION.md) · [Isaac Sim feasibility](ISAAC_SIM_FEASIBILITY.md)
 
-## B2 ROS 2 stack (`ros2_ws/`)
+### B2 ROS 2 stack (`ros2_ws/`)
 
 [Overview](b2_ros_stack/README.md) · [Plan](b2_ros_stack/PLAN.md) · [Sim test guide](b2_ros_stack/SIM_TEST_GUIDE.md) ·
 [Visualisation](b2_ros_stack/VIZ_GUIDE.md) · [Validation](b2_ros_stack/VALIDATION.md) ·
@@ -93,14 +192,14 @@ flowchart LR
 [Real bag facts](b2_ros_stack/REAL_BAG_FACTS.md) · [Calibration](b2_ros_stack/CALIBRATION_CANDIDATES.md) ·
 [Integration adapters](b2_ros_stack/INTEGRATION_ADAPTERS.md)
 
-## Design specs and plans
+### Design specs and archive
 
 Specs: [Autonomous patrol (live)](superpowers/specs/2026-11-28-autonomous-patrol-live-design.md) ·
 [Model safety perception](superpowers/specs/2026-11-28-model-safety-perception-design.md) ·
 [Site safety checklists](superpowers/specs/2026-11-28-site-safety-checklists-design.md).
-Implementation plans live in [superpowers/plans/](https://github.com/VivekSai07/site-safety-patrol-ULTRON/tree/main/docs/superpowers/plans).
+Implementation plans are in the Archive section of the navigation.
 
-## Project and pitch
+### Project and pitch
 
 [Pitch](PITCH.md) · [Jury strategy](JURY_STRATEGY.md) · [48h build plan](BUILD_PLAN_48H.md) ·
 [Weekend plan](WEEKEND_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Event handoff](EVENT_HANDOFF.md) ·
@@ -108,7 +207,7 @@ Implementation plans live in [superpowers/plans/](https://github.com/VivekSai07/
 [Dashboard team TODO](DASHBOARD_TEAM_TODO.md) · [Dashboard import](DASHBOARD_IMPORT.md) ·
 [Map refresh rate](DASHBOARD_MAP_RATE.md) · [Nav goals](DASHBOARD_NAV_GOAL.md) · [Real-data shots](REAL_DATA_SHOTS.md)
 
-## Code quality
+### Code quality
 
 Code is formatted and linted with [ruff](https://docs.astral.sh/ruff/) (config in `pyproject.toml`);
 CI runs `ruff check`, `ruff format --check` and the unit tests on every push. See

@@ -22,6 +22,11 @@ markdown_extensions:
   - tables
   - admonition
   - attr_list
+  - def_list
+  - md_in_html
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - toc: {permalink: true}
   - pymdownx.details
   - pymdownx.superfences:
@@ -29,11 +34,14 @@ markdown_extensions:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
+extra_css:
+  - stylesheets/extra.css
 validation:
   links: {not_found: warn, absolute_links: info, unrecognized_links: info, anchors: info}
 nav:
   - Home: index.md
   - Run it:
+      - Simulation: SIMULATION.md
       - Robot container: ROBOT_CONTAINER.md
       - Online patrol: ONLINE.md
       - Pipeline: PIPELINE.md
@@ -41,8 +49,11 @@ nav:
       - Ask tab: ASK.md
       - Record on the B2: RECORD_ON_B2.md
       - Recording bags: RECORDING.md
+      - Troubleshooting: TROUBLESHOOTING.md
       - Display troubleshooting: DISPLAY_TROUBLESHOOTING.md
   - Architecture:
+      - Overview: ARCHITECTURE.md
+      - Glossary: GLOSSARY.md
       - Simulation design: DESIGN.md
       - Integration: INTEGRATION.md
       - Exploration contract: EXPLORATION_CONTRACT.md
@@ -51,10 +62,15 @@ nav:
       - Autonomous supervisor: AUTONOMOUS_SUPERVISOR.md
       - Dashboard nav goals: DASHBOARD_NAV_GOAL.md
       - Dashboard map rate: DASHBOARD_MAP_RATE.md
+      - "Spec: autonomous patrol (live)": superpowers/specs/2026-11-28-autonomous-patrol-live-design.md
+      - "Spec: model safety perception": superpowers/specs/2026-11-28-model-safety-perception-design.md
+      - "Spec: site safety checklists": superpowers/specs/2026-11-28-site-safety-checklists-design.md
   - Perception:
       - Label reader: LABEL_READER.md
       - Checklist reader: PROTOCOL.md
       - Site safety sweep: SITE_SAFETY.md
+      - Evidence sweep: EVIDENCE_SWEEP.md
+      - nesseler image review: NESSLER_IMAGE_REVIEW.md
       - API prompt packs: API_PROMPTS.md
       - Inspection pack design: INSPECTION_PACK_DESIGN.md
       - Prompt v2 evaluation: PROMPT_V2_EVALUATION.md
@@ -77,8 +93,6 @@ nav:
       - Runtime v0.4: RUNTIME_V04.md
   - Autonomy:
       - Handoff: SAHIL_HANDOFF.md
-      - SLAM plan: SAHIL_SLAM_PLAN.md
-      - Nav2 plan: SAHIL_NAV_PLAN.md
       - Validation record: SAHIL_VALIDATION.md
       - Isaac Sim feasibility: ISAAC_SIM_FEASIBILITY.md
   - B2 ROS stack:
@@ -97,13 +111,36 @@ nav:
       - Fleet common: b2_ros_stack/FLEET_COMMON.md
   - Project:
       - Pitch: PITCH.md
+      - B2 pitch notes: B2_PITCH_NOTES.md
       - Jury strategy: JURY_STRATEGY.md
-      - 48h build plan: BUILD_PLAN_48H.md
-      - Weekend plan: WEEKEND_PLAN.md
       - Source review: SOURCE_REVIEW.md
       - Event handoff: EVENT_HANDOFF.md
       - Organizer alignment: ORGANIZER_ALIGNMENT.md
+      - Dashboard import: DASHBOARD_IMPORT.md
+  - Archive:
+      - 48h build plan: BUILD_PLAN_48H.md
+      - Weekend plan: WEEKEND_PLAN.md
       - Reconciliation pass 7: RECONCILIATION_PASS7.md
       - Dashboard team TODO: DASHBOARD_TEAM_TODO.md
-      - Dashboard import: DASHBOARD_IMPORT.md
-      - Build bible pass 7: bible/BUILD_BIBLE_PASS7.md
+      - SLAM plan: SAHIL_SLAM_PLAN.md
+      - Nav2 plan: SAHIL_NAV_PLAN.md
+      - Build bible pass 7:
+          - Bible: bible/BUILD_BIBLE_PASS7.md
+          - Attachments: bible/BUILD_BIBLE_PASS7_ATTACHMENTS.md
+          - Review prompt: bible/BUILD_BIBLE_PASS7_REVIEW_PROMPT.md
+      - Implementation plans:
+          - "2026-11-27 motion perception supervisor": superpowers/plans/2026-11-27-motion-perception-supervisor.md
+          - "2026-11-27 ultron sim": superpowers/plans/2026-11-27-ultron-sim.md
+          - "2026-11-28 autonomous patrol live": superpowers/plans/2026-11-28-autonomous-patrol-live.md
+          - "2026-11-28 integrated readiness": superpowers/plans/2026-11-28-integrated-readiness.md
+          - "2026-11-28 model safety perception": superpowers/plans/2026-11-28-model-safety-perception.md
+          - "2026-11-28 prompt v2 publication": superpowers/plans/2026-11-28-prompt-v2-publication.md
+          - "2026-11-28 reference comparison": superpowers/plans/2026-11-28-reference-comparison.md
+          - "2026-11-28 site safety checklists": superpowers/plans/2026-11-28-site-safety-checklists.md
+      - B2 stack agent briefs:
+          - Agent A: b2_ros_stack/AGENT_A.md
+          - Agent B: b2_ros_stack/AGENT_B.md
+          - Agent C: b2_ros_stack/AGENT_C.md
+          - Agent D: b2_ros_stack/AGENT_D.md
+          - Agent E: b2_ros_stack/AGENT_E.md
+          - Agent F: b2_ros_stack/AGENT_F.md
