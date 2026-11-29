@@ -80,6 +80,30 @@ Get an arm64 image one of two ways. **Decided 2026-11-29: way A, built on the Je
 | A. On the Jetson | `scripts/robot.sh build` on the Jetson | 30-60 min | JetPack 6 (L4T R36), internet on the Jetson, about 30 GB free |
 | B. On the laptop, then copied | `scripts/robot.sh build-jetson` (QEMU emulation) | several hours | arm64 emulation once per boot, about 40 GB free on the laptop |
 
+**Two branches, one checkout (way A).** The image comes from `docker-deploy`, and the scripts run from
+`sahil/sim-slam-nav2`. `docker-deploy` is not merged into main or into `sahil/sim-slam-nav2`
+(2026-11-29: `docker-deploy` at `b89fc4f`). Build on one branch, then switch to the other to run. The
+image keeps its name, `ultron-robot:humble`. `sahil/sim-slam-nav2`'s compose uses the repository's own
+entrypoint, so that image also runs the `nav` mode.
+
+```bash
+# on the Jetson, once
+git clone https://github.com/VivekSai07/site-safety-patrol-ULTRON.git ~/ultron && cd ~/ultron
+
+# 1. build the image from docker-deploy
+git checkout docker-deploy && git pull
+scripts/robot.sh build      # arm64; stops unless JetPack 6 (L4T R36) and about 30 GB free
+scripts/robot.sh check      # pass/fail per module and torch on the GPU (only docker-deploy has `check`)
+
+# 2. run from sahil/sim-slam-nav2
+git checkout sahil/sim-slam-nav2 && git pull
+scripts/mapping.sh --name first_map         # see docs/QUICK_COMMANDS.md
+```
+
+Rebuild only when `docker-deploy` changes its Dockerfile or `install_unitree.sh`. For that, switch to it,
+`git pull`, run `build`, then switch back. Code changes on `sahil/sim-slam-nav2` need only `git pull`,
+because the code is mounted. Commit or stash local edits before switching branches.
+
 For B, prepare the laptop and build:
 
 ```bash
@@ -95,7 +119,7 @@ docker save ultron-robot:humble-arm64 | gzip -1 | \
   ssh USER@JETSON 'gunzip | docker load && docker tag ultron-robot:humble-arm64 ultron-robot:humble'
 ```
 
-Then do the following on the Jetson:
+With way B, do the following on the Jetson after the copy (way A covers step 1 above):
 1. Copy the code. `git clone` or `git pull` the branch under test, or use
    `rsync -a --exclude runs --exclude rosbags` over the same link. Copy `.env`
    with the OpenAI key by hand (`chmod 600`).
