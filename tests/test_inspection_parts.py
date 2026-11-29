@@ -199,33 +199,39 @@ class SectionCropTest(unittest.TestCase):
                       Crop(0, "feet", [300, 700, 700, 1000], noise((500, 210)), 340, 1.73)]
 
     def test_each_section_sees_the_overview_and_its_own_parts_and_citations_go_back_to_photos(self):
-        vlm = self.Vlm(cite=1)
+        vlm = self.Vlm(cite=0)
         answer = sections.read(vlm, self.frames, [300.0, 840.0], 643.6, crops=self.crops)
         names = [c[0] for c in vlm.calls]
         self.assertEqual(names, [f"section-{n}" for n in range(1, 8)] + ["identity"])
         rails = vlm.calls[0][2]
-        self.assertIn("Image 1: close crop of the ladder's middle band (photo 1)", rails)
+        self.assertIn("Image 0: close crop of the ladder's middle band (photo 1)", rails)
+        self.assertIn("Image 1: overview of the whole ladder (photo 0)", rails)   # crops lead, overview last
         self.assertIn("1. observations", rails)
         feet = vlm.calls[4][2]
         self.assertIn("feet band (photo 0)", feet)
         self.assertNotIn("middle band", feet)
         by_id = {c["id"]: c for c in answer["criteria"]}
         self.assertEqual((by_id["1.2"]["status"], by_id["1.2"]["image"], by_id["1.2"]["box"]),
-                         (form.OK, 1, [100, 0, 900, 900]))            # crop 1 is photo 1's middle band
+                         (form.OK, 1, [100, 0, 900, 900]))            # crop 0 is photo 1's middle band
         self.assertEqual(by_id["1.3"]["status"], form.NOT_VISIBLE)     # burrs need 2000 px/m: refused
         self.assertEqual(by_id["5.2"]["status"], form.NOT_VISIBLE)     # foot wear from 340 px/m: refused
         self.assertEqual(by_id["5.1"]["status"], form.OK)              # a foot there or not: 150 px/m is enough
-        self.assertIn("[Bild 1: straight rail]", by_id["1.2"]["remark"])
+        self.assertIn("[Bild 0: straight rail]", by_id["1.2"]["remark"])
         self.assertEqual(answer["missing_parts"], ["feet"])
 
-    def test_an_ok_without_a_box_is_not_taken(self):
-        answer = sections.read(self.Vlm(cite=1, box=None), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
+    def test_an_ok_without_a_box_or_only_from_the_overview_is_not_taken(self):
+        answer = sections.read(self.Vlm(cite=0, box=None), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
         self.assertEqual({c["status"] for c in answer["criteria"]}, {form.NOT_VISIBLE})
+        # section 3 is shown the middle crop and the overview: citing the overview (image 1) is refused
+        answer = sections.read(self.Vlm(cite=1), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
+        by_id = {c["id"]: c for c in answer["criteria"]}
+        self.assertEqual(by_id["1.1"]["status"], form.NOT_VISIBLE)
+        self.assertIn("Übersicht", by_id["1.1"]["remark"])
 
     def test_the_overview_is_downscaled_and_counts_at_its_sent_resolution(self):
         images, captions, sources = job_images(self.crops, self.frames, 0, None, 5)
-        self.assertEqual(max(images[0].image.size), 1024)
-        self.assertAlmostEqual(source_detail(sources[0], 300.0), 300.0 * 0.8)
+        self.assertEqual(max(images[-1].image.size), 1024)
+        self.assertAlmostEqual(source_detail(sources[-1], 300.0), 300.0 * 0.8)
         self.assertEqual(len(images), 3)
 
 

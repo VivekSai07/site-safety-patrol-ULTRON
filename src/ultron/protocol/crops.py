@@ -36,22 +36,17 @@ class Crop:
 
 
 def job_images(crops, frames, overview=0, parts=None, limit=5):
-    """(images for the model, descriptions): the overview downscaled, then the crops of `parts`
-    (all if None), at most `limit` images in all. Each description says which photo and box it shows,
-    from how far and at what detail. Returns also the source of each image: (photo, box or None,
-    detail per metre as sent)."""
+    """(images, descriptions, sources) for one model call: the crops of `parts` (all if None) first, then
+    the overview of the whole ladder, downscaled, last; at most `limit` images in all. Each description
+    says which photo it shows, from how far and at what detail. `sources[i]` is (photo, box in the photo
+    or None for the overview, the crop or the overview's downscale factor).
+
+    The crops lead because a small model cites the first image by habit: evidence should be the part,
+    not a box guessed on a far, downscaled overview (`sections` refuses an OK citing the overview when
+    a crop was shown)."""
     images, lines, sources = [], [], []
-    base = frames[overview]
-    view = base.image.copy()
-    scale = min(1.0, OVERVIEW_SIDE / max(view.size))
-    if scale < 1:
-        view.thumbnail((OVERVIEW_SIDE, OVERVIEW_SIDE))
-    images.append(Frame(view, name=f"{base.name}#overview", stamp=base.stamp, pose=base.pose))
-    sources.append((overview, None, scale))
-    lines.append(f"Image 0: overview of the whole ladder (photo {overview}), for context; it is downscaled, "
-                 f"judge details from the crops.")
     for crop in crops:
-        if len(images) >= limit:
+        if len(images) >= limit - 1:
             break
         if parts is not None and crop.part.split("-")[0] not in parts:
             continue
@@ -61,6 +56,15 @@ def job_images(crops, frames, overview=0, parts=None, limit=5):
         sources.append((crop.photo, crop.box, crop))
         lines.append(f"Image {index}: close crop of the ladder's {crop.part} band (photo {crop.photo}), taken from "
                      f"{crop.distance:.1f} m, about {crop.detail} pixels per metre on the ladder.")
+    base = frames[overview]
+    view = base.image.copy()
+    scale = min(1.0, OVERVIEW_SIDE / max(view.size))
+    if scale < 1:
+        view.thumbnail((OVERVIEW_SIDE, OVERVIEW_SIDE))
+    images.append(Frame(view, name=f"{base.name}#overview", stamp=base.stamp, pose=base.pose))
+    sources.append((overview, None, scale))
+    lines.append(f"Image {len(images) - 1}: overview of the whole ladder (photo {overview}), downscaled, for context only"
+                 + ("; cite the crops, not this image." if len(images) > 1 else "."))
     return images, lines, sources
 
 

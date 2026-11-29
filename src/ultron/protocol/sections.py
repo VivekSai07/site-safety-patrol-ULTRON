@@ -92,10 +92,10 @@ def sections():
 
 
 # Parts (`pipeline/parts.py` names) whose crops each section is shown; the label crops go to section 7.
-SECTION_PARTS = {"1": ("lower", "middle", "top", "lying"), "2": ("lower", "middle", "top", "lying"),
-                 "3": ("lower", "middle"), "4": ("middle", "top", "lower"), "5": ("feet", "lying", "lower"),
+SECTION_PARTS = {"1": ("middle", "lower", "upper", "top", "lying"), "2": ("middle", "lower", "upper", "top", "lying"),
+                 "3": ("lower", "middle"), "4": ("middle", "upper", "top", "lower"), "5": ("feet", "lying", "lower"),
                  "6": ("feet", "lower", "lying"), "7": ("label", "middle", "lying")}
-PART_NAMES = ("feet", "lower", "middle", "top", "lying", "label")
+PART_NAMES = ("feet", "lower", "middle", "upper", "top", "lying", "label")
 # What to describe before judging, per section: concrete, checkable looks rather than "any damage?".
 SECTION_LOOK = {
     "1": "follow each rail from one end to the other: does it run in one straight line, or does it change direction "
@@ -152,8 +152,9 @@ def _criteria_lines(rows, sources, details):
         if mine.mode == form.HANDS_ON:
             need = ""
         else:
-            enough = [i for i, source in enumerate(sources)
-                      if (lambda d: d is None or d >= mine.detail)(source_detail(source, _nominal(source, details)))]
+            crops_shown = any(source[1] is not None for source in sources)
+            enough = [i for i, source in enumerate(sources) if not (crops_shown and source[1] is None)
+                      and (lambda d: d is None or d >= mine.detail)(source_detail(source, _nominal(source, details)))]
             need = (f" needs >= {mine.detail} px/m: " + (f"images {', '.join(map(str, enough))}" if enough
                                                        else "no image is detailed enough (UNKNOWN unless obvious)"))
         lines.append(f"{theirs['key']} - {theirs['label_de']} [{theirs['mode']}]{need}: {theirs['guidance']}")
@@ -176,7 +177,10 @@ def _judged(item, mine, sources, details, count):
         source = sources[image]
         detail = source_detail(source, _nominal(source, details))
         photo, box = to_photo(source, box)
-        if state == form.OK and (box is None or len(box) != 4):
+        crops_shown = any(other[1] is not None for other in sources)
+        if state == form.OK and source[1] is None and crops_shown:
+            state, remark = form.NOT_VISIBLE, (remark + " (nur aus der Übersicht belegt)").strip()
+        elif state == form.OK and (box is None or len(box) != 4):
             state, remark = form.NOT_VISIBLE, (remark + " (ohne Bildausschnitt)").strip()
         elif state == form.OK and detail is not None and detail < mine.detail:
             state, remark = form.NOT_VISIBLE, f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m)."
