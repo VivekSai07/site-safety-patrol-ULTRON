@@ -17,7 +17,7 @@ Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 | `design-system/README.md` | Brand guide: voice, colour rules, type, pattern |
 | `design-system/cover.html` | The design system's cover card |
 
-## Slide order and timing (5:00 total)
+## Slide order and timing (5:30 total with `twin`; trim 0:30 elsewhere to keep 5:00)
 
 | # | id | Title | Time |
 | --- | --- | --- | --- |
@@ -28,9 +28,10 @@ Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 | 5 | `live` | Watch the round. (live demo) | 0:50 |
 | 6 | `glance` | The site at a glance, and the paperwork done. | 0:40 |
 | 7 | `act` | Act from the same screen. (live demo) | 0:40 |
-| 8 | `proof` | Where it stands today. | 0:25 |
-| 9 | `pilot` | What we measure, and the ask. | 0:35 |
-| 10 | `close` | Watch it live. Act on it. File it. | 0:05 |
+| 8 | `twin` | Built and tested on a digital twin. (30 s Isaac Sim clip: autonomous exploration, dashboard in sync) | 0:30 |
+| 9 | `proof` | Where it stands today. | 0:25 |
+| 10 | `pilot` | What we measure, and the ask. | 0:35 |
+| 11 | `close` | Watch it live. Act on it. File it. | 0:05 |
 | A1 | `appendix-chat` | Appendix: Ask a question. Get the robot’s proof. (how the Ask tab answers from the site’s memory) | Q&A only |
 
 Revision 29 Nov (Claude Code): construction wording instead of technical terms. The architecture diagram, test count and loop-closure figure are gone; the slides now use the Kontrollblatt parts and points (`src/ultron/nesseler.py`), the Prüfplakette states, nesseler's BG BAU checklists and the dashboard's own button and status words (`src/ultron/dashboard/static/i18n.js`). New `video` slide: a 16:9 frame and a shot list to replace with the clip, or to play the clip from at that point.
@@ -62,6 +63,8 @@ From the team's architecture page ("Checked today, 29 Nov"):
 - Real B2 hall recording (team's record, not re-run): 267 frames; 9 objects found, 6 inspected; hall map loop closed at 0.4 m; the relay never sends commands; no Nav2 goal has moved the robot.
 
 ## Still open
+
+- `twin`: the clip is `ultron_isaac_explore_30s.mp4` (16:9, 1920x1080, 30 fps, simulation). It is embedded on slide 7 of `ULTRON Dashboard the 5-minute pitch.pptx` (click to play); the Claude deck shows a frame for it, since slides there cannot hold a video.
 
 - `video`: the clip itself (about 30 s: robot walks the round, photographs a ladder, ladder turns red, "I took it away"). Slides can't hold a video element; drop it into the exported .pptx or play it separately.
 
