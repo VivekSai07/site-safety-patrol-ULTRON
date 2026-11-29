@@ -137,13 +137,25 @@ NOISE_REF = 0.05     # metres: a point with this much depth noise gets weight 1/
 EDGE_GAP = 0.05      # metres, and EDGE_SHARE of the range: depth steps between neighbours larger than
 EDGE_SHARE = 0.03    # this are edges: a pixel with a nearer AND a farther neighbour is a flying pixel
 PLANE_RAY_WEIGHT = 0.3  # weight of a lying object's points taken from the floor plane, not measured
+# Choosing the object's depth peak: a thin ladder seen at range may be 5-15 % of its outline's
+# pixels, and a mask that spills past the object makes background reach wider than the object.
+OBJECT_SHARE = 0.05  # of the outline's usable pixels a peak must hold (lift's outline range: NEAR_SHARE)
+OBJECT_SPAN = 0.5    # share of the widest-reaching peak's rows and columns it must reach (lift: SPAN)
+# A mask that spills past the object has image columns that see only background: their nearest
+# pixel is the wall, so the per-column band keeps it. Columns are kept only when their nearest
+# pixel joins up with the object's: starting from columns whose nearest pixel is in the object's
+# peak, neighbouring columns (gaps of up to COLUMN_GAP columns) join while their nearest pixels
+# differ by no more than COLUMN_STEP (and COLUMN_STEP_SHARE of the range).
+COLUMN_GAP = 3
+COLUMN_STEP = 0.15
+COLUMN_STEP_SHARE = 0.05
 
 
 class DepthPoints:
     """3D points of one object in the camera's optical frame (x right, y down, z forward, metres).
 
     points (N, 3) float32; weights (N,) float32 in (0, 1], the confidence of each point; range:
-    the object's robust range in metres (median depth of its near surface), None when unknown;
+    the object's robust range in metres (median depth of its points), None when unknown;
     reason: "" when the points are measured and clean, else why they are empty or degraded;
     lying: the object lies flat on the floor (points from the floor plane, see `object_points`).
     rows, columns: the depth pixels the points come from (for footprints and pictures)."""
@@ -217,18 +229,37 @@ def floor_height(depth, calibration, plane, rows, columns):
     return a * x + b * z + c - y
 
 
-def _choose_peak(depths, rows, columns):
-    """(range, low, high) of the nearest dense depth peak that reaches across the outline (see
-    NEAR_SHARE and SPAN above): the same rule as lift's outline range."""
+def _choose_peak(depths, rows, columns, share=OBJECT_SHARE, span=OBJECT_SPAN):
+    """(range, low, high) of the nearest dense depth peak that reaches across the outline: the
+    rule of lift's outline range (NEAR_SHARE, SPAN) with the thresholds above."""
     peaks = []
     all_rows, all_columns = len(np.unique(rows)), len(np.unique(columns))
-    for low, high in _peaks(depths):
+    for low, high in _peaks(depths, share):
         inside = (depths >= low) & (depths < high)
         reach = min(len(np.unique(rows[inside])) / all_rows, len(np.unique(columns[inside])) / all_columns)
         peaks.append((low, high, reach, depths[inside]))
     widest = max(p[2] for p in peaks)
-    low, high, _, inside = min((p for p in peaks if p[2] >= SPAN * widest), key=lambda p: p[0])
+    low, high, _, inside = min((p for p in peaks if p[2] >= span * widest), key=lambda p: p[0])
     return float(np.median(inside)), low, high
+
+
+def _joined_columns(columns, fronts, low, high, distance):
+    """Which image columns (sorted, with their nearest depth `fronts`) join up with the object:
+    seeded by fronts inside the peak [low, high], grown to neighbours (see COLUMN_GAP, COLUMN_STEP)."""
+    joined = (fronts >= low) & (fronts < high)
+    if joined.sum() < 3:  # the peak was what is seen through a thin object: start from what is nearer
+        joined = fronts < high
+    step = max(COLUMN_STEP, COLUMN_STEP_SHARE * distance)
+    for order in (range(len(columns)), range(len(columns) - 1, -1, -1)):
+        last = None
+        for i in order:
+            if joined[i]:
+                last = i
+            elif last is not None and abs(columns[i] - columns[last]) <= COLUMN_GAP + 1 \
+                    and abs(fronts[i] - fronts[last]) <= step:
+                joined[i] = True
+                last = i
+    return joined
 
 
 def _weights(z, agreeing):
@@ -296,12 +327,15 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto"):
     # ... and per image column, near the column's nearest pixel (the rest is seen through gaps).
     order = np.lexsort((depths, columns))
     rows, columns, depths = rows[order], columns[order], depths[order]
-    starts = np.unique(columns, return_index=True)[1]
-    front = np.repeat(depths[starts], np.diff(np.append(starts, len(depths))))
-    near = depths <= front + COLUMN_BAND
+    unique, starts = np.unique(columns, return_index=True)
+    joined = _joined_columns(unique, depths[starts], low, high, distance)
+    counts = np.diff(np.append(starts, len(depths)))
+    front = np.repeat(depths[starts], counts)
+    near = (depths <= front + COLUMN_BAND) & np.repeat(joined, counts)
     rows, columns, depths = rows[near] + pr0, columns[near] + pc0, depths[near]
     if rows.size < MIN_POINTS:
         return DepthPoints(range=distance, reason="too few points")
+    distance = float(np.median(depths))  # the object's range: the middle of its own points
     x, y, zz = _camera_points(depth, calibration, rows, columns)
     weights = _weights(zz, agreeing[rows - pr0, columns - pc0])
     reasons = []
