@@ -14,7 +14,7 @@ from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 from reportlab.pdfgen import canvas
 
 from .checklist import GROUPS
@@ -64,6 +64,11 @@ VERDICT_DE = {'FLAGGED': 'MANGEL – Vorschlag: Leiter sofort aussondern',
               'MANUAL_REVIEW': 'PRÜFUNG VOR ORT ERFORDERLICH – Pflichtpunkte nicht sichtbar',
               'AUTOMATED_PASS': 'Sichtvorprüfung ohne Befund – Funktions- und Tastprüfung ausstehend'}
 STICKER_DE = {'VALID': 'gültig', 'OVERDUE': 'ABGELAUFEN', 'UNREADABLE': 'nicht lesbar'}
+COVERAGE_DE = {'NONE': 'Keine', 'PARTIAL': 'Teilweise', 'SUFFICIENT': 'Ausreichend'}
+# Why a row of a component inspection is still open, by what its photos showed.
+OPEN_DE = {'NO_DEFECT_SEEN': 'Teilweise erfasst – ohne sichtbaren Befund', 'NOT_VISIBLE': 'Nicht erfasst',
+           'NOT_ASSESSED': 'Nicht erfasst', 'UNRESOLVED': 'Offen – Nachweis unzureichend',
+           'SECTION': 'Offen – siehe Einzelpunkte'}
 
 
 class FormMissing(FileNotFoundError):
@@ -113,6 +118,10 @@ def mark(c, result, x, cy, photo=None):
         c.setLineWidth(1.8)
         c.line(x + 3, y0 + 3, x + 12, y0 + 12)
         c.line(x + 3, y0 + 12, x + 12, y0 + 3)
+    elif result == 'PARTIAL':  # seen in part without a finding: an open row, never a tick
+        c.setFillColor(AMBER)
+        c.setFont('Helvetica-Bold', 7)
+        c.drawCentredString(x + BOX / 2, y0 + 5, 'tlw.')
     elif result in ('UNKNOWN', 'NOT_CHECKED'):
         c.setFillColor(AMBER if result == 'UNKNOWN' else SLATE)
         c.setFont('Helvetica-Bold', 10 if result == 'UNKNOWN' else 9)
@@ -132,8 +141,8 @@ def legend(c, x, y):
     c.setFont('Helvetica-Bold', 7)
     c.setFillColor(INK)
     c.drawString(x, y + 14, 'Legende (Roboter-Sichtvorprüfung, VP):')
-    entries = [('OK', 'ohne Befund im Foto'), ('DEFECT', 'Mangel'), ('UNKNOWN', 'nicht sichtbar'),
-               ('NOT_CHECKED', 'durch Sachkundigen (Funktion/Tasten)'), ('N_A', 'entfällt')]
+    entries = [('OK', 'ohne Befund im Foto'), ('DEFECT', 'Mangel'), ('PARTIAL', 'teilweise erfasst, ohne Befund'),
+               ('UNKNOWN', 'nicht sichtbar'), ('NOT_CHECKED', 'durch Sachkundigen (Funktion/Tasten)'), ('N_A', 'entfällt')]
     cx = x
     for result, text in entries:
         mark(c, result, cx, y + 3)
@@ -168,6 +177,29 @@ def sheet_label(sheet_no, first_no):
     return f'Blatt {sheet_no} · Spalten 1–5 = Prüfung {first_no}–{first_no + PER_SHEET - 1}'
 
 
+def caller_page_one(record):
+    """Read the caller-supplied form entries from component inspection metadata."""
+    metadata = record.get('inspection_metadata') or {}
+    page = metadata.get('page_one')
+    fields = page.get('fields') if isinstance(page, dict) else None
+    if not isinstance(fields, dict):
+        return {}
+    return {key: field['value'] for key, field in fields.items()
+            if key in ('location', 'acquired_date', 'retired_date', 'inspector')
+            and isinstance(field, dict) and isinstance(field.get('value'), str)}
+
+
+def component_workflow(record):
+    workflow = (record.get('inspection_metadata') or {}).get('workflow')
+    return workflow if isinstance(workflow, dict) and workflow.get('kind') == 'component_inspection' else None
+
+
+def inspection_day(record, mission):
+    """A recorded inspection is dated by its evidence, not by when the mission was uploaded."""
+    workflow = component_workflow(record) or {}
+    return de_date(workflow.get('inspection_date')) or de_date(record.get('mission_started') or mission['started'])
+
+
 def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
     current = columns[-1]
     ladder = current.get('ladder') or {}
@@ -176,13 +208,19 @@ def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
     # Page 1: ladder data
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=(595, 842))
-    location = f"{mission['site_id']} · Karte ({current['position'][0]:.1f} / {current['position'][1]:.1f}) m"
+    caller = caller_page_one(current)
+    position = current.get('position')
+    location = mission['site_id']
+    if position is not None:
+        location += f' · Karte ({position[0]:.1f} / {position[1]:.1f}) m'
     inventory = ladder.get('inventory_no') or f"nicht gelesen – Roboter-ID {current['asset_id']}"
     sticker = ladder.get('sticker_status') or current.get('label_status')
-    fields = {'inventory': inventory, 'location': location,
+    fields = {'inventory': inventory, 'location': caller.get('location') or location,
               'rungs': str(ladder['rungs']) if ladder.get('rungs') else '',
               'length': f"{ladder['length_m']:.2f} m" if ladder.get('length_m') else '',
               'manufacturer': ladder.get('manufacturer') or '', 'article': ladder.get('article_no') or '',
+              'bought': caller.get('acquired_date'), 'retired': caller.get('retired_date'),
+              'inspector': caller.get('inspector'),
               'next': month_year(ladder.get('sticker_due')),
               'sticker': STICKER_DE.get(sticker, '') if sticker else ''}
     for key, text in fields.items():
@@ -220,7 +258,8 @@ def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
             for key, cy in rows.items():
                 if key in items:
                     ref = photo_refs.get(key) if is_current else None
-                    mark(cv, items[key].value if hasattr(items[key], 'value') else items[key], cols[col], cy, ref)
+                    result = items[key].value if hasattr(items[key], 'value') else items[key]
+                    mark(cv, 'PARTIAL' if seen_part(record, key) == 'NO_DEFECT_SEEN' else result, cols[col], cy, ref)
             text_rows(cv, col, record)
         return cv, b
 
@@ -243,7 +282,7 @@ def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
         lad = record.get('ladder') or {}
         fit(cv, f"{month_year(lad.get('sticker_due'))} Plak." if lad.get('sticker_due') else '',
             P3_TEXT_X[col], P3_NEXT_Y - 3, 72, size=7)
-        fit(cv, f"{de_date(record.get('mission_started') or mission['started'])} VP", P3_TEXT_X[col], P3_DATE_Y - 3, 72, size=7)
+        fit(cv, f'{inspection_day(record, mission)} VP', P3_TEXT_X[col], P3_DATE_Y - 3, 72, size=7)
 
     c3, b3 = columns_page((842, 595), P3_COLS, {k: v for k, v in P3_ROWS.items() if '.' in k or k in ('zubehoer', 'kennzeichnung')},
                           page3_text, P3_ROWS)
@@ -261,20 +300,45 @@ def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
     return buffers
 
 
-def evidence_page(c, mission, record, photo_refs, media_dir):
+def draw_photo(c, record, media_dir, photo, number, px, py, slot_w, slot_h):
+    path = Path(media_dir) / record['mission_id'] / f"{photo['id']}.jpg"
+    try:
+        c.drawImage(ImageReader(str(path)), px, py, slot_w, slot_h, preserveAspectRatio=True, anchor='sw')
+    except Exception:  # missing or unreadable file: say so on the page, never drop the record
+        c.rect(px, py, slot_w, slot_h)
+        c.drawString(px + 6, py + slot_h / 2, 'Foto nicht verfügbar oder nicht lesbar')
+    fit(c, f"F{number}: {photo.get('caption', '')}", px - 2, py - 10, slot_w + 4, size=7.5)
+
+
+def appendix_footer(c, mission):
+    c.setFont('Helvetica', 7)
+    c.setFillColor(SLATE)
+    c.drawString(40, 40, 'Automatische Sichtvorprüfung, keine Freigabe. Funktions- und Tastprüfung sowie Unterschrift durch den Sachkundigen.')
+    if mission.get('synthetic'):
+        c.drawString(40, 30, 'Datenquelle: Simulation (synthetische Bilder und Befunde).')
+    c.setFillColor(INK)
+
+
+def evidence_page(c, mission, record, photo_refs, media_dir, photos=None):
     width, height = A4
     c.setFillColor(INK)
     c.setFont('Helvetica-Bold', 14)
     c.drawString(40, height - 50, f"Anhang: Befund und Fotonachweis – {record['asset_id']}")
     c.setFont('Helvetica', 9)
     ladder = record.get('ladder') or {}
-    lines = [f"Baustelle {mission['site_id']} · Mission {record['mission_id']} · {de_date(mission['started'])}",
-             f"Aufstiegsart: {ladder.get('ascent_type') or record['ladder_type']} · Position ({record['position'][0]:.1f} / {record['position'][1]:.1f}) m",
-             f"Ergebnis der Vorprüfung: {VERDICT_DE[record['status']]}",
-             f"Begründung (System): {record['reason']}"]
-    for i, line in enumerate(lines):
+    position = record.get('position')
+    kind = ladder.get('ascent_type') or record['ladder_type']
+    ascent = f"Aufstiegsart: {'nicht bestätigt' if kind == 'UNKNOWN' else kind}"
+    if position is not None:
+        ascent += f' · Position ({position[0]:.1f} / {position[1]:.1f}) m'
+    lines = [f"Baustelle {mission['site_id']} · Mission {record['mission_id']} · {inspection_day(record, mission)}",
+             ascent,
+             f"Ergebnis der Vorprüfung: {VERDICT_DE[record['status']]}"]
+    # A component inspection's reason counts its open rows; keep it whole instead of cutting it to one line.
+    reason = simpleSplit(f"Begründung (System): {record['reason']}", 'Helvetica', 9, width - 80)[:3]
+    for i, line in enumerate(lines + reason):
         fit(c, line, 38, height - 72 - i * 13, width - 76, size=9)
-    y = height - 135
+    y = height - 135 - 13 * (len(reason) - 1)
     c.setFont('Helvetica-Bold', 8)
     c.drawString(40, y, 'Prüfpunkt')
     c.drawString(300, y, 'Ergebnis')
@@ -285,36 +349,96 @@ def evidence_page(c, mission, record, photo_refs, media_dir):
         c.setFont('Helvetica-Bold', 7.5)
         c.drawString(40, y, title)
         c.setFont('Helvetica', 7.5)
-        c.drawString(300, y, RESULT_DE.get(items.get(group, ''), '–'))
+        c.drawString(300, y, row_result(record, group))
         for key, label, *_ in entries:
             full = f'{group}.{key}'
             y -= 10
             c.drawString(52, y, label[:60])
             result = items.get(full, '')
             c.setFillColor(RED if result == 'DEFECT' else AMBER if result == 'UNKNOWN' else INK)
-            c.drawString(300, y, RESULT_DE.get(result, '–'))
+            c.drawString(300, y, row_result(record, full))
             c.setFillColor(INK)
-            c.drawString(470, y, photo_refs.get(full, ''))
-    photos = record.get('photos') or []
+            fit(c, photo_refs.get(full, ''), 468, y, 90, size=7.5)
     slot_w, slot_h, top = 250, 141, y - 20
-    for index, photo in enumerate(photos[:4]):
+    for index, photo in enumerate((record.get('photos') or [])[:4] if photos is None else photos):
         px = 40 + (index % 2) * (slot_w + 15)
         py = top - (index // 2 + 1) * (slot_h + 22)
-        path = Path(media_dir) / record['mission_id'] / f"{photo['id']}.jpg"
-        try:
-            c.drawImage(ImageReader(str(path)), px, py, slot_w, slot_h, preserveAspectRatio=True, anchor='sw')
-        except Exception:  # missing or unreadable file: say so on the page, never drop the record
-            c.rect(px, py, slot_w, slot_h)
-            c.drawString(px + 6, py + slot_h / 2, 'Foto nicht verfügbar oder nicht lesbar')
-        c.setFont('Helvetica', 7.5)
-        c.drawString(px, py - 10, f"F{index + 1}: {photo.get('caption', '')}"[:70])
-    c.setFont('Helvetica', 7)
-    c.setFillColor(SLATE)
-    c.drawString(40, 40, 'Automatische Sichtvorprüfung, keine Freigabe. Funktions- und Tastprüfung sowie Unterschrift durch den Sachkundigen.')
-    if mission.get('synthetic'):
-        c.drawString(40, 30, 'Datenquelle: Simulation (synthetische Bilder und Befunde).')
-    c.setFillColor(INK)
+        draw_photo(c, record, media_dir, photo, index + 1, px, py, slot_w, slot_h)
+    appendix_footer(c, mission)
     c.showPage()
+
+
+def seen_part(record, key):
+    """What the photos showed of an open component-inspection row; None for every other row."""
+    if (record.get('checklist') or {}).get(key) != 'UNKNOWN' or not component_workflow(record):
+        return None
+    if '.' not in key:
+        return 'SECTION'
+    detail = (record.get('criterion_details') or {}).get(key) or {}
+    return detail.get('visible_part') or 'UNRESOLVED'
+
+
+def row_result(record, key):
+    return OPEN_DE.get(seen_part(record, key)) or RESULT_DE.get((record.get('checklist') or {}).get(key, ''), '–')
+
+
+def criterion_pages(c, mission, record, photo_refs):
+    """What each row's photos showed, how completely, and which evidence is still needed."""
+    width, height = A4
+    details = record.get('criterion_details') or {}
+    text_width = width - 92
+    y = 0
+
+    def start_page():
+        c.setFillColor(INK)
+        c.setFont('Helvetica-Bold', 12)
+        c.drawString(40, height - 50, f"Anhang: Beobachtungen je Prüfpunkt – {record['asset_id']}")
+        appendix_footer(c, mission)
+        return height - 72
+
+    for group, title, _, _, _, entries in GROUPS:
+        for key, label, *_ in entries:
+            full = f'{group}.{key}'
+            detail = details.get(full)
+            if not detail:
+                continue
+            refs = photo_refs.get(full)
+            block = [('Helvetica-Bold', f'{title} · {label}'),
+                     ('Helvetica', f"Ergebnis: {row_result(record, full)}" + (f' · Foto: {refs}' if refs else ''))]
+            for heading, text in (('Beobachtung', detail.get('observation')),
+                                  ('Sichtabdeckung', COVERAGE_DE.get(detail.get('coverage'))),
+                                  ('Begründung', detail.get('reason'))):
+                if text:
+                    block += [('Helvetica', line) for line in simpleSplit(f'{heading}: {text}', 'Helvetica', 7.5, text_width)]
+            for gap in detail.get('missing_evidence') or []:
+                block += [('Helvetica', line) for line in simpleSplit(f'Benötigter Nachweis: {gap}', 'Helvetica', 7.5, text_width)]
+            if not y or y - len(block) * 9.5 < 55:
+                if y:
+                    c.showPage()
+                y = start_page()
+            for font, line in block:
+                c.setFont(font, 7.5)
+                c.drawString(46, y, line)
+                y -= 9.5
+            y -= 5
+    if y:
+        c.showPage()
+
+
+def photo_pages(c, mission, record, media_dir):
+    width, height = A4
+    photos = record.get('photos') or []
+    slot_w, slot_h = 250, 190
+    for first in range(0, len(photos), 6):
+        c.setFillColor(INK)
+        c.setFont('Helvetica-Bold', 12)
+        c.drawString(40, height - 50, f"Anhang: Fotonachweis – {record['asset_id']}")
+        for index, photo in enumerate(photos[first:first + 6]):
+            px = 40 + (index % 2) * (slot_w + 15)
+            py = height - 70 - (index // 2 + 1) * (slot_h + 26)
+            draw_photo(c, record, media_dir, photo, first + index + 1, px, py, slot_w, slot_h)
+        appendix_footer(c, mission)
+        c.showPage()
 
 
 def photo_refs_for(record):
@@ -334,9 +458,16 @@ def append_ladder(writer, template, mission, columns, media_dir, sheet_no=1, fir
         target.merge_page(PdfReader(io.BytesIO(overlay.getvalue())).pages[0])
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
-    evidence_page(c, mission, current, refs, media_dir)
+    if component_workflow(current):
+        # Component inspections cite many crops per row: every photo and row observation is kept.
+        evidence_page(c, mission, current, refs, media_dir, photos=[])
+        criterion_pages(c, mission, current, refs)
+        photo_pages(c, mission, current, media_dir)
+    else:
+        evidence_page(c, mission, current, refs, media_dir)
     c.save()
-    writer.add_page(PdfReader(io.BytesIO(buf.getvalue())).pages[0])
+    for page in PdfReader(io.BytesIO(buf.getvalue())).pages:
+        writer.add_page(page)
 
 
 def require_form(template=None):

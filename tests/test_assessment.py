@@ -81,7 +81,14 @@ class AssessmentTests(unittest.TestCase):
 
     def test_unknown_position_is_not_fabricated_as_origin(self):
         m=self.manifest();m['position']=None
-        with self.assertRaises(ValueError):dashboard_payload(self.proposal(m),m)
+        payload=dashboard_payload(self.proposal(m),m)
+        self.assertIsNone(payload['position'])
+        from ultron.dashboard.models import Inspection
+        record=Inspection(**payload)
+        self.assertIsNone(record.position)
+        for invalid in ([1,2], [1,2,float('nan')], [True,2,3]):
+            m['position']=invalid
+            with self.assertRaises(ValueError):dashboard_payload(self.proposal(m),m)
 
     def test_stale_response_rejected_for_new_mission_or_changed_pixels(self):
         m=self.manifest();m['views']=[{'image_id':'view-1','sha256':'a'*64}]

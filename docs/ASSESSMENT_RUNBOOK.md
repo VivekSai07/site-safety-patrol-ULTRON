@@ -124,3 +124,32 @@ Contract check executed: all 23 rubric item keys equal Aravind's `ITEM_KEYS`, an
 Vivek owns the frozen prompt/model/rubric evaluation; Om owns detector recall and Kaan identity errors. Review at least one real held-out case per section plus unreadable label, partial/blocked ring, look-alike ladders, clean-looking human-only mechanisms and API refusal/outage. Preserve ground-truth provenance and human adjudication. Do not reuse prompt-tuning scenes as the held-out test set.
 
 Record per-criterion defect recall/false alarms, visual-unknown and human-only rates, evidence-ID correctness, false OK on known defects, sticker transcription/date errors, 24-cell sampling completion, actual visible surface gaps, latency and spend. Report synthetic and real metrics separately. A policy that reviews everything has zero automated safe passes by design; report its abstention rate so that this is not mistaken for model accuracy. No quantitative model result is claimed by the contract fixtures or this prompt ZIP.
+
+## Component inspection of a recorded patrol
+
+`ultron.inspection_workflow` is an opt-in path for recorded bags. It replaces one broad request per ladder with nine focused ones (master data, sticker, and the seven form sections), each fed component crops chosen from the full-rate recording. The older single-request path and its runs are unchanged.
+
+1. **Catalog.** A person lists each ladder's reviewed viewpoints in `catalog.json`: `time_s`, the ladder's `target_box_xyxy`, and `regions` per section key (plus `identity` and `label`), all in original camera pixels. Give a seed its own `window_s` (for example `0.005`) when its boxes were drawn on one exact frame; otherwise the sharpest frame within `--window` seconds is used and boxes drawn on a neighbouring frame can drift.
+2. **Prepare.** `prepare` reads the bag read-only and writes a fresh evidence folder: one overview per viewpoint, one crop per region with 20 % surrounding context, enlarged by interpolation towards 800 × 800 px (at most 6×), plus contact sheets. `source_box_xyxy`, `region_box_xyxy` and `scale` tie every crop to its frame. A section with no reviewed region is routed two whole-ladder overviews and listed under `context_only`; a request carries at most eight images.
+3. **Review.** Look at every `review-NN.jpg`. Record the result in a separate `review.json` keyed by asset ID: `reviewed`, `review_source`, optionally `confirmed_profile` (`verified`, `verification_source`, `ascent_type`, `material`, `not_applicable`) and `human_master_data` (`location`, `acquired_date`, `retired_date`, `inspector`). Only a confirmed profile can turn a row into "entfällt"; a model's proposed type or material never does. `--send` refuses assets that are not marked reviewed.
+4. **Freeze, run, compare.**
+
+```bash
+E=runs/component-inspection-20261129-b
+PYTHONPATH=src python3 -m ultron.inspection_workflow prepare \
+  --database runs/real-b2-20261129-a/bag-cache/recording.db3 --catalog $E/catalog.json --out $E/evidence
+PYTHONPATH=src python3 -m ultron.inspection_workflow freeze $E/evidence/evidence.json \
+  --out $E/evidence/plan.json --mission COMP-B2-20261129-B --review $E/review.json --date 2026-11-28
+PYTHONPATH=src python3 -m ultron.inspection_workflow run $E/evidence/plan.json --out $E/execution   # dry run, no calls
+PYTHONPATH=src python3 -m ultron.inspection_workflow run $E/evidence/plan.json --out $E/execution \
+  --asset LAD-003 --max-paid-calls 9 --send --dashboard-url http://127.0.0.1:8011
+PYTHONPATH=src python3 -m ultron.inspection_workflow compare \
+  --baseline runs/real-b2-20261129-a/LAD-003/dashboard-payload.json \
+  --candidate $E/execution/LAD-003/inspection.json --out $E/execution/LAD-003/comparison.json
+```
+
+`freeze` binds image hashes, routing, prompts, schemas, model and reasoning effort into one bundle ID; `--effort medium` is a separate plan and a separate experiment. `--max-paid-calls` is cumulative for the output folder: nine per ladder, 36 for four. Each attempt writes a marker before the request, is never retried automatically, and a rerun reuses saved responses. Restart the dashboard after pulling this code (the runner checks for the `inspection_metadata` field) and start it with `ULTRON_NESSELER_FORM` pointing at the organizer's form so the PDF report works.
+
+**Reading the result.** The model reports, per criterion, what the photos show, how much of the criterion's coverage standard they meet, and its finding for the covered part. The policy then sets the form state: `OK` only with sufficient coverage, `DEFECT` whenever one is visible, otherwise the row stays open. Open rows say why: seen in part without a finding (`visible_part: NO_DEFECT_SEEN`, shown as "Teilweise · ohne Befund" and `tlw.` on the form), not captured, or unresolved, each with the specific photo still needed. Function, edge, lubrication and grip rows always wait for a person. The status is never a release.
+
+**Limits.** Enlargement adds no detail: the B2 head camera records 1280 × 720, so a sticker a few metres away stays unreadable and tall ladders are cut off above the camera's field of view. More resolved or partially screened rows measure evidence yield, not correctness. `compare --labels` reports accuracy only against rows a person labelled independently in `<asset>-human-labels.json`.

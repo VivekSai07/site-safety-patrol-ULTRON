@@ -331,6 +331,12 @@ class Photo(BaseModel):
 class CriterionDetail(BaseModel):
     reason: str = Field(min_length=1, max_length=4000)
     confidence: float = Field(ge=0, le=1, allow_inf_nan=False, description='Uncalibrated model score, not safe-use probability')
+    observation: str = ''
+    coverage: Literal['NONE', 'PARTIAL', 'SUFFICIENT'] | None = None
+    missing_evidence: list[str] = Field(default_factory=list)
+    visible_part: Literal['NO_DEFECT_SEEN', 'DEFECT_SEEN', 'UNRESOLVED', 'NOT_VISIBLE', 'NOT_APPLICABLE',
+                          'NOT_ASSESSED'] | None = Field(
+        default=None, description='What the photos showed of the part they cover; never a completed form row by itself')
 
 
 class Inspection(BaseModel):
@@ -348,13 +354,14 @@ class Inspection(BaseModel):
     photos: list[Photo] = []
     item_photos: dict[str, list[str]] = {}
     criterion_details: dict[str, CriterionDetail] = {}
+    inspection_metadata: dict[str, Any] = Field(default_factory=dict, description='Versioned page-one, profile and workflow data')
     assessment_source: str | None = None
     view_coverage: dict[str, Any] = {}
     retained_findings: dict[str, Any] = {}
     ladder: LadderData = LadderData()
     missing: list[str] = []
     label_status: str | None = None
-    position: list[float] = Field(min_length=3, max_length=3)
+    position: list[float] | None = Field(default=None, min_length=3, max_length=3)
     safe_to_use: bool = False
     tactile_checks_pending: bool = True
     human_signoff_required: bool = True
