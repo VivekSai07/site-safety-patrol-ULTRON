@@ -153,12 +153,14 @@ NOISE_REF = 0.05     # metres: a point with this much depth noise gets weight 1/
 EDGE_GAP = 0.05      # metres, and EDGE_SHARE of the range: depth steps between neighbours larger than
 EDGE_SHARE = 0.03    # this are edges: a pixel with a nearer AND a farther neighbour is a flying pixel
 # On ladders (thin, shiny aluminium) the D455 reads long, increasingly with range: against the
-# lidar, along the same ray, about 0 at 1-3 m, +8 cm at 3-4 m, +17 cm at 4-5 m and +30 cm at
-# 5-6 m on both real recordings (walls read far less long). Stereo matching on a rail one or two
-# pixels wide takes in the background behind it. Object points are pulled in by range_bias * z^3,
-# range_bias a property of the depth camera: the calibration's `range_bias` attribute (set from
+# lidar, along the same ray (after the metric's own offset, measured on the lidar's points), about
+# -4 cm at 1-3 m, +5 cm at 3-4 m, +13 cm at 4-5 m and +26 cm at 5-6 m on both real recordings
+# (walls read only +5 to +9 cm at 4-6 m). Stereo matching on a rail one or two pixels wide takes in
+# the background behind it. Points of THIN_KINDS are pulled in by range_bias * z^3, range_bias a
+# property of the depth camera: the calibration's `range_bias` attribute (set from
 # config/robot/camera_mount.json by `apply_camera_config`), 0 when absent (simulated depth).
-RANGE_BIAS = 0.00175  # 1/m^2 on the robot's D455 (fitted on the hall recording; held-out ladderWithSticker: median 8.0 -> 4.6 cm)
+RANGE_BIAS = 0.0013  # 1/m^2 on the robot's D455: fitted on the hall recording (see docs/DEPTH_POINTS.md)
+THIN_KINDS = ("ladder",)  # kinds made of thin bars; solid objects read nearly right
 PLANE_RAY_WEIGHT = 0.3  # weight of a lying object's points taken from the floor plane, not measured
 # Choosing the object's depth peak: a thin ladder seen at range may be 5-15 % of its outline's
 # pixels, and a mask that spills past the object makes background reach wider than the object.
@@ -301,7 +303,8 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
     colour camera (`protocol.lidar.Calibration`). kind: catalog kind (its extent, whether it may lie).
     floor: the floor plane (a, b, c) of this depth image (`floor_plane`), None for none, or "auto"
     to fit it here (a few ms; lift.py fits it once per frame and passes it). range_bias: the depth
-    camera's long reading on thin structures (see RANGE_BIAS), default calibration.range_bias or 0.
+    camera's long reading on thin structures (see RANGE_BIAS), default calibration.range_bias for
+    THIN_KINDS, else 0.
 
     Steps: unmeasured, too far (MAX_RANGE) and floor pixels (FLOOR_BAND over the plane) go; flying
     pixels between a nearer and a farther neighbour go; the object's range is the nearest dense
@@ -362,7 +365,7 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
     x, y, zz = _camera_points(depth, calibration, rows, columns)
     weights = _weights(zz, agreeing[rows - pr0, columns - pc0])
     if range_bias is None:
-        range_bias = getattr(calibration, "range_bias", 0.0) or 0.0
+        range_bias = (getattr(calibration, "range_bias", 0.0) or 0.0) if kind in THIN_KINDS else 0.0
     scale = 1.0 - range_bias * zz ** 2  # thin structures read long (RANGE_BIAS)
     x, y, zz = x * scale, y * scale, zz * scale
     distance = float(np.median(zz))  # the object's range: the middle of its own points

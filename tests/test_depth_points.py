@@ -9,6 +9,7 @@ import numpy as np
 
 from ultron.pipeline.depth_points import (FLOOR_BAND, PLANE_RAY_WEIGHT, DepthPoints, camera_to_base, edge_pixels,
                                           floor_height, floor_plane, load_camera_mount, object_points)
+from ultron.protocol.lidar import Calibration
 from tests.test_pipeline import CALIBRATION
 from tests.test_pipeline_hardening import HEIGHT, ladder_parts, outline, place, scene
 
@@ -110,6 +111,8 @@ class CleanPointsTest(unittest.TestCase):
         corrected = object_points(depth, polygon, biased, floor=None)
         self.assertAlmostEqual(plain.range, 5.0, delta=1e-4)
         self.assertAlmostEqual(corrected.range, 5.0 - 0.002 * 125, delta=1e-3)
+        solid = object_points(depth, polygon, biased, kind="fire_extinguisher", floor=None)
+        self.assertAlmostEqual(solid.range, 5.0, delta=1e-4)  # only thin kinds are corrected
 
     def test_a_lying_ladder_comes_from_the_floor_plane_with_low_weights(self):
         boxes = place(ladder_parts(3.0), 3.0, 0.0, math.pi / 2)
@@ -176,6 +179,10 @@ class MountTest(unittest.TestCase):
         ahead = camera_to_base(np.array([[0.0, 0.0, 5.0]]), mount)[0]
         self.assertGreater(ahead[0], 4.5)                      # optical axis looks forward
         self.assertLess(abs(ahead[1]), 0.3)
+        from ultron.pipeline.depth_points import apply_camera_config
+        configured = apply_camera_config(Calibration([500, 500, 320, 240], [640, 480]), path)
+        self.assertGreater(configured.range_bias, 0.0)  # real D455 depth is corrected only through the config
+        np.testing.assert_allclose(configured.mount, mount)
         height = json.loads(path.read_text())["camera_height_m"]
         self.assertAlmostEqual(mount[2, 3], height, delta=1e-3)
         self.assertTrue(0.3 < height < 1.2)

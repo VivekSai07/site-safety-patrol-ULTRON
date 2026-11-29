@@ -756,6 +756,7 @@ def classify(points, ladder, other, T_cam_lidar=None):
 
 
 RAY_CELL = 4   # colour pixels (0.36 degrees): lidar points in the same cell are on the same ray
+NULL_OFFSET = 0.04  # metres: what the lidar's own points read with this metric (the cell's minimum of several scans)
 
 
 def ray_errors(points, ladder, camera):
@@ -821,11 +822,16 @@ def command_eval(args):
                         if seen.sum() >= 5:  # like for like: the depth points the lidar could see
                             row["error_seen"] = round(float(np.median(points[seen, 2])) - label["lidar_range"], 4)
                     if len(points) and len(ladder):
+                        # The metric's own offset: the lidar's current points measured the same way.
+                        null = ray_errors(np.asarray(visible, float), ladder, camera) if len(visible) else np.zeros(0)
+                        null = null[np.isfinite(null)]
+                        offset = float(np.median(null)) if len(null) >= 5 else NULL_OFFSET
                         along = ray_errors(np.asarray(points, float), ladder, camera)
-                        along = along[np.isfinite(along)]
+                        along = along[np.isfinite(along)] - offset
                         if len(along) >= 5:
                             row["ray_error"] = round(float(np.median(along)), 4)
                             row["ray_within_10cm"] = round(float((np.abs(along) < 0.1).mean()), 4)
+                            row["ray_null_offset"] = round(offset, 4)
                         cls = classify(points, ladder, other, T_cam_lidar)
                         w = np.asarray(weights, float)
                         checked = cls != 3
@@ -916,7 +922,7 @@ def command_pictures(args):
 # ---------------------------------------------------------------- camera mount: config and two-pass check
 
 MOUNT_FILE = ROOT / "config" / "robot" / "camera_mount.json"
-RANGE_BIAS_MEASURED = 0.00175  # 1/m^2: fitted on hall ladders, see depth_points.RANGE_BIAS
+RANGE_BIAS_MEASURED = 0.0013  # 1/m^2: fitted on hall ladders, see depth_points.RANGE_BIAS
 # real.yaml (ros2_ws/src/ultron_b2_description/calibration, all TO_VERIFY): lidar_link at base
 # (0.342, 0, 0.10), cam_head_link at (0.45, 0, 0.13) pitched up 0.2219 rad (from the MuJoCo scene).
 NOMINAL_CAMERA_FROM_LIDAR = (0.108, 0.0, 0.03, -0.2219)
@@ -952,9 +958,9 @@ def write_mount(folder, alternative):
         "camera_height_m": fit["camera_height_m"], "lidar_height_m": fit["lidar_height_m"],
         "camera_in_lidar_m": fit["camera_in_lidar_m"],
         "depth_range_bias": RANGE_BIAS_MEASURED,
-        "depth_range_bias_note": "object points are pulled in by depth_range_bias * z^3 (z in m): on ladders the D455 "
-                                 "read long against the lidar by 0 / +8 / +17 / +30 cm at 1-3 / 3-4 / 4-5 / 5-6 m "
-                                 "(scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
+        "depth_range_bias_note": "points of thin kinds (ladders) are pulled in by depth_range_bias * z^3 (z in m): on "
+                                 "ladders the D455 read long against the lidar by about -4 / +5 / +13 / +26 cm at "
+                                 "1-3 / 3-4 / 4-5 / 5-6 m (scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
         "camera_rpy_deg": dict(zip(("roll", "pitch", "yaw"), fit["camera_rpy_deg_of_body"])),
         "uncertainty": {
             "bootstrap_sd_translation_m": fit["bootstrap_sd_translation_m"],
@@ -1062,9 +1068,33 @@ def command_mount(args):
                 nn2 = nearest(d[rng.choice(len(d), min(len(d), 4000), replace=False)], other)
                 entry[tag + "_median_m"] = round(float(np.median(nn2)), 3)
                 entry[tag + "_within_10cm"] = round(float((nn2 < 0.1).mean()), 3)
+            # Nearest-neighbour distances to a dense cloud forgive shifts: report what a known
+            # 10 cm shift reads, and the xy shift that best lines pass 2 up with pass 1.
+            a = d2[rng.choice(len(d2), min(len(d2), 600), replace=False)]
+            b = d1[rng.choice(len(d1), min(len(d1), 4000), replace=False)]
+            entry["pass2_shifted_10cm_x_median_m"] = round(float(np.median(nearest(a + [0.1, 0, 0], b))), 3)
+            entry["pass2_shifted_10cm_y_median_m"] = round(float(np.median(nearest(a + [0, 0.1, 0], b))), 3)
+            entry["pass2_to_pass1_fitted_shift_xy_m"] = best_shift(a, b)
         report[name] = entry
+    if len(union) == 2:
+        a = union["pass2"][rng.choice(len(union["pass2"]), min(len(union["pass2"]), 600), replace=False)]
+        b = union["pass1"][rng.choice(len(union["pass1"]), min(len(union["pass1"]), 4000), replace=False)]
+        report["lidar_pass2_to_pass1_fitted_shift_xy_m"] = best_shift(a, b)
     (Path(args.out) / "mount_check.json").write_text(json.dumps(report, indent=1))
     print(json.dumps(report, indent=1))
+
+
+def best_shift(a, b, reach=0.3, step=0.02):
+    """The xy shift of `a` (coarse to fine grid) that minimises its median distance to `b`: [dx, dy, |d|]."""
+    best = np.zeros(2)
+    for size in (step * 4, step, step / 4):
+        grid = np.arange(-reach, reach + 1e-9, size) if size == step * 4 else np.arange(-2 * size * 4, 2 * size * 4 + 1e-9, size)
+        centre = best.copy()
+        scores = [(float(np.median(nearest(a + [centre[0] + dx, centre[1] + dy, 0], b))), centre[0] + dx, centre[1] + dy)
+                  for dx in grid for dy in grid]
+        _, bx, by = min(scores)
+        best = np.array([bx, by])
+    return [round(float(best[0]), 3), round(float(best[1]), 3), round(float(np.linalg.norm(best)), 3)]
 
 
 def in_lidar_band(points, union):
