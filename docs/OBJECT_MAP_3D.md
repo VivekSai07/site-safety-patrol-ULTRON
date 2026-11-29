@@ -173,7 +173,9 @@ odometry-based re-placement (`--pose-at-stamp`, `--odom-frame`): not measurable 
 - Glass reflections: the branch keeps them as their own objects on the glass plane (3-4 per run,
   main 2-3); main folds some into the real ladder beside them, which is where its purity goes.
   Association cannot tell a reflection from a ladder; a glass-plane check (lift's `doubt`) would.
-- L02/L03 (0.3 m apart): L02 is now its own object in every run, but in main2 4 L03 sightings
-  still go to it (tracker id + new-face rule), so one of its photos shows L03.
+- L02/L03 (0.3 m apart): L02 is now its own object in every run, but 4 L03 sightings still go to
+  it in each (tracker id + new-face rule), so in main2 one of its photos shows L03.
+- Base pose + mount run: one small L03 fragment (2 sightings at the end, 1 photo), below the
+  judge's 3-sighting count.
 - Pose correction is exact only for sightings since the last `map <- odom` jump; slam_toolbox gives
   no stamped corrected past poses (section 2). Unverified on the robot.
