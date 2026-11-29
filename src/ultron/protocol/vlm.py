@@ -22,7 +22,9 @@ SEVERITIES = ("none", "minor", "critical")
 NULLABLE_STRING = {"type": ["string", "null"]}
 NULLABLE_INT = {"type": ["integer", "null"]}
 # Boxes are [x0, y0, x1, y1] in thousandths of the image width/height.
-NULLABLE_BOX = {"type": ["array", "null"], "items": {"type": "integer"}}
+# Exactly four numbers: without the bound a local model under the JSON grammar was seen to write integers
+# into a box until its context ran out (qwen3-vl 8b, part crops of a lying ladder).
+NULLABLE_BOX = {"type": ["array", "null"], "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}
 
 
 def _object(properties):
@@ -128,7 +130,7 @@ class VlmError(RuntimeError):
 
 
 ENV_NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "ULTRON_VLM_MODEL", "ULTRON_TRIAGE_MODEL",
-             "ULTRON_VLM_REASONING", "ULTRON_TRIAGE_REASONING", "ULTRON_TRIAGE_DETAIL")
+             "ULTRON_VLM_REASONING", "ULTRON_TRIAGE_REASONING", "ULTRON_TRIAGE_DETAIL", "ULTRON_VLM_MAX_TOKENS")
 
 
 REPO_ENV = Path(__file__).resolve().parents[3] / "config" / "vlm.env"   # committed demo settings
@@ -196,6 +198,10 @@ class OpenAIVlm:
         # reflection in glass from a ladder (demo-room crops, gpt-6.1-terra: 5 of 6 right at high, 4 at low).
         self.quick_detail = os.environ.get("ULTRON_TRIAGE_DETAIL", "low")
         self.calls, self.seconds = 0, 0.0  # answered calls and their total time, for the run's summary
+        # A local model under a JSON grammar can run on in an array until its context is full (qwen3-vl 8b
+        # on a section call: minutes at full GPU). Local hosts get a ceiling; the cut answer fails that
+        # call ("length"), which leaves its rows open. OpenAI's own models are not capped here.
+        self.max_tokens = int(os.environ.get("ULTRON_VLM_MAX_TOKENS") or (0 if openai else 3000))
 
     def triage(self, frame):
         return self._ask(self.triage_model, TRIAGE_PROMPT, [frame], "triage", TRIAGE_SCHEMA, detail="low",
@@ -227,6 +233,8 @@ class OpenAIVlm:
                                     "json_schema": {"name": name, "strict": True, "schema": schema}}}
         if effort and model not in self.no_effort:
             body["reasoning_effort"] = effort
+        if self.max_tokens:
+            body["max_tokens"] = self.max_tokens
         start = time.monotonic()
         try:
             reply = self._post(body)

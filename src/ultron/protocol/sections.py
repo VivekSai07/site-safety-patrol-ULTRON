@@ -31,7 +31,7 @@ Section {number}: {title}. Criteria, each with the detail it needs in pixels per
 Work in two steps.
 1. observations: for each image you use, say literally which part of the ladder it shows and what is on it
    (rails, rungs or steps, spreader strap or bar, hinges, feet and caps, labels; bends, gaps, cracks, missing or
-   hanging pieces). Describe only; no verdicts here.
+   hanging pieces). Describe only; no verdicts here. For this section, say in particular: {look}
 2. criteria: answer every criterion exactly once, consistent with your observations.
 - OK: the part is clearly visible in an image detailed enough for this criterion and shows no such defect.
 - DEFECT: you can literally see the defect. severity "critical" if the ladder must be taken out of use
@@ -96,6 +96,20 @@ SECTION_PARTS = {"1": ("lower", "middle", "top", "lying"), "2": ("lower", "middl
                  "3": ("lower", "middle"), "4": ("middle", "top", "lower"), "5": ("feet", "lying", "lower"),
                  "6": ("feet", "lower", "lying"), "7": ("label", "middle", "lying")}
 PART_NAMES = ("feet", "lower", "middle", "top", "lying", "label")
+# What to describe before judging, per section: concrete, checkable looks rather than "any damage?".
+SECTION_LOOK = {
+    "1": "follow each rail from one end to the other: does it run in one straight line, or does it change direction "
+         "(kink, bow, twist)? Any dark gap or split across a rail?",
+    "2": "count the rungs or steps you see and the gaps between them: is any gap twice as wide as the others (a rung "
+         "missing)? Is any rung bent, tilted or off its joint at a rail?",
+    "3": "between the front and back legs: is there a spreader strap or bar, attached at both ends, taut? Or none, "
+         "or hanging from one leg?",
+    "4": "hinges, rivets, brackets and the top cap: present, attached, any rust (orange-brown) or broken piece?",
+    "5": "each rail end on the floor: does it end in a foot cap (a separate dark end piece), or in bare metal? Is a "
+         "cap split or worn down?",
+    "6": "any accessory (rail extension, foot widener, wall stand-off): present and attached? Or none fitted?",
+    "7": "a label, pictogram strip or sticker on the rails: where, and is it legible?",
+}
 MAX_IMAGES = 5   # per call: the overview and four crops (a small local model loses track beyond that)
 
 
@@ -197,7 +211,7 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
             images, captions, sources = _whole_frames(frames, details, focal_px)
         prompt = SECTION_PROMPT.format(last=len(images) - 1, captions="\n".join(captions), number=number,
                                        title=section["title"], criteria=_criteria_lines(rows, sources, details),
-                                       language=language, parts=", ".join(PART_NAMES))
+                                       language=language, parts=", ".join(PART_NAMES), look=SECTION_LOOK.get(number, ""))
         try:
             answer = vlm.ask(prompt, images, f"section-{number}", _schema([c["key"] for _, c in rows]), quick=False)
         except VlmError as error:

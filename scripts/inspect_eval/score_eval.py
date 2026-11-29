@@ -63,7 +63,7 @@ def score_run(run, gt, renders):
             got = last["criteria"][cid]
             status = got["status"]
             supported = None
-            if status == "ok":
+            if status == "ok" and "kf_views" in info:   # (a re-read of a recorded run has no segmentation)
                 supported = False
                 if got.get("photo") is not None and got.get("box"):
                     view = kf_views.get(last["photos"][got["photo"]]["source"])
@@ -79,7 +79,7 @@ def score_run(run, gt, renders):
         found = [c for c in defects if rows[c]["status"] == "defect"]
         suspected = [c for c in defects if rows[c]["status"] == "human_check"]
         false_defects = [c for c, r in rows.items() if r["truth"] == "ok" and r["status"] == "defect"]
-        unsupported = [c for c, r in rows.items() if r["status"] == "ok" and not r["supported"]]
+        unsupported = [c for c, r in rows.items() if r["status"] == "ok" and r["supported"] is False]
         master = {}
         for field, key in MASTER.items():
             t = truth["data"].get(key)
