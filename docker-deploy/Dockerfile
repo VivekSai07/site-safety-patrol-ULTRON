@@ -1,7 +1,7 @@
 # ULTRON robot image: everything that runs next to the B2's own drivers (camera, lidar, IMU), in one container.
 # ROS 2 Humble (dashboard bridge, relay, lidar odometry, pointcloud_to_laserscan, slam_toolbox, Nav2, explore_lite)
 # plus the pipeline's Python (YOLOE on the GPU, the OpenAI vision model over HTTPS). The repo itself is mounted at
-# /ultron at run time (docker/robot/compose.yaml), so `git pull` updates the code without a rebuild; this image
+# /ultron at run time (docker-deploy/compose.yaml), so `git pull` updates the code without a rebuild; this image
 # holds only what the code needs. Build and run: scripts/robot.sh build / up. Details: docs/ROBOT_CONTAINER.md.
 #
 # BASE: any Ubuntu 22.04 image with ROS 2 Humble installed from apt at /opt/ros/humble.
@@ -25,7 +25,7 @@ RUN if ! ls /etc/apt/sources.list.d/ | grep -q ros; then \
             > /etc/apt/sources.list.d/ros2.list; \
     fi && \
     apt-get update && apt-get install -y --no-install-recommends \
-        ros-humble-ros-base ros-humble-navigation2 ros-humble-slam-toolbox ros-humble-pointcloud-to-laserscan \
+        ros-humble-ros-base ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox ros-humble-pointcloud-to-laserscan \
         ros-humble-rmw-cyclonedds-cpp ros-humble-rmw-fastrtps-cpp ros-humble-tf2-ros-py ros-humble-tf2-tools \
         ros-humble-rosbag2-storage-default-plugins ros-humble-sensor-msgs-py \
         python3-pip python3-venv python3-colcon-common-extensions build-essential git curl procps tmux \
@@ -49,15 +49,35 @@ RUN python3 -m venv --system-site-packages /venv && /venv/bin/pip install --no-c
 #     - or the wheel from NVIDIA's "PyTorch for Jetson" page (developer.nvidia.com), copied in and installed here
 #   or a base image that already has torch: --build-arg TORCH_INDEX=none skips this step.
 ARG TORCH_INDEX=https://download.pytorch.org/whl/cu128
+ARG TORCH_PACKAGES="torch torchvision"
+# Jetson torch (jetson-ai-lab jp6/cu126, torch 2.11) links libcudss.so.0 and libopenblas.so.0, which JetPack's
+# L4T image lacks (read from the wheel's libtorch_cuda.so / libtorch_cpu.so with readelf, 2026-11-29).
+# cuDSS from NVIDIA's redist for Jetson (linux-aarch64, CUDA 12), checksum-pinned. arm64 only: x86 torch bundles it.
+ARG CUDSS_ARCHIVE=libcudss-linux-aarch64-0.7.1.4_cuda12-archive
+ARG CUDSS_SHA256=f283c31b6badf4a5277014295705eac8e6e28f27de30d746719ea1cef7a750b8
+RUN if [ "$(dpkg --print-architecture)" = arm64 ] && [ "${TORCH_INDEX}" != none ]; then \
+        apt-get update && apt-get install -y --no-install-recommends libopenblas0 libgomp1 xz-utils curl ca-certificates && \
+        rm -rf /var/lib/apt/lists/* && \
+        curl -fsSL -o /tmp/cudss.tar.xz \
+            https://developer.download.nvidia.com/compute/cudss/redist/libcudss/linux-aarch64/${CUDSS_ARCHIVE}.tar.xz && \
+        echo "${CUDSS_SHA256}  /tmp/cudss.tar.xz" | sha256sum -c && \
+        mkdir -p /opt/cudss && tar -xJf /tmp/cudss.tar.xz -C /opt/cudss --strip-components=1 && rm /tmp/cudss.tar.xz && \
+        echo /opt/cudss/lib > /etc/ld.so.conf.d/cudss.conf && ldconfig; fi
 RUN if [ "${TORCH_INDEX}" != none ]; then \
-        /venv/bin/pip install --no-cache-dir torch torchvision --index-url ${TORCH_INDEX}; fi
+        /venv/bin/pip install --no-cache-dir ${TORCH_PACKAGES} --index-url ${TORCH_INDEX}; fi
 # The pipeline's own packages (pyproject.toml extras), from a copy of pyproject.toml: the code comes from the mount.
 COPY pyproject.toml /tmp/ultron/pyproject.toml
 RUN mkdir -p /tmp/ultron/src/ultron && touch /tmp/ultron/src/ultron/__init__.py && \
-    /venv/bin/pip install --no-cache-dir "/tmp/ultron[protocol,dashboard,bags,detector]" opencv-python-headless && \
+    /venv/bin/pip install --no-cache-dir "/tmp/ultron[protocol,dashboard,bags,detector]" opencv-python-headless scipy && \
     /venv/bin/pip uninstall -y ultron-site-safety-patrol && rm -rf /tmp/ultron && \
     echo /ultron/src > $(/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')/ultron.pth
 # The mounted repo's code is importable through the .pth above: no PYTHONPATH anywhere.
+
+# Unitree: unitree_ros2 messages (/opt/unitree_ros2), unitree_sdk2 C++ (/opt/unitree_robotics), unitree_sdk2py
+# in /venv with CycloneDDS C 0.10.2 (/opt/cyclonedds). Commits are pinned in the script; override with build args.
+ENV CYCLONEDDS_HOME=/opt/cyclonedds
+COPY docker-deploy/install_unitree.sh /tmp/install_unitree.sh
+RUN bash /tmp/install_unitree.sh /venv/bin/pip && rm /tmp/install_unitree.sh
 
 # Detector weights (YOLOE and the text encoder its prompts need), so the robot needs no download at start.
 RUN mkdir -p /opt/ultron/models && cd /opt/ultron/models && \
@@ -65,6 +85,12 @@ RUN mkdir -p /opt/ultron/models && cd /opt/ultron/models && \
     && ls -la /opt/ultron/models && chmod -R a+rX /opt/ultron
 
 ENV PATH=/venv/bin:$PATH HOME=/tmp PYTHONUNBUFFERED=1
-COPY docker/robot/entrypoint.sh /entrypoint.sh
+
+# The build fails here, not on the robot, if anything the stack imports is missing. No GPU is needed: this checks
+# that every library loads and that torch is a CUDA build (PyPI's aarch64 torch is CPU-only).
+COPY docker-deploy/check_image.sh /check_image.sh
+RUN bash /check_image.sh
+
+COPY docker-deploy/entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["manual"]

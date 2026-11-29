@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Inside the robot container (docker/robot/entrypoint.sh): start everything for one mode and keep it running.
+# Inside the robot container (docker-deploy/entrypoint.sh): start everything for one mode and keep it running.
 #
 #   manual  dashboard + ROS bridge, camera relay, pipeline (operator drives by remote; the pipeline maps
 #           objects with its own lidar odometry and shows on the dashboard what to look at)
@@ -10,7 +10,7 @@
 #           ULTRON_MOTION=1 (otherwise nothing turns /cmd_vel into motion)
 #
 # Each process restarts when it exits (3 s later); logs: $ULTRON_RUNS/logs/<name>.log. Stop: the container's
-# TERM (scripts/robot.sh down) stops them all. Settings come from the environment (docker/robot/compose.yaml).
+# TERM (scripts/robot.sh down) stops them all. Settings come from the environment (docker-deploy/compose.yaml).
 # no `set -u`: ROS setup files read unset variables
 # compose passes every setting, unset ones as "": an empty OPENAI_BASE_URL or DDS profile path is not "unset"
 for name in OPENAI_API_KEY OPENAI_BASE_URL ULTRON_VLM_MODEL ULTRON_TRIAGE_MODEL ULTRON_DETECTOR_IMGSZ CYCLONEDDS_URI \
@@ -89,7 +89,8 @@ fi
 # 3. motion: only in auto and only when asked for
 if [[ $MODE == auto && ${ULTRON_MOTION:-0} == 1 ]]; then
     if [[ -f scripts/b2_motion_bridge.py ]]; then
-        run motion python scripts/b2_motion_bridge.py
+        run motion python scripts/b2_motion_bridge.py --iface "${ULTRON_B2_INTERFACE:?set ULTRON_B2_INTERFACE}" \
+            --domain "${ULTRON_B2_DOMAIN:-0}" --dashboard "http://127.0.0.1:$PORT"
     else
         log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
     fi
