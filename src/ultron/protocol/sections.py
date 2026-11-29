@@ -214,8 +214,10 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
         images, captions, sources = job_images(crops, frames, 0, ("label", "middle", "lying"), max_images)
     else:
         images, captions, sources = _whole_frames(frames, details, focal_px)
-    readable = any(source_detail(s, _nominal(s, details)) is None or source_detail(s, _nominal(s, details)) >= form.READING
-                   for s in sources)
+    if crops is not None:
+        readable = any((lambda d: d is None or d >= form.READING)(source_detail(s, _nominal(s, details))) for s in sources)
+    else:
+        readable = any(d is None or d >= form.READING for d in details or [None])
     prompt = IDENTITY_PROMPT.format(last=len(images) - 1, captions="\n".join(captions),
                                     label=LABEL_TASK if readable or not details else NO_LABEL_TASK)
     try:

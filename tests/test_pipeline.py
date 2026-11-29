@@ -1161,6 +1161,7 @@ class KeyframeTest(Workspace):
 
 class CoverageTest(Workspace):
     def requests(self, object_id, **kwargs):
+        kwargs.setdefault("part_views", False)  # the catalog views; part views: test_inspection_parts
         return missing_views(self.objects.get(object_id), self.keyframes.for_object(object_id), **kwargs)
 
     def test_a_ladder_seen_once_needs_a_close_view_and_two_more_sides(self):
@@ -1216,8 +1217,10 @@ class InspectionTest(Workspace):
             pose = navigator.pose
             return frame(f"{kind}-view-{next(counter)}", pose, 100.0, depth=math.dist(pose[:2], target), seed=7)
 
+        # The catalog-view drive as it was (part views and crops have tests of their own, test_inspection_parts).
         return Inspection(self.objects, self.keyframes, vlm, self.store, self.survey, navigator, camera,
-                          min_sightings=1, mission="PATROL-1", by_section=False)
+                          min_sightings=1, mission="PATROL-1", by_section=False, max_extra_views=4, max_attempts=8,
+                          part_views=False, crops=False)
 
     def test_rarely_seen_objects_are_not_inspected_by_default(self):
         for stamp in range(2):

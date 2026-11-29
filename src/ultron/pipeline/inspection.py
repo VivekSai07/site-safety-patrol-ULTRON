@@ -26,7 +26,7 @@ from ..protocol.vlm import VlmError
 class Inspection:
     def __init__(self, objects, keyframes, vlm, store, survey=None, navigator=None, camera=None,
                  is_free=None, max_extra_views=8, max_attempts=12, min_sightings=3, mission=None, by_section=True,
-                 optics=None, crops=True, labels=True, max_replan_views=3):
+                 optics=None, crops=True, labels=True, max_replan_views=3, part_views=True):
         self.objects, self.keyframes, self.vlm, self.store = objects, keyframes, vlm, store
         self.survey = survey                  # used to process frames captured at requested views
         self.navigator = navigator or Passive()
@@ -41,6 +41,7 @@ class Inspection:
         self.crops = crops                      # show the reader part crops (else whole frames, as before)
         self.labels = labels                    # run the label reader on close frames
         self.max_replan_views = max_replan_views  # extra part views after the first read, per object
+        self.part_views = part_views            # ask for part close-ups (parts.py) besides the catalog views
         self.max_hold = 30.0                    # seconds per object to wait while someone else drives
         self.sleep = time.sleep
 
@@ -67,7 +68,7 @@ class Inspection:
         tried, taken, held = set() if tried is None else tried, 0, 0.0
         budget = self.max_extra_views if budget is None else budget
         plan = plan or (lambda tried: missing_views(site_object, self.keyframes.for_object(site_object.id), self.is_free,
-                                                    tried, self.camera_model()))
+                                                    tried, self.camera_model(), self.part_views))
         attempts = 0
         while getattr(self.navigator, "moves", True) and taken < budget and attempts < self.max_attempts:
             requests = plan(tried)
@@ -98,7 +99,7 @@ class Inspection:
                 self.survey.feed(self.camera(), force=True)
                 taken += 1
         return [r.reason for r in missing_views(site_object, self.keyframes.for_object(site_object.id),
-                                                camera=self.camera_model())]
+                                                camera=self.camera_model(), part_views=self.part_views)]
 
     def inspect(self, site_object):
         tried = set()
@@ -134,7 +135,7 @@ class Inspection:
 
     def replan(self, site_object, job, answer, tried):
         """One bounded round of extra part views after the first read. True if new frames were taken."""
-        if not self.max_replan_views or not getattr(self.navigator, "moves", True) or not (self.camera and self.survey):
+        if not self.part_views or not self.max_replan_views or not getattr(self.navigator, "moves", True) or not (self.camera and self.survey):
             return False
         requests = self.replan_requests(site_object, job, answer, tried)
         if not requests:

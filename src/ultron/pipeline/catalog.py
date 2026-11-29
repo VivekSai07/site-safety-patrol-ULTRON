@@ -8,10 +8,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class View:
-    """A camera view an inspection needs: seen from `min_range`..`max_range` metres."""
+    """A camera view an inspection needs: seen from `min_range`..`max_range` metres. `requested` False:
+    frames in this range are kept, but `parts.py` plans where to stand for them, not `coverage.py`."""
     name: str
     min_range: float
     max_range: float
+    requested: bool = True
 
 
 @dataclass(frozen=True)
@@ -37,7 +39,7 @@ DETAIL = View("detail", 0.3, 0.5)
 # Between the two: close enough for cracks, wear and how a rung sits in the rail (form.CONDITION, 800
 # pixels per metre is 0.8 m). Without it a frame from 0.5-0.8 m served no view and was not kept, so no
 # ladder frame could ever show a condition row (parts.py plans the middle band from about 0.77 m).
-NEAR = View("near", 0.5, 0.8)
+NEAR = View("near", 0.5, 0.8, requested=False)
 
 # Prompts and thresholds were tuned on the hall recording with YOLOE. Wording matters: "red fire
 # extinguisher" scores 0.9 where "fire extinguisher" finds nothing, and near-synonyms of one kind

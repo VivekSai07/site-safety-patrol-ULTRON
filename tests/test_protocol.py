@@ -210,9 +210,10 @@ class SectionReaderTest(unittest.TestCase):
         self.assertIn("fuesse.vollstaendigkeit", feet)
         self.assertIn("obscured feet remain unknown", feet)       # guidance from the shared rubric
         self.assertNotIn("holme.verformung", feet)                 # one section at a time
-        self.assertIn("Photo 0 was taken from about 2.0 m", feet)
-        self.assertIn("fuesse.vollstaendigkeit - Vollständigkeit/Befestigung [visual] (judge it)", feet)
-        self.assertIn("fuesse.abnutzung - Abnutzung/Beschädigung [visual] (too far: UNKNOWN)", feet)
+        self.assertIn("Image 0: photo 0, the whole frame, taken from about 2.0 m", feet)
+        self.assertIn("fuesse.vollstaendigkeit - Vollständigkeit/Befestigung [visual] needs >= 150 px/m: images 0", feet)
+        self.assertIn("fuesse.abnutzung - Abnutzung/Beschädigung [visual] needs >= 800 px/m: no image is detailed enough", feet)
+        self.assertIn("1. observations", feet)                     # describe first, then judge
         self.assertIn("fuesse.funktion - Funktionsfähigkeit [person]:", feet)
         self.assertIn("No photo is close enough to read a label", vlm.calls[-1][1])
         self.assertEqual(len(answer["criteria"]), 23)

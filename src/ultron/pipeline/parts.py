@@ -38,6 +38,8 @@ class Camera:
     height_px: int = 720
     height: float = CAMERA_HEIGHT   # metres over the floor
     pitch: float = CAMERA_PITCH     # radians, positive = looking down
+    forward: float = CAMERA_FORWARD  # metres ahead of the base pose a goal positions
+    default_extent: float = 0.3     # metres centre to near face when the footprint is not known
 
     @classmethod
     def from_env(cls, fy=None, cy=None, height_px=None):
@@ -202,9 +204,9 @@ def extent(site_object, side, default=0.3):
     return max(0.0, float(((points - np.asarray(site_object.position[:2], float)) @ direction).max()) + CELL / 2)
 
 
-def _goal(site_object, side, distance, view, reason):
+def _goal(site_object, side, distance, view, reason, camera):
     """Base pose that puts the camera `distance` from the near face, facing the object."""
-    distance = distance + extent(site_object, side) + CAMERA_FORWARD
+    distance = distance + extent(site_object, side, camera.default_extent) + camera.forward
     x = site_object.position[0] + distance * math.cos(side * SIDE_STEP)
     y = site_object.position[1] + distance * math.sin(side * SIDE_STEP)
     yaw = math.atan2(site_object.position[1] - y, site_object.position[0] - x)
@@ -243,7 +245,7 @@ def part_requests(site_object, keyframes, camera=None, is_free=None, exclude=(),
             if side in done or ("part:" + part.name, side) in exclude:
                 continue
             for stand in (distance, distance + 0.15, distance + 0.3):
-                goal = _goal(site_object, side, stand, "part:" + part.name,
+                goal = _goal(site_object, side, stand, "part:" + part.name, camera=camera, reason=
                              f"part {part.name}: {part.english} from {stand:.2f} m "
                              f"(~{camera.detail((part.low + part.high) / 2, stand):.0f} px/m)")
                 if is_free is None or is_free(goal.x, goal.y):
