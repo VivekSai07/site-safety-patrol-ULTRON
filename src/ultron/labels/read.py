@@ -42,13 +42,13 @@ a wrong value is worse than a missing one.
 
 fields (each: value, confidence 0..1, image = the image number you read it from, box = where in that image
 the text is, [x0, y0, x1, y1] in thousandths of the image; a number or length you cannot point at is null):
-- hersteller: manufacturer brand (e.g. HACA, Layher, euroline).
-- artikel_typ_nr: article / type / model number printed on the label (e.g. "1043.010", "3257708").
+- hersteller: the manufacturer brand name as printed on the label or rail.
+- artikel_typ_nr: article / type / model number printed on the label, digit for digit as you read it.
 - aufstiegsart: one of {types}. Stufenstehleiter / Doppelleiter = Stehleiter,
   Anlegeleiter / Stufenanlegeleiter = Anlegeleiter, Schiebeleiter = Schiebeleiter.
 - anzahl_stufen: number of steps/rungs printed on the label ("Stufen", "Sprossen"), else null.
-- leiterlaenge_m: ladder length in metres as printed (e.g. "2,65" or "1,96-4,34").
-- inventar_nr: the owner's inventory number: a hand-written or painted marking (e.g. "Nr. 1") or
+- leiterlaenge_m: ladder length in metres exactly as printed (a single length or a range).
+- inventar_nr: the owner's inventory number: a hand-written or painted marking or
   a "Leiter-Nr." / "Interne Leiter-Kennzeichnung" field. Not the EAN barcode, not the model number.
 
 plakette = the NEXT recurring inspection, either a round sticker (month ring 1-12 and year numbers,
