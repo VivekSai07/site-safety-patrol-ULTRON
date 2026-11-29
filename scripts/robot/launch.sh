@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Inside the robot container (docker/robot/entrypoint.sh): start everything for one mode and keep it running.
+#
+#   manual  dashboard + ROS bridge, camera relay, pipeline (operator drives by remote; the pipeline maps
+#           objects with its own lidar odometry and shows on the dashboard what to look at)
+#   map     manual + lidar odometry (odom -> base_link), pointcloud_to_laserscan, slam_toolbox: a live /map
+#           and the robot's pose on the dashboard; the pipeline places objects in that map
+#   auto    map + Nav2 + explore_lite (Start exploration on the dashboard); the pipeline sends view goals.
+#           Nav2's /cmd_vel moves the robot only through scripts/b2_motion_bridge.py, started only with
+#           ULTRON_MOTION=1 (otherwise nothing turns /cmd_vel into motion)
+#
+# Each process restarts when it exits (3 s later); logs: $ULTRON_RUNS/logs/<name>.log. Stop: the container's
+# TERM (scripts/robot.sh down) stops them all. Settings come from the environment (docker/robot/compose.yaml).
+# no `set -u`: ROS setup files read unset variables
+# compose passes every setting, unset ones as "": an empty OPENAI_BASE_URL or DDS profile path is not "unset"
+for name in OPENAI_API_KEY OPENAI_BASE_URL ULTRON_VLM_MODEL ULTRON_TRIAGE_MODEL ULTRON_DETECTOR_IMGSZ CYCLONEDDS_URI \
+            MISSION EXPLORE_COMMAND PIPELINE_EXTRA RELAY_EXTRA; do
+    [[ -z ${!name} ]] && unset "$name"
+done
+MODE=${1:-manual}
+case $MODE in manual|map|auto) ;; *) echo "mode: manual | map | auto" >&2; exit 2 ;; esac
+REPO=/ultron
+RUNS=${ULTRON_RUNS:-$REPO/runs/robot}
+LOGS=$RUNS/logs
+PORT=${DASHBOARD_PORT:-8000}
+RELAY=${RELAY_PORT:-5600}
+MISSION=${MISSION:-ROBOT-$(date +%m%d-%H%M)}
+SITE=${SITE:-demo-site}
+MODELS=${ULTRON_MODELS:-/opt/ultron/models}
+mkdir -p "$LOGS" "$RUNS/data"
+cd "$REPO"
+
+SIM=${ULTRON_SIM_TIME:-0}   # 1: a recording played with --clock (scripts/robot.sh play), never on the robot
+SIMBOOL=$([[ $SIM == 1 ]] && echo true || echo false)
+
+log() { echo "$(date +%T) [launch] $*" | tee -a "$LOGS/launch.log"; }
+
+# run NAME CMD...: CMD in the background, restarted 3 s after it exits, output appended to its log
+run() {
+    local name=$1; shift
+    (
+        while true; do
+            echo "=== $(date '+%F %T') start: $*" >> "$LOGS/$name.log"
+            "$@" >> "$LOGS/$name.log" 2>&1
+            echo "=== $(date '+%F %T') exited with $?; restarting in 3 s" >> "$LOGS/$name.log"
+            sleep 3
+        done
+    ) &
+    log "$name started (log: $LOGS/$name.log)"
+}
+
+trap 'log "stopping"; trap - TERM INT; kill 0; wait; exit 0' TERM INT
+
+log "mode $MODE$([[ $SIM == 1 ]] && echo ' (SIM TIME: recordings only)'), mission $MISSION, dashboard :$PORT, relay :$RELAY, ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}, RMW=${RMW_IMPLEMENTATION:-default}"
+
+# 1. dashboard and its ROS bridge (map, pose, goals, exploration, obstacle cloud)
+run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUNS/dashboard.sqlite" --media "$RUNS/media"
+for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/sites" >/dev/null 2>&1 && break; sleep 0.2; done
+EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=$SIMBOOL -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0 -p transform_tolerance:=1.0}
+run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \
+    -p explore_command:="$EXPLORE"
+
+# 2. localisation and the map (map, auto)
+if [[ $MODE != manual ]]; then
+    run odometry python scripts/robot/lidar_odometry.py --cloud "${CLOUD_TOPIC:-/scan_cloud}"
+    run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$([[ $MODE == auto ]] && echo true || echo false)" \
+        cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL
+fi
+
+# 3. motion: only in auto and only when asked for
+if [[ $MODE == auto && ${ULTRON_MOTION:-0} == 1 ]]; then
+    if [[ -f scripts/b2_motion_bridge.py ]]; then
+        run motion python scripts/b2_motion_bridge.py
+    else
+        log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
+    fi
+elif [[ $MODE == auto ]]; then
+    log "auto without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"
+fi
+
+# 4. the pipeline (needs the vision model: OPENAI_API_KEY, or OPENAI_BASE_URL for a local server)
+if [[ -z ${OPENAI_API_KEY:-} && -z ${OPENAI_BASE_URL:-} ]]; then
+    log "no OPENAI_API_KEY (nor OPENAI_BASE_URL): pipeline NOT started. Export the key and run: scripts/robot.sh up $MODE"
+else
+    navigator=operator
+    [[ $MODE == auto ]] && navigator=dashboard
+    # cwd: the detector's weights (YOLOE and its text encoder) are baked into the image there
+    run pipeline bash -c "cd '$MODELS' && exec python -m ultron.pipeline online --source relay:$RELAY \
+        --detector yolo:$MODELS/yoloe-11l-seg.pt --interval 0 --navigator $navigator --candidates lidar \
+        --dashboard http://127.0.0.1:$PORT --mission $MISSION --site $SITE --data $RUNS/data ${PIPELINE_EXTRA:-}"
+fi
+
+# 5. the camera relay (camera, depth, pose from TF when there is a map, lidar clouds)
+sleep 2
+run relay python scripts/ros_relay.py --to "127.0.0.1:$RELAY" ${RELAY_EXTRA:-}
+
+log "up. Dashboard: http://<robot>:$PORT  (scripts/robot.sh logs NAME | status | down)"
+wait

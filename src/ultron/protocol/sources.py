@@ -1,7 +1,8 @@
 """Where frames come from. Every source is an iterable of `Frame`.
 
     folder:PATH                    images in name order (recorded data, the nesseler photos)
-    bag:PATH[,rate=2][,pose=lidar] recorded ROS 2 bag from the B2: colour, registered depth, lidar odometry
+    bag:PATH[,rate=2][,pose=lidar][,lidar=1] recorded ROS 2 bag from the B2: colour, registered depth, lidar odometry
+                                   (lidar=1: each frame also carries the scan as `cloud`, odometry frame)
     relay[:PORT]                   live from the robot through scripts/ros_relay.py (default port 5600)
     cv:0 | cv:rtsp://... | cv:FILE OpenCV capture: webcam, network stream or video file
     ros2:/image[,pose=/odom][,cloud=/points]   ROS 2 topics (Image or CompressedImage)
@@ -26,7 +27,8 @@ IMAGE_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 class Latest:
-    """A one-slot mailbox: writers overwrite, the reader waits for something new."""
+    """A one-slot mailbox: writers overwrite, the reader waits for something new. A lidar cloud riding on
+    an overwritten frame moves to the new one (discovery accumulates clouds: a slow reader must not lose them)."""
 
     def __init__(self):
         self._condition = threading.Condition()
@@ -34,6 +36,10 @@ class Latest:
 
     def put(self, item):
         with self._condition:
+            dropped = getattr(self._item, "cloud", None)
+            if dropped is not None:
+                mine = getattr(item, "cloud", None)
+                item.cloud = dropped if mine is None else np.concatenate([dropped, mine])
             self._item = item
             self._condition.notify()
 
@@ -195,13 +201,19 @@ def relay(port, host="0.0.0.0", log=print):
     def serve():
         connection, peer = server.accept()
         log(f"Relay connected from {peer[0]}")
-        odometry, lidar_pose, count = None, None, 0
+        odometry, lidar_pose, count, cloud = None, None, 0, None
         try:
             while True:
                 header, blobs = unpack(connection.recv)
                 if header["kind"] == "cloud":
+                    points = np.frombuffer(blobs["points"], np.float32).reshape(-1, 3)
+                    if header.get("frame") == "map":
+                        cloud = points  # moved into the map by the relay: for discovery
+                        continue
                     odometry = odometry or LidarOdometry()
-                    lidar_pose = odometry.update(np.frombuffer(blobs["points"], np.float32).reshape(-1, 3))
+                    lidar_pose = odometry.update(points)
+                    from ..pipeline.discover import world_cloud
+                    cloud = world_cloud(points, odometry.matrix)  # in the odometry frame, like the poses
                     continue
                 color = np.frombuffer(blobs["color"], np.uint8).reshape(header["color_shape"])
                 depth = np.frombuffer(blobs["depth"], np.uint16).reshape(header["depth_shape"]).astype(np.float32) / 1000
@@ -210,9 +222,13 @@ def relay(port, host="0.0.0.0", log=print):
                                             np.asarray(header["rotation"]).reshape(3, 3), np.asarray(header["translation"]))
                 count += 1
                 pose = header["pose"] or lidar_pose  # a pose in the SLAM map beats local odometry
-                mailbox.put(Frame(Image.fromarray(color), name=f"live-{count:05}", stamp=header["stamp"],
-                                  pose=tuple(pose) if pose else None, depth=registered,
-                                  camera=Calibration(header["color_k"], size)))
+                frame = Frame(Image.fromarray(color), name=f"live-{count:05}", stamp=header["stamp"],
+                              pose=tuple(pose) if pose else None, depth=registered,
+                              pose_frame="map" if header["pose"] else ("odometry" if pose else None),
+                              camera=Calibration(header["color_k"], size))
+                if cloud is not None:  # each cloud goes with one frame: discovery accumulates them
+                    frame.cloud, cloud = cloud, None
+                mailbox.put(frame)
         except (EOFError, OSError, ValueError) as error:
             log(f"Relay stream ended: {error}")
         finally:
@@ -233,7 +249,15 @@ def open_source(spec, pace=0.0):
         from . import bag
         path, *options = rest.split(",")
         settings = dict(option.split("=", 1) for option in options)
-        return bag.frames(path, float(settings.get("rate", 2.0)), settings.get("pose", "lidar"))
+        return bag.frames(path, float(settings.get("rate", 2.0)), settings.get("pose", "lidar"),
+                          lidar=settings.get("lidar") == "1")
+    if kind == "sim":
+        from . import sim
+        path, *options = rest.split(",")
+        settings = dict(option.split("=", 1) for option in options)
+        error = tuple(float(v) for v in settings["error"].split("/")) if "error" in settings else None
+        depth = {"noisy": "depth_noisy"}.get(settings.get("depth"), "depth")
+        return sim.frames(path, float(settings.get("rate", 2.0)), error, depth, lidar=settings.get("lidar") == "1")
     if kind == "relay":
         return relay(rest or 5600)
     if kind == "cv":

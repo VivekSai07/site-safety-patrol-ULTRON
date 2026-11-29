@@ -47,6 +47,14 @@ curl -X POST http://127.0.0.1:8000/api/missions -H 'Content-Type: application/js
 | `map_frame` / `base_frame` | `map` / `base_link` | TF used for the robot pose; set `base_frame` to your robot's frame |
 | `action_name` | `navigate_to_pose` | nav2 action |
 | `pose_rate_hz` / `map_min_period_s` | `5` / `2` | Upload rates |
+| `nav_wait_s` / `nav_accept_timeout_s` | `3` / `5` | A goal fails with `navigation not available` instead of hanging: no Nav2 found in 3 s, or no answer in 5 s |
+| `coarse_xy`, `coarse_yaw` | `0.4`, `0.4` | Goal tolerance (m, rad) for goals from afar and every pipeline goal |
+| `fine_xy`, `fine_yaw` | `0.1`, `0.1` | For an operator goal set within `coarse_xy` of where the robot stands: asking again there means "more precisely" |
+| `tolerance_wait_s` | `3.0` | Longest a goal waits for the controller to confirm its tolerance; then it is sent with Nav2's own |
+| `controller_server`, `goal_checker` | `controller_server`, `` | Where the tolerance is set before each goal (empty: the first of the controller's `goal_checker_plugins`) |
+| `explore_command` | `ros2 run explore_lite explore --ros-args -p use_sim_time:=false -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false` | Started on Start exploration, stopped on Finish. Reads the fenced map `/map_fenced`, so no frontier beyond the fence (windows) |
+| `explore_resume_topic` / `explore_status_topic` | `explore/resume` / `explore/status` | explore_lite's topics |
+| `fenced_map_topic` / `keepout_mask_topic` / `obstacles_topic` | `/map_fenced` / `/keepout_mask` / `/ultron/object_obstacles` | Fence and object obstacles out to ROS |
 
 `--lan` exposes the unauthenticated dashboard on all interfaces. Do not use it
 on a shared network or with sensitive data; a private network alone is not an
@@ -62,6 +70,12 @@ Positions are in metres in the `map` frame. `yaw` is in radians, counter-clockwi
 | `GET /api/goal` | The current goal and its `status`. |
 | `GET /api/stream` | Live events (Server-Sent Events). Each `goal` event carries the new status. |
 | `GET /api/map` / `GET /api/map.png` | Occupancy map metadata and image (from the bridge). |
+| `POST /api/exploration` `{"action": "start"}` | Exploration: `start`, `pause`, `renew`, `resume`, `finish` (see docs/EXPLORATION_CONTRACT.md). |
+| `GET/PUT/DELETE /api/fence`, `GET/PUT /api/obstacles` | No-cross lines exploration never steers past (drawn on the live map); objects Nav2 may not see. |
+
+A goal also takes `"by": "pipeline"` (default `operator`). Every goal is refused with 409 `exploring` while
+the explorer drives, and `pausing` while it stops; pause it first. A pipeline goal is refused with
+`operator goal underway` while an operator goal runs.
 
 Goal `status` moves through these values:
 
@@ -115,4 +129,8 @@ print(wait(goal['seq']))
   `navigate_to_pose` server: map and pose reached the dashboard, success and
   cancellation were observed, and no server yielded failure. The exact
   network isolation and reproduction were not independently verified here.
-- **Not yet checked:** real Nav2 with SLAM, ROS Humble, and the B2's real base frame name.
+- `scripts/b2_standin/explore_check.sh`: the bridge against `fake_nav2.py` (stand-in NavigateToPose
+  server and `/map`) and `fake_explore.py` (stand-in explorer) in a Jazzy container with the network off:
+  manual goals, start / pause / pipeline goal / resume / finish, operator takeover, lease expiry, fence and
+  obstacle topics, explorer crash, bridge restart, Nav2 absent; with and without `explore_lite_msgs`.
+- **Not yet checked:** real Nav2 with SLAM, real explore_lite, ROS Humble, and the B2's real base frame name.

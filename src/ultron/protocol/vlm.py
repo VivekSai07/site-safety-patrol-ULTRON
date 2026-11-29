@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import time
 import urllib.error
 import urllib.request
 
@@ -126,11 +127,54 @@ class VlmError(RuntimeError):
     pass
 
 
+ENV_NAMES = ("OPENAI_API_KEY", "OPENAI_BASE_URL", "ULTRON_VLM_MODEL", "ULTRON_TRIAGE_MODEL",
+             "ULTRON_VLM_REASONING", "ULTRON_TRIAGE_REASONING", "ULTRON_TRIAGE_DETAIL")
+
+
+REPO_ENV = Path(__file__).resolve().parents[3] / "config" / "vlm.env"   # committed demo settings
+
+
+def load_env(path=None, environ=None):
+    """Take the VLM settings (ENV_NAMES; `OpenAI_API` as the key's other name) into the environment
+    where not set already: from `path`, else $ULTRON_ENV_FILE, else ./.env, then the repo's
+    config/vlm.env for whatever is still missing. Read as data, never executed; nothing is printed.
+    Returns the names taken."""
+    environ = os.environ if environ is None else environ
+    if path is None:
+        first = Path(environ.get("ULTRON_ENV_FILE") or ".env")
+        return _load_env(first, environ) + (_load_env(REPO_ENV, environ) if REPO_ENV != first.resolve() else [])
+    return _load_env(Path(path), environ)
+
+
+def _load_env(path, environ):
+    if not path.is_file():
+        return []
+    values = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        name, value = name.removeprefix("export ").strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[name] = value
+    if "OPENAI_API_KEY" not in values and values.get("OpenAI_API"):
+        values["OPENAI_API_KEY"] = values["OpenAI_API"]
+    taken = [name for name in ENV_NAMES if values.get(name) and not environ.get(name)]
+    for name in taken:
+        environ[name] = values[name]
+    return taken
+
+
+RETRY_STATUS = (408, 409, 429, 500, 502, 503, 504)
+
+
 class OpenAIVlm:
     """Chat-completions client with strict JSON-schema output and an optional disk cache."""
 
     def __init__(self, model=None, triage_model=None, base_url=None, api_key=None, cache_dir=None,
-                 language="German", timeout=120):
+                 language="German", timeout=120, retries=3, sleep=time.sleep):
         self.model = model or os.environ.get("ULTRON_VLM_MODEL", "gpt-5")
         self.triage_model = triage_model or os.environ.get("ULTRON_TRIAGE_MODEL", "gpt-5-mini")
         self.base_url = (base_url or os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1")).rstrip("/")
@@ -138,20 +182,37 @@ class OpenAIVlm:
         self.cache_dir = Path(cache_dir) if cache_dir else None
         self.language = language
         self.timeout = timeout
+        self.retries, self.sleep = retries, sleep
+        # Reasoning effort per role, sent to OpenAI only (a local server may reject the field), so the
+        # settings in config/vlm.env do not follow a --base-url switch to Ollama. A
+        # reasoning model at its default effort takes tens of seconds per sheet; the quick checks
+        # (verify, sweep) need none to speak of. "" sends nothing. A model that rejects the field
+        # is asked again without it, and not sent it again.
+        openai = "api.openai.com" in self.base_url
+        self.reading_effort = os.environ.get("ULTRON_VLM_REASONING", "low") if openai else ""
+        self.quick_effort = os.environ.get("ULTRON_TRIAGE_REASONING", "minimal") if openai else ""
+        self.no_effort = set()  # models that rejected the field
+        # Image detail of the quick checks: "low" is one 512 px tile (cheap); "high" keeps what tells a
+        # reflection in glass from a ladder (demo-room crops, gpt-6.1-terra: 5 of 6 right at high, 4 at low).
+        self.quick_detail = os.environ.get("ULTRON_TRIAGE_DETAIL", "low")
+        self.calls, self.seconds = 0, 0.0  # answered calls and their total time, for the run's summary
 
     def triage(self, frame):
-        return self._ask(self.triage_model, TRIAGE_PROMPT, [frame], "triage", TRIAGE_SCHEMA, detail="low")
+        return self._ask(self.triage_model, TRIAGE_PROMPT, [frame], "triage", TRIAGE_SCHEMA, detail="low",
+                         effort=self.quick_effort)
 
     def inspect(self, frames):
         prompt = inspection_prompt(len(frames), self.language)
-        return self._ask(self.model, prompt, frames, "inspection", INSPECTION_SCHEMA, detail="high")
+        return self._ask(self.model, prompt, frames, "inspection", INSPECTION_SCHEMA, detail="high",
+                         effort=self.reading_effort)
 
     def ask(self, prompt, frames, name, schema, quick=True):
         """Any other structured question about some frames; `quick` uses the triage model."""
         return self._ask(self.triage_model if quick else self.model, prompt, frames, name, schema,
-                         detail="low" if quick else "high")
+                         detail=self.quick_detail if quick else "high",
+                         effort=self.quick_effort if quick else self.reading_effort)
 
-    def _ask(self, model, prompt, frames, name, schema, detail):
+    def _ask(self, model, prompt, frames, name, schema, detail, effort=""):
         jpegs = [frame.jpeg() for frame in frames]
         key = hashlib.sha256("\0".join([model, prompt]).encode() + b"".join(jpegs)).hexdigest()[:32]
         cached = self.cache_dir / f"{name}-{key}.json" if self.cache_dir else None
@@ -164,23 +225,55 @@ class OpenAIVlm:
         body = {"model": model, "messages": [{"role": "user", "content": content}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": name, "strict": True, "schema": schema}}}
-        answer = parse_json(self._post(body)["choices"][0]["message"]["content"])
+        if effort and model not in self.no_effort:
+            body["reasoning_effort"] = effort
+        start = time.monotonic()
+        try:
+            reply = self._post(body)
+        except VlmError as error:
+            # OpenAI names the field; Ollama says the model "does not support thinking" (the committed
+            # config/vlm.env sets an effort for every host, a local one included).
+            if "reasoning_effort" not in body or not any(w in str(error) for w in ("reasoning", "thinking")):
+                raise
+            self.no_effort.add(model)  # this model takes no (such) effort: ask without it from now on
+            del body["reasoning_effort"]
+            reply = self._post(body)
+        choice = reply["choices"][0]
+        if choice.get("finish_reason") == "length" or not choice["message"].get("content"):
+            raise VlmError(f"{model} gave no answer (finish_reason {choice.get('finish_reason')!r}, "
+                           f"refusal {choice['message'].get('refusal')!r})")
+        answer = parse_json(choice["message"]["content"])
+        self.calls, self.seconds = self.calls + 1, self.seconds + time.monotonic() - start
         if cached:
             cached.parent.mkdir(parents=True, exist_ok=True)
             cached.write_text(json.dumps(answer, ensure_ascii=False, indent=1))
         return answer
 
     def _post(self, body):
-        request = urllib.request.Request(
-            self.base_url + "/chat/completions", json.dumps(body).encode(),
-            {"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key})
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            raise VlmError(f"{error.code} from {self.base_url}: {error.read().decode(errors='replace')[:500]}") from error
-        except (urllib.error.URLError, TimeoutError) as error:
-            raise VlmError(f"Cannot reach {self.base_url}: {error}") from error
+        """One answer; a rate limit, an overloaded server or a dropped connection is tried again up to
+        `retries` times (after Retry-After, else 2, 4, 8 s). Other errors fail at once."""
+        data = json.dumps(body).encode()
+        for attempt in range(self.retries + 1):
+            request = urllib.request.Request(
+                self.base_url + "/chat/completions", data,
+                {"Content-Type": "application/json", "Authorization": "Bearer " + self.api_key})
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return json.load(response)
+            except urllib.error.HTTPError as error:
+                text = error.read().decode(errors="replace")[:500]
+                if error.code not in RETRY_STATUS or attempt == self.retries:
+                    raise VlmError(f"{error.code} from {self.base_url}: {text}") from error
+                wait = error.headers.get("Retry-After") if error.headers else None
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                if attempt == self.retries:
+                    raise VlmError(f"Cannot reach {self.base_url}: {error}") from error
+                wait = None
+            try:
+                delay = min(30.0, float(wait)) if wait else 2.0 * 2 ** attempt
+            except ValueError:
+                delay = 2.0 * 2 ** attempt
+            self.sleep(delay)
 
 
 def parse_json(text):

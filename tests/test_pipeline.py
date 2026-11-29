@@ -15,14 +15,14 @@ except ImportError:
 from ultron.pipeline import checklists
 from ultron.pipeline.catalog import KINDS
 from ultron.pipeline.coverage import missing_views
-from ultron.pipeline.detect import ReplayDetector, VlmDetector
+from ultron.pipeline.detect import ReplayDetector, VlmDetector, YoloDetector
 from ultron.pipeline.inspection import Inspection
 from ultron.pipeline.keyframes import KeyframeStore, view_name
-from ultron.pipeline.lift import ASSUMED_RANGE, lift
+from ultron.pipeline.lift import ASSUMED_RANGE, CELL, lift
 from ultron.pipeline.navigate import DashboardNavigator, Passive
 from ultron.pipeline.objects import ObjectMap
 from ultron.pipeline.survey import Survey
-from ultron.pipeline.types import Detection, ViewRequest
+from ultron.pipeline.types import Detection, Sighting, ViewRequest
 from ultron.protocol.frames import Frame
 from ultron.protocol.lidar import Calibration
 from ultron.protocol.store import Store
@@ -53,6 +53,74 @@ def sized_box(kind, distance):
     """A centred box as tall as an object of this kind looks from `distance` metres."""
     half = min(480.0, REAL_HEIGHT[kind] * CALIBRATION.fy / distance) / 480 * 500
     return [400, round(500 - half), 600, round(500 + half)]
+
+
+def rectangle(cx, cy, length, width):
+    """Outline of a floor rectangle as segments: `length` along x, `width` along y."""
+    corners = [(cx - length / 2, cy - width / 2), (cx + length / 2, cy - width / 2),
+               (cx + length / 2, cy + width / 2), (cx - length / 2, cy + width / 2)]
+    return [(corners[i], corners[(i + 1) % 4]) for i in range(4)]
+
+
+def render(pose, shapes, background=8.0):
+    """Depth image (CALIBRATION camera at the robot origin) of upright `shapes` (lists of floor
+    segments) standing in front of a wall, and each shape's outline in thousandths (None if unseen)."""
+    x, y, yaw = pose
+    depth = np.full((480, 640), background, dtype=np.float32)
+    columns = [[] for _ in shapes]
+    for u in range(640):
+        angle = yaw - math.atan2(u + 0.5 - CALIBRATION.cx, CALIBRATION.fx)
+        dx, dy = math.cos(angle), math.sin(angle)
+        nearest = None
+        for n, segments in enumerate(shapes):
+            for (ax, ay), (bx, by) in segments:
+                ex, ey = bx - ax, by - ay
+                cross = dx * ey - dy * ex
+                if abs(cross) < 1e-9:
+                    continue
+                t = ((ax - x) * ey - (ay - y) * ex) / cross
+                s = ((ax - x) * dy - (ay - y) * dx) / cross
+                if t > 0 and 0 <= s <= 1 and (nearest is None or t < nearest[0]):
+                    nearest = (t, n)
+        if nearest:
+            depth[100:400, u] = nearest[0] * math.cos(angle - yaw)
+            columns[nearest[1]].append(u)
+    outlines = []
+    for c in columns:  # a segmentation mask covers the widest stretch of the shape not hidden by another
+        runs = np.split(np.asarray(c), np.nonzero(np.diff(c) > 1)[0] + 1) if c else []
+        c = max(runs, key=len).tolist() if runs else []
+        outlines.append([[c[0] * 1000 // 640, 208], [(c[-1] + 1) * 1000 // 640, 208], [(c[-1] + 1) * 1000 // 640, 833],
+                         [c[0] * 1000 // 640, 833]] if c else None)
+    return depth, outlines
+
+
+class Rendered:
+    """Detector for rendered frames: one segmented box per visible shape, of the shape's kind in
+    `kinds` (ladder by default) and as tall as such an object looks, tracked by `tracks`."""
+
+    def __init__(self, kind="ladder", tracks=None, kinds=None, missed=()):
+        self.kind, self.tracks, self.kinds, self.missed = kind, tracks, kinds, missed
+
+    def detect(self, frame):
+        found = []
+        for n, o in enumerate(frame.outlines):
+            if not o or n in self.missed:
+                continue
+            kind = self.kinds[n] if self.kinds else self.kind
+            if kind != "ladder":  # rows of a box as tall as this kind looks from where it stands
+                column = int((o[0][0] + o[1][0]) / 2000 * 640)
+                _, top, _, bottom = sized_box(kind, float(frame.depth[240, column]))
+                o = [[o[0][0], top], [o[1][0], top], [o[1][0], bottom], [o[0][0], bottom]]
+            found.append(Detection(kind, [o[0][0], o[0][1], o[2][0], o[2][1]], 0.9,
+                                   None if self.tracks is None else self.tracks[n], o))
+        return found
+
+
+def rendered(name, pose, shapes, stamp=0.0):
+    depth, outlines = render(pose, shapes)
+    seen = Frame(Image.new("RGB", (640, 480)), name=name, stamp=stamp, pose=pose, depth=depth)
+    seen.outlines = outlines
+    return seen
 
 
 class SeesEverything:
@@ -121,6 +189,108 @@ class LiftTest(unittest.TestCase):
         self.assertIsNone(lift(frame("a"), Detection("ladder", CENTRE), CALIBRATION).position)
 
 
+class FootprintTest(unittest.TestCase):
+    def test_the_footprint_lies_on_the_visible_surface(self):
+        depth, (outline,) = render((0.0, 0.0, 0.0), [rectangle(3.25, 0.0, 0.5, 1.0)])
+        seen = Frame(Image.new("RGB", (640, 480)), name="a", pose=(0.0, 0.0, 0.0), depth=depth)
+        sighting = lift(seen, Detection("ladder", [0, 208, 1000, 833], outline=outline), CALIBRATION)
+        xs = [i * CELL for i, _ in sighting.cells]
+        ys = [j * CELL for _, j in sighting.cells]
+        self.assertTrue(all(2.9 <= x <= 3.05 for x in xs))     # the near face, not the wall behind
+        self.assertAlmostEqual(min(ys), -0.5, delta=0.11)
+        self.assertAlmostEqual(max(ys), 0.4, delta=0.11)
+        self.assertAlmostEqual(sighting.position[0], 3.0, delta=0.06)
+        self.assertAlmostEqual(sighting.position[1], 0.0, delta=0.06)
+
+    def test_background_seen_between_rungs_is_not_part_of_the_footprint(self):
+        depth = np.full((480, 640), 2.8, dtype=np.float32)  # wall 0.8 m behind, within a ladder's extent
+        depth[100:400:20, 280:360] = 2.0                    # rungs: every column also sees the wall between them
+        seen = Frame(Image.new("RGB", (640, 480)), name="a", pose=(0.0, 0.0, 0.0), depth=depth)
+        outline = [[440, 208], [560, 208], [560, 833], [440, 833]]
+        sighting = lift(seen, Detection("ladder", [440, 208, 560, 833], outline=outline), CALIBRATION)
+        self.assertTrue(all(1.9 <= i * CELL <= 2.05 for i, _ in sighting.cells), sighting.cells)
+
+    def test_a_nearer_object_inside_the_outline_does_not_stretch_the_footprint(self):
+        depth, (far, _) = render((0.0, 0.0, 0.0), [rectangle(5.0, 0.0, 0.2, 1.2), rectangle(2.5, 0.3, 0.2, 0.3)])
+        seen = Frame(Image.new("RGB", (640, 480)), name="a", pose=(0.0, 0.0, 0.0), depth=depth)
+        wide = [[far[0][0] - 40, 208], [far[1][0], 208], [far[1][0], 833], [far[0][0] - 40, 833]]  # sloppy mask
+        sighting = lift(seen, Detection("ladder", [wide[0][0], 208, wide[1][0], 833], outline=wide), CALIBRATION)
+        self.assertGreater(min(i for i, _ in sighting.cells) * CELL, 4.0)
+
+    def test_depth_at_half_the_colour_resolution_lands_in_the_same_place(self):
+        depth, (outline,) = render((1.0, 2.0, 0.5), [rectangle(3.5, 3.0, 0.4, 0.4)])
+        full = lift(Frame(Image.new("RGB", (640, 480)), name="a", pose=(1.0, 2.0, 0.5), depth=depth),
+                    Detection("fire_extinguisher", [0, 208, 1000, 833], outline=outline), CALIBRATION)
+        half = lift(Frame(Image.new("RGB", (640, 480)), name="a", pose=(1.0, 2.0, 0.5), depth=depth[::2, ::2]),
+                    Detection("fire_extinguisher", [0, 208, 1000, 833], outline=outline), CALIBRATION)
+        self.assertLess(math.dist(full.position, half.position), 0.05)
+        self.assertLess(math.dist(full.position, (3.5, 3.0)), 0.3)
+
+
+def floor_scene(boards, height=0.8, wall=25.0):
+    """Depth image (CALIBRATION camera `height` above a floor, looking along +x from the origin) of
+    upright boards (distance ahead, left from, left to, bottom, top above the floor) and a wall."""
+    v, u = np.mgrid[0:480, 0:640] + 0.5
+    right, down = (u - CALIBRATION.cx) / CALIBRATION.fx, (v - CALIBRATION.cy) / CALIBRATION.fy
+    depth = np.where(down * wall <= height, wall, np.inf)
+    with np.errstate(divide="ignore"):
+        depth = np.minimum(depth, np.where(down > 0, height / np.where(down > 0, down, 1), np.inf))
+    for ahead, left_from, left_to, bottom, top in boards:
+        hit = ((-right * ahead >= left_from) & (-right * ahead <= left_to)
+               & (down * ahead >= height - top) & (down * ahead <= height - bottom))
+        depth = np.where(hit, np.minimum(depth, ahead), depth)
+    return np.where(np.isfinite(depth), depth, 0.0).astype(np.float32)
+
+
+def ladder_boards(ahead, half_width=0.25, top=2.5, rails=0.05, rungs=0.03):
+    """A ladder seen face-on: two rails and a rung every 0.3 m, mostly gaps."""
+    return ([(ahead, half_width - rails, half_width, 0.0, top), (ahead, -half_width, -half_width + rails, 0.0, top)]
+            + [(ahead, -half_width, half_width, h, h + rungs) for h in np.arange(0.3, top, 0.3)])
+
+
+def box_outline(ahead, left_from, left_to, bottom, top, height=0.8, below=0):
+    """Outline (thousandths) of what lies between those bounds at `ahead`, reaching `below` rows lower."""
+    columns = [CALIBRATION.cx - CALIBRATION.fx * left / ahead for left in (left_to, left_from)]
+    rows = [CALIBRATION.cy + CALIBRATION.fy * (height - h) / ahead for h in (top, bottom)]
+    x0, x1 = columns[0] * 1000 / 640, columns[1] * 1000 / 640
+    y0, y1 = rows[0] * 1000 / 480, min(rows[1] + below, 479) * 1000 / 480
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+class FloorTest(unittest.TestCase):
+    """Range, footprint and empty places with the floor and the far background in the picture."""
+
+    def sighting(self, depth, outline):
+        frame = Frame(Image.new("RGB", (640, 480)), name="a", pose=(0.0, 0.0, 0.0), depth=depth)
+        box = [min(p[0] for p in outline), min(p[1] for p in outline), max(p[0] for p in outline), max(p[1] for p in outline)]
+        return lift(frame, Detection("ladder", box, outline=outline), CALIBRATION)
+
+    def test_a_far_ladder_is_placed_at_its_rails_not_at_the_background_seen_through_it(self):
+        depth = floor_scene(ladder_boards(10.0))
+        sighting = self.sighting(depth, box_outline(10.0, -0.3, 0.3, 0.0, 2.6, below=3))
+        self.assertAlmostEqual(sighting.distance, 10.0, delta=0.3)
+        self.assertLess(math.dist(sighting.position, (10.0, 0.0)), 0.3)
+
+    def test_floor_inside_the_outline_does_not_pull_the_ladder_nearer(self):
+        """A mask that took in the ladder's shadow down to the image's lower edge."""
+        depth = floor_scene(ladder_boards(5.0))
+        sighting = self.sighting(depth, box_outline(5.0, -0.3, 0.3, 0.0, 2.6, below=480))
+        self.assertAlmostEqual(sighting.distance, 5.0, delta=0.2)
+        self.assertLess(math.dist(sighting.position, (5.0, 0.0)), 0.3)
+
+    def test_the_floor_where_an_object_stood_is_not_taken_for_the_object(self):
+        """Its stored height band reaches below the floor (the box held its shadow): the rows below
+        it see floor at its distance. The place is empty, not occupied."""
+        from ultron.pipeline.moved import look_through
+        from ultron.pipeline.types import SiteObject
+        cells = {f"{i},{j}": 5 for i in range(33, 37) for j in range(-2, 2)}
+        stored = SiteObject("LAD-001", "ladder", [3.5, 0.0], sightings=5, cells=cells, zband=[-1.1, 1.0])
+        empty = Frame(Image.new("RGB", (640, 480)), name="a", pose=(0.0, 0.0, 0.0), depth=floor_scene([]))
+        self.assertEqual(look_through(empty, CALIBRATION, stored), "empty")
+        there = Frame(Image.new("RGB", (640, 480)), name="b", pose=(0.0, 0.0, 0.0), depth=floor_scene(ladder_boards(3.5)))
+        self.assertEqual(look_through(there, CALIBRATION, stored), "occupied")
+
+
 class DepthRegistrationTest(unittest.TestCase):
     def test_depth_is_reprojected_into_the_colour_camera(self):
         from ultron.protocol.bag import register_depth
@@ -153,8 +323,8 @@ class SurveyTest(Workspace):
         self.assertEqual([(o.id, o.sightings) for o in self.objects.all()],
                          [("LAD-001", 3), ("LAD-002", 1), ("FEX-001", 1)])
         self.assertAlmostEqual(self.objects.get("LAD-001").position[0], 5.0, delta=0.15)
-        self.assertEqual([e["object"] for e in self.store.events() if e["kind"] == "object_found"],
-                         ["LAD-001", "LAD-002", "FEX-001"])
+        # Only an object seen often enough is announced: one box may be a false hit or a part.
+        self.assertEqual([e["object"] for e in self.store.events() if e["kind"] == "object_found"], ["LAD-001"])
 
     def test_two_boxes_in_one_frame_are_two_objects_even_when_close(self):
         class TwoLadders:
@@ -165,6 +335,19 @@ class SurveyTest(Workspace):
             survey.feed(frame("pair", (0.0, 0.0, 0.0), float(stamp), depth=3.0))
         self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("LAD-001", 3), ("LAD-002", 3)])
         self.assertLess(math.dist(self.objects.get("LAD-001").position, self.objects.get("LAD-002").position), 1.5)
+
+    def test_an_object_seen_only_from_far_away_is_not_placed(self):
+        """Beyond MAX_RANGE the depth camera's error is larger than the margin footprints are matched
+        with: such sightings would split objects. A ladder seen from 14 m makes nothing; from 6 m it does."""
+        class OneLadder:
+            def detect(self, frame):
+                return [Detection("ladder", [450, 400, 550, 623], 0.9)]  # 3 m tall at 14 m, 1.3 m at 6 m
+        survey = Survey(OneLadder(), self.objects, self.keyframes, self.store, CALIBRATION, interval=0)
+        for stamp in range(4):
+            survey.feed(frame("far", (0.0, 0.0, 0.0), float(stamp), depth=14.0))
+        self.assertEqual(self.objects.all(), [])
+        survey.feed(frame("near", (0.0, 0.0, 0.0), 10.0, depth=6.0))
+        self.assertEqual([o.id for o in self.objects.all()], ["LAD-001"])
 
     def test_overlapping_boxes_of_one_kind_are_one_detection(self):
         class Stutter:
@@ -262,6 +445,113 @@ class SurveyTest(Workspace):
         self.assertEqual(survey.tidy(), {})
         self.assertEqual(len(self.objects.all()), 2)
 
+    def test_a_wide_object_seen_from_its_side_and_its_front_is_one_object(self):
+        """An A-frame 1.5 m long: its visible faces from two directions lie 0.8 m apart, beyond any
+        radius that keeps nearby ladders apart. Their footprints touch."""
+        ladder = [rectangle(5.0, 5.0, 1.5, 0.5)]
+        survey = Survey(Rendered(), self.objects, self.keyframes, self.store, CALIBRATION, interval=0)
+        for stamp, side in enumerate((0, 0, 0, 2, 2, 2)):
+            survey.feed(rendered("a", facing((5.0, 5.0), side, 3.0), ladder, float(stamp)))
+        self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("LAD-001", 6)])
+        position = self.objects.get("LAD-001").position
+        self.assertTrue(4.25 <= position[0] <= 5.75 and 4.75 <= position[1] <= 5.3, position)
+
+    def test_ladders_a_metre_apart_seen_one_at_a_time_stay_two(self):
+        left, right = rectangle(5.0, 5.0, 0.3, 1.0), rectangle(5.0, 7.0, 0.3, 1.0)
+        survey = Survey(Rendered(), self.objects, self.keyframes, self.store, CALIBRATION, interval=0)
+        for stamp in range(3):
+            survey.feed(rendered("left", facing((5.0, 5.0), 0, 3.0), [left], float(stamp)))
+        for stamp in range(3, 6):
+            survey.feed(rendered("right", facing((5.0, 7.0), 0, 3.0), [right], float(stamp)))
+        self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("LAD-001", 3), ("LAD-002", 3)])
+        self.assertEqual(self.survey.tidy(), {})
+
+    def test_touching_footprints_in_one_frame_are_two_objects_and_tracks_keep_them_apart(self):
+        pair = [rectangle(5.0, 4.8, 0.3, 0.3), rectangle(5.0, 5.2, 0.3, 0.3)]
+        survey = Survey(Rendered(tracks=[1, 2]), self.objects, self.keyframes, self.store, CALIBRATION, interval=0)
+        for stamp in range(3):
+            survey.feed(rendered("pair", facing((5.0, 5.0), 0, 3.0), pair, float(stamp)))
+        survey.detector = Rendered(tracks=[2])  # now only the second, the tracker still knows it
+        for stamp in range(3, 6):
+            survey.feed(rendered("one", facing((5.0, 5.0), 0, 3.0), pair[1:], float(stamp)))
+        self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("LAD-001", 3), ("LAD-002", 6)])
+        self.assertEqual(survey.tidy(), {})
+
+    def test_stray_cells_do_not_grow_a_footprint_over_many_sightings(self):
+        from ultron.pipeline.objects import footprint
+        body = [[i, j] for i in range(10, 13) for j in range(0, 5)]
+        for stamp in range(200):  # every tenth view adds a stray cell twice, wandering off
+            stray = [[13 + stamp // 20, 0]] if stamp % 10 < 2 else []
+            self.objects.observe(Sighting(Detection("ladder", CENTRE), (1.15, 0.2), 3.0, cells=body + stray), float(stamp))
+        cells = footprint(self.objects.get("LAD-001"))
+        self.assertEqual(sorted(map(tuple, cells.tolist())), sorted(map(tuple, body)))
+
+    def test_a_merged_object_brings_its_footprint_and_frees_no_id_for_reuse(self):
+        def sighting(x, cells):
+            return Sighting(Detection("ladder", CENTRE), (x, 0.0), 3.0, cells=cells)
+        first = [[i, j] for i in range(10, 13) for j in range(0, 5)]
+        for stamp in range(6):
+            self.objects.observe(sighting(1.15, first), float(stamp))
+        fragment = self.objects.observe(sighting(1.5, [[15, 2], [16, 2]]), 7.0)  # beside it, seen in a frame of its own
+        far = self.objects.observe(sighting(9.0, [[90, 0], [90, 1]]), 8.0)
+        self.assertEqual((fragment.id, far.id), ("LAD-001", "LAD-002"))  # within the margin: the same ladder
+        self.objects.update("LAD-001", cells={})  # forget the footprint: the next one starts its own
+        self.objects._objects["LAD-003"] = self.objects._objects.pop("LAD-002")
+        self.objects._objects["LAD-003"].id = "LAD-003"
+        new = self.objects.observe(sighting(20.0, [[200, 0]]), 9.0)
+        self.assertNotIn(new.id, ("LAD-001", "LAD-003"))
+
+    def posted_events(self):
+        """Event types and asset ids the dashboard would receive from this workspace's store."""
+        from ultron.protocol.publish import Publisher
+        posted = []
+
+        def post(path, body=None, raw=None):
+            if path == "/api/events":
+                posted.append((body["type"], body["asset_id"], body["data"].get("note")))
+            return 201, ""
+        self.store.subscribe(Publisher(self.store, post, "PATROL-1", "site-a", log=lambda *_: None).on_event)
+        return posted
+
+    def test_a_part_boxed_beside_the_whole_never_reaches_the_dashboard(self):
+        posted = self.posted_events()
+
+        class Halves:
+            def detect(self, frame):
+                whole = [Detection("ladder", [300, 200, 600, 800], 0.9, track=1)]
+                # The half box is tracked for four frames: enough sightings, but a fragment of the whole.
+                return whole + ([Detection("ladder", [560, 200, 640, 800], 0.6, track=2)] if 10 <= frame.stamp < 14 else [])
+        survey = Survey(Halves(), self.objects, self.keyframes, self.store, CALIBRATION, interval=0)
+        for stamp in range(20):
+            survey.feed(frame("x", (0.0, 0.0, 0.0), float(stamp), depth=3.0))
+        views = len(self.keyframes.for_object("LAD-001")) + len(self.keyframes.for_object("LAD-002"))
+        self.assertEqual(survey.tidy(), {"LAD-002": "LAD-001"})
+        self.assertEqual([(kind, asset) for kind, asset, _ in posted if kind.startswith("OBJECT_")], [("OBJECT_FOUND", "LAD-001")])
+        self.assertFalse(any("LAD-002" in (note or "") for _, _, note in posted))
+        self.assertEqual(len(self.keyframes.for_object("LAD-001")), views)  # the part's views joined the whole
+
+    def test_an_announced_object_keeps_its_id_when_a_better_seen_one_is_folded_into_it(self):
+        posted = self.posted_events()
+        for stamp in range(3):
+            self.see("ladder", (5.0, 5.0), 0, 3.0, float(stamp))       # announced as LAD-001
+        for stamp in range(3, 23):
+            self.see("ladder", (5.9, 5.0), 0, 3.0, float(stamp))       # 0.9 m on, seen far more often
+        self.assertEqual(self.survey.tidy(), {"LAD-002": "LAD-001"})
+        self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("LAD-001", 23)])
+        self.assertEqual([(kind, asset) for kind, asset, _ in posted if kind.startswith("OBJECT_")], [("OBJECT_FOUND", "LAD-001")])
+
+    def test_a_merge_of_an_announced_object_is_forwarded(self):
+        posted = self.posted_events()
+        for stamp in range(20):
+            self.see("ladder", (5.0, 5.0), 0, 3.0, float(stamp))
+        for stamp in range(20, 23):
+            self.see("ladder", (5.0, 6.2), 0, 3.0, float(stamp))       # a fragment seen three times
+        self.objects.update("LAD-002", sightings=4)                    # ... before the strong one had a footprint to tell
+        self.survey.announced.add("LAD-002")
+        self.store.emit("object_found", object="LAD-002", object_kind="ladder")
+        self.assertEqual(self.survey.tidy(), {"LAD-002": "LAD-001"})
+        self.assertIn(("OBJECT_MERGED", "LAD-002"), [(kind, asset) for kind, asset, _ in posted])
+
     def test_a_stopped_survey_resumes_from_disk(self):
         self.see("ladder", (5.0, 5.0), 0, 3.0)
         resumed = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), self.store, CALIBRATION, interval=0)
@@ -287,6 +577,289 @@ class SurveyTest(Workspace):
                 raise RuntimeError("model crashed")
         Survey(Broken(), self.objects, self.keyframes, self.store, interval=0).feed(frame("ladder"))
         self.assertEqual(self.store.events()[-1]["message"], "model crashed")
+
+
+class TwinsTest(unittest.TestCase):
+    """Two identical ladders 0.3 m apart, once seen together (so known to be two)."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.objects = ObjectMap(folder.name)
+
+    @staticmethod
+    def sighting(first_i, shift=0):
+        """A ladder covering 0.5 m x 1 m of floor from cell (first_i, 100), moved `shift` cells along x."""
+        cells = [[i + shift, j] for i in range(first_i, first_i + 5) for j in range(100, 110)]
+        return Sighting(Detection("ladder", [400, 200, 600, 800], 0.9), (((first_i + 2.5 + shift) * CELL), 10.5), 3.0,
+                        cells=cells)
+
+    def test_a_twin_seen_alone_is_matched_to_the_one_it_lies_on(self):
+        for stamp in range(10):  # both in view together
+            left = self.objects.observe(self.sighting(100), stamp)
+            right = self.objects.observe(self.sighting(108), stamp, exclude={left.id})
+            self.objects.seen_together([left.id, right.id])
+        self.assertEqual((left.id, right.id), ("LAD-001", "LAD-002"))
+        # Seen together from further away, each picked up a few cells of the other (as on the
+        # simulated yard): now their footprints overlap, though thinly where they overlap.
+        for one, other in (("LAD-001", 108), ("LAD-002", 100)):
+            cells = dict(self.objects.get(one).cells)
+            cells.update({f"{i},{j}": 2 for i in range(other, other + 5) for j in range(100, 110)})
+            self.objects.update(one, cells=cells)
+        # Alone, and 0.1 m off as depth noise puts it: within reach of both, but on the right one.
+        self.assertEqual(self.objects.observe(self.sighting(108, shift=-1), 20).id, "LAD-002")
+        self.assertEqual(self.objects.observe(self.sighting(100, shift=1), 21).id, "LAD-001")
+        # Halfway between them nothing says which: neither, and no third ladder.
+        self.assertIsNone(self.objects.observe(self.sighting(104), 22))
+        self.assertEqual(len(self.objects.all()), 2)
+
+
+class SiteMapTest(unittest.TestCase):
+    """One object map per site and map: a second patrol re-observes what the first one found."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.ladder, self.extinguisher = [rectangle(5.0, 5.0, 1.5, 0.5)], [rectangle(8.0, 2.0, 0.3, 0.3)]
+
+    def patrol(self, run, stamps, sides, map_id="hall-v1", pose_frame="map"):
+        """One run: its own store (events, mission), the shared object map, a fresh tracker."""
+        from ultron.pipeline.__main__ import object_folder
+        import argparse
+        args = argparse.Namespace(map_id=map_id, map=None, sites=str(self.root / "sites"), site="hall",
+                                  data=str(self.root / run))
+        folder = object_folder(args)
+        store = Store(self.root / run)
+        survey = Survey(Rendered(tracks=[1]), ObjectMap(folder), KeyframeStore(folder), store,
+                        CALIBRATION, interval=0, map_id=map_id)
+        for stamp, side in zip(stamps, sides):
+            seen = rendered("a", facing((5.0, 5.0), side, 3.0), self.ladder, float(stamp))
+            seen.pose_frame = pose_frame
+            survey.feed(seen)
+        survey.tidy()
+        return survey, store
+
+    def test_a_second_patrol_on_the_same_map_finds_the_same_object_under_the_same_id(self):
+        first, _ = self.patrol("run-1", range(4), [0, 0, 1, 1])
+        second, store = self.patrol("run-2", range(100, 104), [2, 2, 3, 3])  # other directions, other start
+        self.assertEqual([(o.id, o.sightings) for o in second.objects.all()], [("LAD-001", 8)])
+        # Each patrol is its own mission on the dashboard, so each announces what it saw. One stored
+        # object cannot line a patrol up, so it is reported when the survey settles.
+        found = [e for e in store.events(limit=None) if e["kind"] == "object_found"]
+        self.assertEqual([(e["object"], e["sightings"]) for e in found], [("LAD-001", 8)])
+        self.assertFalse(any(e["kind"].startswith("localisation_") for e in store.events(limit=None)))
+        self.assertTrue((self.root / "sites" / "hall" / "hall-v1" / "objects.json").is_file())
+
+    def test_each_patrol_inspects_what_it_saw_again(self):
+        def inspect(survey, store, mission):
+            Inspection(survey.objects, survey.keyframes, FormVlm(), store, survey, Passive(), mission=mission,
+                       by_section=False).run()
+            return [e["object"] for e in store.events(limit=None) if e["kind"] == "inspecting"]
+        first, store = self.patrol("run-1", range(4), [0, 0, 1, 1])
+        self.assertEqual(inspect(first, store, "run-1"), ["LAD-001"])
+        second, store = self.patrol("run-2", range(100, 104), [2, 2, 3, 3])
+        self.assertEqual(inspect(second, store, "run-2"), ["LAD-001"])
+        third, store = self.patrol("run-3", [], [])  # saw nothing: nothing to inspect from old frames
+        self.assertEqual(inspect(third, store, "run-3"), [])
+        self.assertEqual(third.objects.get("LAD-001").result["mission"], "run-2")
+
+    def test_without_a_map_id_each_run_keeps_its_own_objects(self):
+        self.patrol("run-1", range(4), [0, 0, 1, 1], map_id=None)
+        second, _ = self.patrol("run-2", range(100, 104), [2, 2, 3, 3], map_id=None)
+        self.assertEqual([(o.id, o.sightings) for o in second.objects.all()], [("LAD-001", 4)])
+
+    def test_a_known_object_this_patrol_does_not_see_is_not_reported(self):
+        self.patrol("run-1", range(4), [0, 0, 1, 1])
+        second, store = self.patrol("run-2", [], [])
+        self.assertEqual([e for e in store.events(limit=None) if e["kind"] == "object_found"], [])
+
+    def test_odometry_poses_on_a_shared_map_are_reported(self):
+        _, store = self.patrol("run-1", range(4), [0, 0, 1, 1], pose_frame="odometry")
+        self.assertEqual([e["kind"] for e in store.events(limit=None)].count("localisation_unconfirmed"), 1)
+
+    def test_the_map_id_comes_from_the_saved_map(self):
+        from ultron.pipeline.__main__ import object_folder
+        import argparse, json
+        saved = self.root / "map"
+        saved.mkdir()
+        (saved / "map_meta.json").write_text(json.dumps({"map_id": "ctrl-hall", "map_version": 3}))
+        args = argparse.Namespace(map_id=None, map=str(saved), sites="sites", site="hall", data="run")
+        self.assertEqual(object_folder(args), Path("sites/hall/ctrl-hall-v3"))
+        self.assertEqual(object_folder(argparse.Namespace(map_id=None, map=None, sites="s", site="h", data="run")), Path("run"))
+
+
+class AnchoringTest(unittest.TestCase):
+    """A later patrol on a shared map is lined up with the objects stored by an earlier one."""
+    LADDER, LEFT, RIGHT, NEW = (5.0, 5.0), (8.0, 2.0), (2.0, 8.0), (8.0, 8.0)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.folder = self.root / "sites" / "hall" / "hall-v1"
+
+    def shapes(self, moved=None):
+        places = [self.LADDER, self.LEFT, self.RIGHT, self.NEW]
+        if moved:
+            places[1] = moved
+        # Index 4: a wall 0.35 m behind RIGHT as the robot looks at it; nothing the detector finds.
+        return ([rectangle(*self.LADDER, 1.5, 0.5)] + [rectangle(x, y, 0.3, 0.3) for x, y in places[1:]]
+                + [rectangle(self.RIGHT[0] + 0.35, self.RIGHT[1], 0.1, 4.0)],
+                ["ladder", "fire_extinguisher", "fire_extinguisher", "fire_extinguisher", None])
+
+    def patrol(self, run, targets, error=(0.0, 0.0, 0.0), moved=None, new=True, gone=(), missed=(), wall=False):
+        """Look at each target from three nearby directions; the robot believes it stands where
+        `error` (angle, dx, dy about the origin) puts it. The new object exists from run 2 on."""
+        from ultron.pipeline.anchor import apply
+        shapes, kinds = self.shapes(moved)
+        present = [n for n in (range(4) if new and run != "run-1" else range(3)) if n not in gone] + [4] * wall
+        store = Store(self.root / run)
+        survey = Survey(Rendered(kinds=kinds, missed=(*missed, 4)), ObjectMap(self.folder), KeyframeStore(self.folder),
+                        store, CALIBRATION, interval=0, map_id="hall-v1")
+        stamp = 0.0
+        for target in targets:
+            for side in (3, 4, 5) * 2:
+                true = facing(target, side, 2.5)
+                believed = (*apply(error, true[:2]), true[2] + error[0])
+                seen = rendered("a", believed, [], stamp)
+                seen.depth, seen.outlines = render(true, [shapes[n] if n in present else [] for n in range(5)])
+                survey.feed(seen)
+                stamp += 1.0
+        merged = survey.tidy()
+        return survey, store, merged
+
+    def events(self, store, kind):
+        return [e for e in store.events(limit=None) if e["kind"] == kind]
+
+    def first_patrol(self):
+        self.patrol("run-1", [self.LADDER, self.LEFT, self.RIGHT])
+        objects = ObjectMap(self.folder).all()
+        self.assertEqual(sorted(o.id for o in objects), ["FEX-001", "FEX-002", "LAD-001"])
+        return {o.id: o.position for o in objects}
+
+    def test_a_patrol_found_off_in_the_middle_of_a_frame_drops_what_it_made(self):
+        """In one frame two new objects are seen from a pose that is off, then a stored one seen in
+        the same frame shows the robot is off: the new objects go, and the frame ends cleanly."""
+        from ultron.pipeline.anchor import apply
+        self.first_patrol()
+        new, error = (8.0, 4.6), (0.0, 0.0, 1.5)  # across the ladder; 2.6 m from LEFT: nothing stored it could be
+        shapes = [rectangle(*self.LADDER, 1.5, 0.5), rectangle(*new, 0.3, 0.3), rectangle(new[0] + 1.2, new[1], 0.3, 0.3),
+                  rectangle(*self.LEFT, 0.3, 0.3)]
+        store = Store(self.root / "run-2")
+        survey = Survey(Rendered(kinds=["ladder"] + ["fire_extinguisher"] * 3), ObjectMap(self.folder),
+                        KeyframeStore(self.folder), store, CALIBRATION, interval=0, map_id="hall-v1")
+        stamp = 0.0
+        for target, sides in ((self.LADDER, (3, 4, 5) * 2), ((8.5, 3.3), (4,) * 4)):  # then all three in view
+            for side in sides:
+                true = facing(target, side, 2.5)
+                seen = rendered("a", (*apply(error, true[:2]), true[2]), [], stamp)
+                seen.depth, seen.outlines = render(true, shapes)
+                survey.feed(seen)
+                stamp += 1.0
+        survey.tidy()
+        self.assertEqual(len(self.events(store, "localisation_suspect")), 1)
+        self.assertEqual(sorted(o.id for o in survey.objects.all()), ["FEX-001", "FEX-002", "LAD-001"])
+        self.assertEqual(self.events(store, "object_found"), [])  # not even the stored ones it re-saw
+
+    def test_a_drifted_patrol_is_lined_up_and_places_a_new_object_where_it_is(self):
+        before = self.first_patrol()
+        error = (math.radians(3.0), 0.3, -0.2)
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.RIGHT, self.LADDER, self.NEW], error)
+        self.assertEqual(len(self.events(store, "localisation_anchored")), 1)
+        self.assertEqual(self.events(store, "localisation_suspect"), [])
+        objects = {o.id: o for o in survey.objects.all()}
+        self.assertEqual(sorted(objects), ["FEX-001", "FEX-002", "FEX-003", "LAD-001"])
+        new = objects["FEX-003"].position
+        self.assertLess(math.dist(new, self.NEW), 0.25, new)          # uncorrected it would be about 0.7 m off
+        for object_id, position in before.items():
+            self.assertLess(math.dist(objects[object_id].position, position), 0.25, object_id)
+
+    def test_a_patrol_far_off_its_map_creates_and_merges_nothing(self):
+        before = self.first_patrol()
+        survey, store, merged = self.patrol("run-2", [self.LEFT, self.RIGHT, self.LADDER, self.NEW], (0.0, 1.5, 0.0))
+        suspect = self.events(store, "localisation_suspect")
+        self.assertEqual(len(suspect), 1)
+        self.assertGreater(suspect[0]["shift"], 1.0)
+        self.assertEqual(merged, {})
+        self.assertEqual({o.id: o.position for o in survey.objects.all()}, before)
+
+    def test_two_stored_objects_that_disagree_make_no_decision(self):
+        """One of them moved, or the robot is off: two cannot tell which. Nothing is changed."""
+        before = self.first_patrol()
+        survey, store, merged = self.patrol("run-2", [self.LEFT, self.LADDER], moved=(8.0, 3.5), new=False)
+        self.assertEqual([e for e in store.events(limit=None) if e["kind"].startswith(("localisation", "object_moved"))], [])
+        self.assertEqual({o.id: o.position for o in survey.objects.all()}, before)
+
+    def test_an_object_moved_and_seen_first_is_told_from_a_robot_that_is_off(self):
+        """The extinguisher stands 1.5 m from its stored place and is the first thing seen; the two
+        other objects agree with each other: it moved, the robot is fine."""
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.LADDER, self.RIGHT, self.LEFT], moved=(8.0, 3.5), new=False)
+        self.assertEqual(self.events(store, "localisation_suspect"), [])
+        self.assertEqual(len(self.events(store, "localisation_anchored")), 1)
+        moved = self.events(store, "object_moved")
+        self.assertEqual([e["object"] for e in moved], ["FEX-001"])
+        self.assertLess(math.dist(moved[0]["seen_at"], (8.0, 3.5)), 0.3)
+        # After the move is known, the extinguisher at its new place is an object of its own.
+        objects = {o.id: o for o in survey.objects.all()}
+        self.assertEqual(objects["FEX-001"].status, "MOVED")
+        self.assertTrue(any(o.status == "FOUND" and o.kind == "fire_extinguisher"
+                            and math.dist(o.position, (8.0, 3.5)) < 0.3 for o in objects.values()))
+
+    def test_an_object_taken_away_is_marked_moved_not_left_silently(self):
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.LADDER, self.RIGHT], new=False, gone=[2])
+        self.assertEqual([e["object"] for e in self.events(store, "object_moved")], ["FEX-002"])
+        self.assertEqual({o.id: o.status for o in survey.objects.all()},
+                         {"LAD-001": "FOUND", "FEX-001": "FOUND", "FEX-002": "MOVED"})
+        # ... and when it is back in its place, it is found again under its id.
+        survey, store, _ = self.patrol("run-3", [self.LEFT, self.LADDER, self.RIGHT], new=False)
+        self.assertEqual([e["object"] for e in self.events(store, "object_back")], ["FEX-002"])
+        self.assertEqual(len(survey.objects.all()), 3)
+        self.assertEqual(survey.objects.get("FEX-002").status, "FOUND")
+
+    def test_an_object_the_detector_misses_is_not_marked_moved_without_a_record_of_finding_it(self):
+        """Present (its place looks occupied) and missed, with too few earlier views to know the
+        detector finds it from these sides. With such a record, missing it would mean gone."""
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.LADDER, self.RIGHT], new=False, missed=[2])
+        self.assertEqual(self.events(store, "object_moved"), [])
+        self.assertEqual(survey.objects.get("FEX-002").status, "FOUND")
+
+    def test_an_object_taken_from_in_front_of_a_wall_is_marked_moved(self):
+        """The wall stands where the extinguisher stood: its place never looks empty. Found in
+        every clear view from these sides on two patrols, then in none from three places: gone."""
+        self.first_patrol()
+        self.patrol("run-1b", [self.LEFT, self.LADDER, self.RIGHT, self.RIGHT], new=False)
+        sides = ObjectMap(self.folder).get("FEX-002").sides
+        self.assertTrue(sides and all(views == detected >= 5 for views, detected in sides.values()), sides)
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.LADDER, self.RIGHT, self.RIGHT], new=False,
+                                       gone=[2], wall=True)
+        moved = self.events(store, "object_moved")
+        self.assertEqual([(e["object"], e["reason"]) for e in moved], [("FEX-002", "not detected in clear view")])
+        self.assertEqual(survey.objects.get("FEX-001").status, "FOUND")
+
+    def test_a_wall_backed_object_seen_once_is_not_marked_moved(self):
+        """Too few earlier views to know the detector finds it: not finding it says nothing."""
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.LEFT, self.LADDER, self.RIGHT, self.RIGHT], new=False,
+                                       gone=[2], wall=True)
+        self.assertEqual(self.events(store, "object_moved"), [])
+
+    def test_nothing_is_marked_moved_before_the_patrol_is_lined_up(self):
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.RIGHT, self.LEFT], new=False, gone=[2])
+        self.assertEqual(self.events(store, "object_moved"), [])  # one landmark seen before the empty place
+
+    def test_the_same_patrol_again_lines_up_without_correction(self):
+        self.first_patrol()
+        survey, store, _ = self.patrol("run-2", [self.LADDER, self.LEFT, self.RIGHT], new=False)
+        anchored = self.events(store, "localisation_anchored")
+        self.assertEqual(len(anchored), 1)
+        # A 0.3 m object seen from one side lies up to half its size from its stored middle.
+        self.assertLess(anchored[0]["shift"], 0.15)
+        self.assertEqual(len(survey.objects.all()), 3)
 
 
 class Opinion:
@@ -391,6 +964,93 @@ class VerifyTest(Workspace):
         self.see("ladder", (5.0, 5.0), 0, 3.0)
         self.survey.tidy()
         self.assertEqual(self.opinion.asked, [])
+
+
+class SweepTest(Workspace):
+    """The vision-model sweep adds what the fast detector missed, and nothing else."""
+
+    class VisionModel:
+        """Sweep detector stand-in: sees an extinguisher in the middle of every frame it is shown."""
+
+        def __init__(self):
+            self.shown = []
+
+        def detect(self, frame):
+            self.shown.append(frame.name)
+            return [Detection("fire_extinguisher", sized_box("fire_extinguisher", 3.0), 0.8)]
+
+    def swept_survey(self, verdict="fire_extinguisher"):
+        from ultron.pipeline.sweep import Sweep
+        from ultron.pipeline.verify import Verifier
+        self.model = self.VisionModel()
+        self.survey = Survey(SeesEverything(), self.objects, self.keyframes, self.store, CALIBRATION, interval=0,
+                             verifier=Verifier(Opinion({}, verdict)), sweep=Sweep(self.model))
+
+    def look(self, name, sides, target=(5.0, 5.0)):
+        for stamp, side in enumerate(sides):
+            self.survey.feed(frame(f"{name}-{side}", facing(target, side, 3.0), float(stamp), depth=3.0))
+
+    def sweep_event(self):
+        return next(e for e in self.store.events(limit=None) if e["kind"] == "vision_sweep")
+
+    def test_an_object_the_detector_missed_is_added_when_two_sweep_frames_agree(self):
+        self.swept_survey()
+        self.look("nothing", (0, 2))  # the fast detector finds nothing in these frames
+        self.survey.tidy()
+        [added] = self.objects.all()
+        self.assertEqual((added.id, added.sightings, added.verified), ("FEX-001", 2, True))
+        self.assertAlmostEqual(added.position[0], 5.0, delta=0.3)
+        self.assertAlmostEqual(added.position[1], 5.0, delta=0.3)
+        self.assertEqual(self.sweep_event()["added"], ["FEX-001"])
+        self.assertIn("FEX-001", [e["object"] for e in self.store.events(limit=None) if e["kind"] == "object_found"])
+        self.assertEqual([o.id for o in self.objects.pending()], ["FEX-001"])  # verified: it gets inspected
+
+    def test_frames_from_one_place_are_one_look(self):
+        self.swept_survey()
+        self.look("nothing", (0, 0, 0))
+        self.survey.tidy()
+        self.assertEqual(self.model.shown, ["nothing-0"])
+        self.assertEqual(self.objects.all(), [])
+        self.assertEqual([c["kind"] for c in self.sweep_event()["unconfirmed"]], ["fire_extinguisher"])
+
+    def test_a_box_the_detector_also_drew_adds_nothing(self):
+        self.swept_survey()
+        self.look("fire_extinguisher", (0, 2, 4))
+        self.survey.tidy()
+        self.assertEqual([(o.id, o.sightings) for o in self.objects.all()], [("FEX-001", 3)])
+        self.assertEqual(self.sweep_event()["added"], [])
+
+    def test_a_mapped_object_under_another_name_is_not_added(self):
+        self.swept_survey(verdict="fire_hydrant")
+        self.look("fire_hydrant", (0, 1, 7))  # the cabinet is mapped; the model calls it an extinguisher
+        self.survey.sweep.taken = [(f, [], fut) for f, _, fut in self.survey.sweep.taken]
+        self.survey.tidy()
+        self.assertEqual([o.kind for o in self.objects.all()], ["fire_hydrant"])
+
+    def test_an_object_the_vision_model_rejects_is_not_announced(self):
+        self.swept_survey(verdict="none")
+        self.look("nothing", (0, 2))
+        self.survey.tidy()
+        self.assertEqual([o.status for o in self.objects.all()], ["REJECTED"])
+        self.assertNotIn("object_found", [e["kind"] for e in self.store.events(limit=None)])
+
+    def test_a_known_object_the_detector_missed_counts_as_seen(self):
+        self.swept_survey()
+        self.look("fire_extinguisher", (0, 1, 7))
+        self.survey.seen_now.clear()  # as if found in an earlier patrol
+        self.survey.sweep.taken = [(f, [], fut) for f, _, fut in self.survey.sweep.taken]  # ... and missed now
+        self.survey.tidy()
+        self.assertEqual([o.id for o in self.objects.all()], ["FEX-001"])
+        self.assertEqual(self.sweep_event()["confirmed"], ["FEX-001"])
+        self.assertTrue(self.survey.seen_now.get("FEX-001"))
+
+    def test_no_answer_from_the_vision_model_changes_nothing(self):
+        self.swept_survey()
+        self.model.detect = unittest.mock.Mock(side_effect=OSError("offline"))
+        self.look("nothing", (0, 2))
+        self.survey.tidy()
+        self.assertEqual(self.objects.all(), [])
+        self.assertEqual(self.sweep_event()["failed"], 2)
 
 
 class CalibrateTest(unittest.TestCase):
@@ -680,6 +1340,25 @@ class DetectorTest(unittest.TestCase):
         found = VlmDetector(Vlm()).detect(frame("a"))
         self.assertEqual([(d.kind, d.score) for d in found], [("ladder", 0.9)])
 
+    def exported(self, names):
+        """A YoloDetector around an exported model whose classes are `names` (no ultralytics needed)."""
+        detector = YoloDetector.__new__(YoloDetector)
+        detector.exported, detector.model = True, unittest.mock.Mock(names=dict(enumerate(names)))
+        return detector
+
+    def test_an_exported_detector_maps_its_baked_prompts_back_to_kinds(self):
+        prompts = {"ladder": {"prompt": "ladder", "min_score": 0.3},
+                   "fire_extinguisher": {"prompt": "red fire extinguisher", "min_score": 0.5}}
+        detector = self.exported(["red fire extinguisher", "ladder"])
+        detector.use(prompts)
+        self.assertEqual((detector.kinds, detector.lowest), (["fire_extinguisher", "ladder"], 0.3))
+
+    def test_an_exported_detector_refuses_prompts_it_was_not_made_for(self):
+        detector = self.exported(["ladder", "fire extinguisher"])
+        with self.assertRaisesRegex(ValueError, "export it again"):
+            detector.use({"ladder": {"prompt": "ladder", "min_score": 0.3},
+                          "fire_extinguisher": {"prompt": "red fire extinguisher", "min_score": 0.5}})
+
     def test_replay_detector(self):
         detector = ReplayDetector({"a": [{"kind": "ladder", "box": CENTRE}]})
         self.assertEqual((len(detector.detect(frame("a"))), detector.detect(frame("b"))), (1, []))
@@ -702,7 +1381,7 @@ class NavigatorTest(unittest.TestCase):
     def test_goal_is_posted_and_polled_until_it_ends(self):
         accepted = {"seq": 4, "status": "ACCEPTED"}
         self.assertTrue(self.navigator([accepted, accepted, {"seq": 4, "status": "SUCCEEDED"}]).go_to(self.REQUEST))
-        self.assertEqual(self.posted, {"x": 3.0, "y": 1.0, "yaw": 1.57})
+        self.assertEqual(self.posted, {"x": 3.0, "y": 1.0, "yaw": 1.57, "by": "pipeline"})
         self.assertFalse(self.navigator([{"seq": 4, "status": "FAILED"}]).go_to(self.REQUEST))
 
     def test_replaced_goal_timeout_and_disabled_goals_all_fail(self):

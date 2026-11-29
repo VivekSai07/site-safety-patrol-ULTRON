@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Fast DDS defaults (built-in UDP and shared-memory transports), as a file: compose always sets
+     FASTRTPS_DEFAULT_PROFILES_FILE, and an empty one makes Fast DDS print an error on every start. Replace it
+     with the robot's own profile if its drivers use one (FASTRTPS_DEFAULT_PROFILES_FILE=... scripts/robot.sh up). -->
+<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
+    <participant profile_name="ultron_default" is_default_profile="true">
+        <rtps/>
+    </participant>
+</profiles>

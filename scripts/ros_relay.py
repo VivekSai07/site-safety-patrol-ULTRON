@@ -6,7 +6,10 @@ Run where the robot's ROS 2 topics are visible (Humble or Jazzy), in a shell wit
     python3 scripts/ros_relay.py --to GPU_MACHINE:5600
 
 It needs only rclpy, tf2_ros and numpy. It subscribes and sends; it never publishes a topic,
-calls a service or commands the robot. On the other end: `python -m ultron.pipeline patrol
+calls a service or commands the robot. With `--record DIR` it also starts `ros2 bag record`
+(`ultron.recording`) as a separate, lower-priority process that writes a bag of the robot's
+topics on this machine; the recorder only subscribes (rosbag2 itself announces split events on
+/events/write_split), and if it fails the relay carries on. On the other end: `python -m ultron.pipeline patrol
 --source relay:5600`. Topic defaults are those of the hackathon B2's recordings.
 
 Each colour frame goes out with the newest depth image, both cameras' intrinsics, the
@@ -15,6 +18,7 @@ localisation publishes one. While TF has no pose, lidar clouds are forwarded too
 pipeline can compute odometry itself.
 """
 import argparse
+import logging
 import math
 import socket
 import sys
@@ -33,7 +37,8 @@ from rclpy.time import Time
 from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 from tf2_ros import Buffer, TransformException, TransformListener
 
-from ultron.protocol.relay_wire import cloud_message, frame_message
+from ultron.protocol.relay_wire import cloud_message, frame_message, thin
+from ultron.recording import add_arguments as add_record_arguments, recorder_from_args
 
 MAX_DEPTH_AGE = 0.1  # seconds: an older depth image is not sent with a colour frame
 
@@ -55,6 +60,8 @@ class Relay(Node):
         self.args, self.socket = args, None
         self.color_k = self.depth_k = self.depth = self.depth_stamp = self.depth_frame = None
         self.extrinsics, self.last_sent, self.sent, self.pose_seen = None, 0.0, 0, False
+        self.last_map_cloud = -1e9
+        self.pending = None  # a colour image whose depth has not arrived yet
         self.tf = Buffer()
         self.listener = TransformListener(self.tf, self)
         self.create_subscription(CameraInfo, args.color_info, lambda m: setattr(self, "color_k", self.intrinsics(m)), qos_profile_sensor_data)
@@ -112,12 +119,19 @@ class Relay(Node):
         rows = np.frombuffer(message.data, np.uint16).reshape(message.height, message.step // 2)
         self.depth, self.depth_stamp = rows[:, :message.width], stamp_seconds(message.header)
         self.depth_frame = message.header.frame_id
+        pending, self.pending = self.pending, None
+        if pending is not None and abs(stamp_seconds(pending.header) - self.depth_stamp) <= MAX_DEPTH_AGE:
+            self.on_color(pending)  # its depth came after it (DDS does not keep order across topics)
 
     def on_color(self, message):
         stamp = stamp_seconds(message.header)
         if stamp - self.last_sent < 1 / self.args.rate or self.color_k is None or self.depth_k is None:
             return
-        if self.depth is None or abs(stamp - self.depth_stamp) > MAX_DEPTH_AGE or message.encoding not in ("rgb8", "bgr8"):
+        if message.encoding not in ("rgb8", "bgr8"):
+            return
+        if self.depth is None or abs(stamp - self.depth_stamp) > MAX_DEPTH_AGE:
+            if self.depth is None or stamp > self.depth_stamp:
+                self.pending = message  # wait for its depth image (one colour frame held at most)
             return
         pixels = np.frombuffer(message.data, np.uint8).reshape(message.height, message.step)
         pixels = pixels[:, :message.width * 3].reshape(message.height, message.width, 3)
@@ -128,15 +142,31 @@ class Relay(Node):
             self.last_sent, self.sent = stamp, self.sent + 1
 
     def on_cloud(self, message):
-        if self.pose_seen:
-            return  # localisation gives the pose: no need to ship clouds
+        stamp = stamp_seconds(message.header)
+        if self.pose_seen and (not self.args.map_cloud_rate or stamp - self.last_map_cloud < 1.0 / self.args.map_cloud_rate):
+            return  # localisation gives the pose: clouds only now and then, for discovery
         offsets = {field.name: field.offset for field in message.fields}
         if not {"x", "y", "z"} <= set(offsets) or (offsets["y"], offsets["z"]) != (offsets["x"] + 4, offsets["x"] + 8):
             self.get_logger().warn("point cloud without consecutive float32 x, y, z: not forwarded", once=True)
             return
         cloud = np.frombuffer(message.data, np.uint8).reshape(-1, message.point_step)
         points = np.ascontiguousarray(cloud[:, offsets["x"]:offsets["x"] + 12]).view(np.float32).reshape(-1, 3)
-        self.send(cloud_message(stamp_seconds(message.header), points[np.isfinite(points).all(axis=1)]))
+        points = points[np.isfinite(points).all(axis=1)]
+        if not self.pose_seen:
+            self.send(cloud_message(stamp, points))  # for lidar odometry on the other side
+            return
+        # In the map, for discovery (a ladder lying on the floor): within reach, thinned to 5 cm.
+        try:
+            t = self.tf.lookup_transform(self.args.map_frame, message.header.frame_id, Time(), Duration(seconds=0.0)).transform
+        except TransformException as error:
+            self.get_logger().warn(f"no TF {self.args.map_frame} <- {message.header.frame_id}: {error}",
+                                   throttle_duration_sec=10.0)
+            return
+        self.last_map_cloud = stamp
+        near = points[np.hypot(points[:, 0], points[:, 1]) <= self.args.map_cloud_reach]
+        rotation = rotation_matrix(t.rotation)
+        moved = near @ rotation.T + np.array([t.translation.x, t.translation.y, t.translation.z])
+        self.send(cloud_message(stamp, thin(moved), frame="map"))
 
 
 def main():
@@ -147,10 +177,22 @@ def main():
     parser.add_argument("--color-info", default="/camera_depth/head/color/camera_info")
     parser.add_argument("--depth", default="/camera_depth/head/depth/image_rect_raw")
     parser.add_argument("--depth-info", default="/camera_depth/head/depth/camera_info")
-    parser.add_argument("--cloud", default="/scan_cloud", help="lidar cloud for odometry; empty to disable")
+    parser.add_argument("--cloud", default="/scan_cloud",
+                        help="lidar cloud: for odometry without a TF pose, else for discovery; empty to disable")
+    parser.add_argument("--map-cloud-rate", type=float, default=2.0,
+                        help="clouds per second sent in the map frame once TF has a pose (0: none)")
+    parser.add_argument("--map-cloud-reach", type=float, default=8.0, help="metres around the lidar sent in them")
     parser.add_argument("--map-frame", default="map")
     parser.add_argument("--base-frame", default="base_link")
+    parser.add_argument("--record", metavar="DIR", default=None,
+                        help="also record a ROS 2 bag into DIR/<time>/ (on this machine's disk)")
+    add_record_arguments(parser, prefix="record-")
     args, ros_args = parser.parse_known_args()
+    recorder = None
+    if args.record:  # before rclpy starts its threads: the recorder is a forked child
+        logging.basicConfig(level=logging.INFO, format="[recorder] %(levelname)s %(message)s")
+        recorder = recorder_from_args(args.record, args, prefix="record_")
+        recorder.start()
     rclpy.init(args=ros_args)
     node = Relay(args)
     try:
@@ -158,6 +200,8 @@ def main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
+        if recorder is not None:
+            recorder.stop()
         node.destroy_node()
         rclpy.try_shutdown()
 
