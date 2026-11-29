@@ -110,6 +110,7 @@ nothing an earlier mission inspected (it still inspects stored objects never ins
 | `calibrate.py` | Chooses detector prompt and threshold per kind, judged by the vision model | run on the real recording |
 | `verify.py` | Vision model confirms, relabels or rejects each object | run on the real recording |
 | `sweep.py` | Vision-model sweep: frames from distinct places are sent to the vision model for every catalogued object; what YOLOE missed is added when two frames agree | real recording (ladders switched off in YOLOE: both recovered); simulated yard |
+| `history.py`, `recall.py` | One line per patrol (`history.jsonl`: what each patrol made of every object, its path); questions answered from the object map with evidence (dashboard Ask tab, [ASK.md](ASK.md)) | two real hall patrols; unit tests |
 
 `ultron.protocol` (the earlier reader) supplies frames, sources, the vision client, the ladder
 form and rules, the ladder store and the dashboard publisher.

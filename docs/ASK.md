@@ -18,7 +18,8 @@ question ──▶ kinds (keywords; the model only if none match) ──▶ retr
 | Patrol record | `pipeline/history.py` | One line per patrol in `history.jsonl` next to `objects.json`: every object with what this patrol made of it (`new`, `seen`, `moved`, `back`, `not_seen`), the keyframes it added, the checklist it read, and the robot's path (what was covered) |
 | Question to kinds | `recall.plan` | fire: extinguisher, hose cabinet/hydrant, alarm; injuries: first-aid kit (ladders as context); ladder; a kind named directly; "what changed" |
 | Retrieval | `recall.facts` | Objects of those kinds with position, first/last patrol, state in the latest patrol, moves, checklist rows; kinds not found with how many patrols, frames and metres looked |
-| Answer | `recall.ask` | The vision model writes 2 to 5 sentences and evidence points from the facts and up to 6 photos. Ids it was not given are dropped; "covered / partly / not covered" is counted, not taken from the model. Without a model, or when it fails, a template writes the same facts |
+| Answer | `recall.ask` | The evidence points are always the template's checked lines (object, place, first and last patrol with time, latest state, open checklist rows; absent kinds with patrols, frames and metres looked). The vision model only rewrites the summary from those lines and up to 6 photos; a summary naming an object it was not given or calling the site safe is dropped for the template's. "Covered / partly / not covered" is counted, never the model's word |
+| Running patrol | `history-live.json` | Rewritten every 5 s and on each object event while a patrol runs, read as the latest patrol: a question asked mid-patrol already sees what it found |
 
 This is the part of STaR that fits: objects anchored in the map, each with its keyframes and its
 patrol timeline, retrieved by kind, time and place. There is no embedding search: five kinds and
@@ -41,6 +42,36 @@ pipeline's (config/vlm.env, `OPENAI_API_KEY`, or `OPENAI_BASE_URL` for a local O
 API: `POST /api/ask {"question", "lang"?, "site"?}`, `GET /api/memory`,
 `GET /api/memory/{map}/keyframes/{id}.jpg`, `GET /api/memory/{map}/evidence/{object}/{file}`.
 
-## Measured
+Questions can be linked: `/?tab=ask&q=Is%20the%20site%20safe%20against%20fire%3F` asks on opening.
 
-See "Real hall recording" below; numbers are from runs on `rosbag2_2026_11_28-00_48_42`.
+## Measured on the real hall recording
+
+Two patrols of `rosbag2_2026_11_28-00_48_42` on one stored map (`--site hall --map-id hall-v1`,
+`patrol --navigator passive`, YOLOE 11l, Qwen3-VL 8B on the lab server; script
+`~/ultron-work/chat/hall.sh`). HALL-1 has the hose cabinet hidden (its YOLOE threshold forced to
+0.99, sweep off), HALL-2 runs normally: the cabinet "appears" in HALL-2, as when one is brought in.
+
+| | HALL-1 | HALL-2 |
+|---|---|---|
+| history line | FEX-001, LAD-001, LAD-002, ALM-001: `new` | the four `seen`; HYD-001 `new` (2 keyframes, checklist OFFEN) |
+| run time, peak memory | 132 s, 2.4 GB | 112 s, 2.5 GB |
+
+Questions after HALL-2 (dashboard `/api/ask`, answer by Qwen3-VL 8B, 0.7 to 1.4 s each):
+
+| Question | Coverage | What the answer says |
+|---|---|---|
+| Is the site safe against fire? | covered | FEX-001 (sticker unreadable, BS-2 open), ALM-001 in order, HYD-001 new in HALL-2 with its open row; first/last patrol and time for each; 3 photo cards and pins |
+| Are there safety measures for worker injuries? | not covered | no first-aid kit seen in 2 patrols (532 frames, 28.3 m walked); LAD-001/002 as fall-risk context with photos |
+| What changed since the last patrol? | (none) | "HALL-2 found 1 change(s)": HYD-001 new at (-5.8, -2.6) m. Written by the template: the model, asked, added a door "left open" and other things not in the facts |
+| Ist die Baustelle gegen Feuer gesichert? / Gibt es Vorkehrungen für Verletzungen von Arbeitern? | as above | the same facts in German |
+
+Before the summary was restricted to the checked lines, Qwen3-VL 8B given the raw facts called
+HYD-001 "not found", invented a checklist row and mentioned an unconfirmed second alarm (2
+sightings): that design was dropped. With the restriction it still embellishes now and then
+("functional" for an alarm whose sheet says in order); the points under it are exact.
+
+Not measured: a real first-aid kit (no recording of one exists; detection of the kind is only
+shown in simulation), a hydrant carried into a room (the catalog describes a red wall cabinet with
+a hose; the vision check may reject a free-standing hydrant), and answers by gpt-6.1-terra (no key
+on this machine). The hose cabinet's checklist is the extinguisher sheet's BS rows, so its open row
+talks about extinguisher stickers: that is the pipeline's checklist mapping, not the Ask tab.

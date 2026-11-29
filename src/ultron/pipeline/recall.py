@@ -329,7 +329,9 @@ def ask(memory, question, site=None, vlm=None, lang=None):
                 "site": site, "patrols": []}
     found = facts(memory_map, query, lang)
     result, by = template(found, lang, query), "template"
-    if vlm is not None:  # the model writes the summary; the evidence points stay the checked facts
+    # The model writes the summary; the evidence points stay the checked facts. A change question's
+    # facts are a short exact list: there the 8B model only added things (hall recording), so not asked.
+    if vlm is not None and not query.changes:
         try:
             summary = _model_answer(vlm, memory_map, question, found, lang, result, query.changes)
             if summary:

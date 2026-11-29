@@ -168,7 +168,13 @@ class RecallTest(Patrols):
         self.assertTrue(answer["points"])
 
     def test_what_changed_lists_the_latest_patrols_changes(self):
-        answer = recall.ask(self.memory, "What changed since the last patrol?")
+        class Never:
+            model = "never"
+
+            def ask(self, *args, **kwargs):
+                raise AssertionError("change questions are answered without the model")
+        answer = recall.ask(self.memory, "What changed since the last patrol?", vlm=Never())
+        self.assertEqual("template", answer["by"])
         self.assertIn("P2", answer["answer"])
         texts = [p["text"] for p in answer["points"]]
         self.assertTrue(any("AID-001" in t and "new" in t for t in texts), texts)
