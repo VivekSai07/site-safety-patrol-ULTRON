@@ -91,6 +91,22 @@ def _mask(shape, outline):
     return np.asarray(mask, dtype=bool)
 
 
+def _mask_patch(shape, outline, margin=1):
+    """(row0, column0, mask) of a polygon (thousandths) rasterised like `_mask`, but only over its
+    bounding box plus `margin` pixels (clipped to the image); None when nothing of it is inside."""
+    height, width = shape
+    xs = [x * width / 1000 for x, _ in outline]
+    ys = [y * height / 1000 for _, y in outline]
+    c0, c1 = max(int(math.floor(min(xs))) - margin, 0), min(int(math.ceil(max(xs))) + margin + 1, width)
+    r0, r1 = max(int(math.floor(min(ys))) - margin, 0), min(int(math.ceil(max(ys))) + margin + 1, height)
+    if c1 <= c0 or r1 <= r0:
+        return None
+    mask = Image.new("1", (c1 - c0, r1 - r0))
+    ImageDraw.Draw(mask).polygon([(x - c0, y - r0) for x, y in zip(xs, ys)], fill=1)
+    mask = np.asarray(mask, dtype=bool)
+    return (r0, c0, mask) if mask.any() else None
+
+
 def _outline_range(depth, outline, keep=None):
     """Range to the object from the depth pixels inside its outline (and `keep`): the median of
     the depths around the nearest dense range that reaches across the outline."""
@@ -299,22 +315,21 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
     if polygon is None:
         return DepthPoints(reason="no outline")
     depth = np.asarray(depth, dtype=np.float32)
-    mask = _mask(depth.shape, polygon)
-    if not mask.any():
-        return DepthPoints(reason="outline outside the image")
-    rows_in, cols_in = np.nonzero(mask)
-    r0, r1, c0, c1 = rows_in.min(), rows_in.max() + 1, cols_in.min(), cols_in.max() + 1
     # Work on the outline's bounding box (plus a pixel for the neighbour tests): cheap at any image size.
-    pr0, pr1, pc0, pc1 = max(r0 - 1, 0), min(r1 + 1, depth.shape[0]), max(c0 - 1, 0), min(c1 + 1, depth.shape[1])
+    found = _mask_patch(depth.shape, polygon)
+    if found is None:
+        return DepthPoints(reason="outline outside the image")
+    pr0, pc0, inside = found
+    pr1, pc1 = pr0 + inside.shape[0], pc0 + inside.shape[1]
     patch = depth[pr0:pr1, pc0:pc1]
-    inside = mask[pr0:pr1, pc0:pc1]
     with np.errstate(invalid="ignore"):
         measured = np.isfinite(patch) & (patch > MIN_RANGE)
     if (measured & inside).sum() < MIN_POINTS:
         return DepthPoints(reason="no depth")
     plane = floor_plane(depth, calibration) if isinstance(floor, str) else floor
     if plane is not None and KINDS[kind].lying:
-        flat = lying_rays(depth, mask, calibration, plane)
+        rows, columns = np.nonzero(inside)
+        flat = lying_rays(depth, (rows + pr0, columns + pc0), calibration, plane)
         if flat is not None:
             return flat
     z = np.where(measured, patch, np.nan)
@@ -359,7 +374,7 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
     return DepthPoints(np.stack([x, y, zz], axis=1), weights, distance, "; ".join(reasons), False, rows, columns)
 
 
-def lying_rays(depth, mask, calibration, plane):
+def lying_rays(depth, mask, calibration, plane):  # mask: HxW bool, or (rows, columns) of its pixels
     """DepthPoints of an object lying flat on the floor, or None when the mask says otherwise.
 
     The mask must stay below the horizon and (almost) nothing measured in it may stand higher than
@@ -371,7 +386,7 @@ def lying_rays(depth, mask, calibration, plane):
     without depth fall back to the plane. The range is the median depth of the points. The extra
     attribute `top` is the 95th percentile height over the floor of the measured pixels."""
     a, b, c = plane
-    rows, columns = np.nonzero(mask)
+    rows, columns = mask if isinstance(mask, tuple) else np.nonzero(mask)
     if rows.size < MIN_POINTS:
         return None
     u = (columns + 0.5) * calibration.width / depth.shape[1]
