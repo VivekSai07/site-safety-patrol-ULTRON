@@ -104,3 +104,12 @@ def test_absence_without_view_check_is_not_missing():
     for k in range(10):
         tr.update([], 2.0 + k)
     assert tr.candidates[a].state == NEW
+
+
+def test_identity_backend_objectmap_writes_no_lad_ids_and_om_registry_keeps_them():
+    import pytest
+    from ultron_b2_perception.registry_store import identity_registry_path
+    assert identity_registry_path('objectmap', '/tmp/registry.sqlite') == ''
+    assert identity_registry_path('om_registry', '/tmp/registry.sqlite') == '/tmp/registry.sqlite'
+    with pytest.raises(ValueError):
+        identity_registry_path('both', '/tmp/registry.sqlite')

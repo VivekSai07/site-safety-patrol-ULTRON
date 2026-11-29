@@ -3,6 +3,11 @@
 The registry schema is unchanged. Asset rows use ``map_version = "<map_id>@<map_version>"``.
 The tracker decides association; this module only records its decisions, so an AMBIGUOUS
 candidate is stored as its own asset (state ``REID_AMBIGUOUS``) and never merged.
+
+Identity backend (tracker parameter ``identity_backend``): ``objectmap`` (default) leaves long-term ladder
+identity (LAD IDs across patrols, moved/missing) to the team pipeline's ObjectMap (``ultron.pipeline``), so
+the tracker writes no assets; ``om_registry`` keeps this module's LAD IDs in the legacy SQLite registry.
+Only one of them may assign IDs in a run.
 """
 import math
 import os
@@ -13,6 +18,16 @@ from .ultron_path import ensure_ultron_importable
 STATE_TO_REGISTRY = {NEW: 'NEW', MATCHED: 'ACTIVE', AMBIGUOUS: 'REID_AMBIGUOUS', MISSING: 'MISSING_OBSERVED'}
 REGISTRY_TO_STATE = {'NEW': MATCHED, 'ACTIVE': MATCHED, 'REIDENTIFIED': MATCHED, 'REID_AMBIGUOUS': AMBIGUOUS,
                      'MISSING_OBSERVED': MISSING, 'MISSING_EXPECTED': MATCHED}
+
+
+IDENTITY_BACKENDS = ('objectmap', 'om_registry')
+
+
+def identity_registry_path(backend, memory_db):
+    """SQLite path the tracker may write LAD IDs to: ``memory_db`` for om_registry, '' for objectmap."""
+    if backend not in IDENTITY_BACKENDS:
+        raise ValueError(f'identity_backend must be one of {IDENTITY_BACKENDS}, not {backend!r}')
+    return memory_db if backend == 'om_registry' else ''
 
 
 def map_key(map_id, map_version):
