@@ -1,0 +1,5 @@
+lidar_voxel_m: 0.01
+tsdf_voxel_m: 0.01
+tsdf_frame_step: 1
+poisson_depth: 11
+gs: {scale: 1.0, max_keyframes: 400, iters: 30000}

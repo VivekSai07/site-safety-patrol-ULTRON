@@ -1,0 +1,7 @@
+services:
+  py:  {build: {context: .., dockerfile: docker/py.Dockerfile}, volumes: ["../..:/repo", "${RECON_BAGS:-/mnt/ultron}:/bags:ro", "${RECON_OUT:-/mnt/OM/recon_out}:/out"], working_dir: /repo}
+  gs:
+    build: {context: .., dockerfile: docker/gs.Dockerfile}
+    volumes: ["${RECON_OUT:-/mnt/OM/recon_out}:/out"]
+    deploy: {resources: {reservations: {devices: [{driver: nvidia, count: all, capabilities: [gpu]}]}}}
+  ros:  {build: {context: .., dockerfile: docker/ros.Dockerfile}, network_mode: host, volumes: ["${RECON_OUT:-/mnt/OM/recon_out}:/out"]}

@@ -1,0 +1,8 @@
+numpy==2.5.5
+scipy
+rosbags
+open3d==0.20.0
+opencv-python-headless
+kiss-icp==1.3.0
+matplotlib
+pyarrow

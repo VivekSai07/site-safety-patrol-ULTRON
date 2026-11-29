@@ -1,0 +1,4 @@
+# bag registry: add the two upcoming bags here, then `make all BAG=<name>`
+all_20261128_214907: {streams: [lidar, imu, rgb, depth, tf_static], dur_s: 271}
+bag01:               {streams: [lidar, imu, rgb, depth, tf_static, odom, map], dur_s: 541}
+patrol_20261129_051438: {streams: [lidar, imu, rgb], dur_s: 263, note: "no depth, no tf_static"}
