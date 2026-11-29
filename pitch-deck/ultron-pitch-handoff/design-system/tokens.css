@@ -1,0 +1,28 @@
+/* ULTRON design tokens, generated from tokens.json */
+:root {
+  --primary: #3e5c76;
+  --primary-dark: #2b4257;
+  --primary-light: #a9bdd0;
+  --primary-tint: #dce4eb;
+  --ink: #17191c;
+  --ink-raised: #272a2f;
+  --concrete: #f2f0eb;
+  --paper: #ffffff;
+  --hairline: #d9d5cc;
+  --steel: #585c62;
+  --steel-light: #a3a7ad;
+  --status-stop: #d2321e;
+  --status-check: #e0700f;
+  --status-ok: #1f7a4d;
+  --live: #6aa6e0;
+  --space-1: 8px;
+  --space-2: 16px;
+  --space-4: 32px;
+  --space-8: 64px;
+  --radius-0: 0px;
+  --radius-sm: 4px;
+  --radius-pill: 999px;
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-sans: "Barlow", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}

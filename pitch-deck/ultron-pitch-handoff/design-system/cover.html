@@ -1,0 +1,60 @@
+<!-- @dsCard height=288 -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; background: var(--concrete); }
+  .cover { position: relative; width: 960px; height: 288px; overflow: hidden; background: var(--concrete); }
+  .cover svg { position: absolute; inset: 0; }
+  .brand { fill: var(--primary); }
+  .stripe { fill: var(--primary-dark); }
+  .ink { fill: var(--ink); }
+  .tint { fill: var(--hairline); }
+  .stop { fill: var(--status-stop); }
+  .live { fill: var(--live); }
+  .sq { rx: var(--radius-0); }
+  .text { position: absolute; left: 48px; bottom: 40px; max-width: 440px; }
+  .name { font-family: var(--font-display); font-weight: 700; font-size: 120px; line-height: .92; letter-spacing: -1px; color: var(--ink); margin: 0; }
+  .tag { font-family: var(--font-sans); font-size: 14px; line-height: 20px; color: var(--steel); margin: 16px 0 0; }
+</style>
+</head>
+<body>
+<div class="cover">
+  <svg viewBox="0 0 960 288" width="960" height="288" aria-hidden="true">
+    <!--
+      blocks: primary 256x288 slab (space-4 x8 by full height), ink 192x160, hairline tint 128x128, status-stop 64x64, live 64x64 (space-8 squares)
+      arrangement: one tall steel-blue slab bleeding top and bottom, ink and satellites stacked flush to its right, bleeding off the right edge
+      pattern: stripes, loud/bold poster row - the README names primary-dark-on-primary 45deg stripes at space-4 pitch as the one pattern, the mark of a construction site
+      scales: stripe pitch space-4 (32px), stripe width space-2 (16px), band height 96 (space-4 x3), corners radius-0
+    -->
+    <defs><clipPath id="band"><rect x="512" y="192" width="256" height="96"/></clipPath></defs>
+    <rect class="brand sq" x="512" y="0" width="256" height="288"/>
+    <g clip-path="url(#band)" class="stripe">
+      <polygon points="416,288 432,288 528,192 512,192"/>
+      <polygon points="448,288 464,288 560,192 544,192"/>
+      <polygon points="480,288 496,288 592,192 576,192"/>
+      <polygon points="512,288 528,288 624,192 608,192"/>
+      <polygon points="544,288 560,288 656,192 640,192"/>
+      <polygon points="576,288 592,288 688,192 672,192"/>
+      <polygon points="608,288 624,288 720,192 704,192"/>
+      <polygon points="640,288 656,288 752,192 736,192"/>
+      <polygon points="672,288 688,288 784,192 768,192"/>
+      <polygon points="704,288 720,288 816,192 800,192"/>
+      <polygon points="736,288 752,288 848,192 832,192"/>
+      <polygon points="768,288 784,288 880,192 864,192"/>
+    </g>
+    <rect class="ink sq" x="768" y="0" width="192" height="160"/>
+    <rect class="tint sq" x="768" y="160" width="128" height="128"/>
+    <rect class="stop sq" x="896" y="160" width="64" height="64"/>
+    <rect class="live sq" x="896" y="224" width="64" height="64"/>
+  </svg>
+  <div class="text">
+    <h1 class="name">ULTRON</h1>
+    <p class="tag">Site safety, seen live. Plain words, clear status, proof on every point.</p>
+  </div>
+</div>
+</body>
+</html>
