@@ -24,11 +24,15 @@ found.rows, found.columns  # the depth pixels the points came from
 T_base_cam = load_camera_mount("config/robot/camera_mount.json")  # 4x4, optical -> robot base
 ```
 
-- **Real depth needs `apply_camera_config`.** It sets `calibration.range_bias` (the D455's long
-  reading on thin bars, below) and `calibration.mount`. A plain `Calibration`, for example from
-  `bag.calibration` or `frame.camera`, carries neither. In that case the points come out
-  *uncorrected*: 13 cm long at 4-5 m and 25 cm long at 5-6 m (the "uncorrected" rows below). The
-  correction applies only to `THIN_KINDS` (ladder). Simulated depth must stay uncorrected.
+- **Real depth needs the camera config.** It sets `calibration.range_bias` (the D455's long
+  reading on thin bars, below) and `calibration.mount`. Real sources load it **by default**:
+  `bag.calibration`, the cameras on `bag.frames` and the `relay` source wrap their `Calibration` in
+  `depth_points.robot_camera`, which applies `config/robot/camera_mount.json`
+  (`ULTRON_CAMERA_CONFIG=FILE` points elsewhere, `ULTRON_CAMERA_CONFIG=none` turns it off).
+  Simulated sources (`sim:`) are never touched. A `Calibration` built by hand carries neither,
+  so call `apply_camera_config` yourself. Without it the points come out *uncorrected*: 13 cm long
+  at 4-5 m and 25 cm long at 5-6 m (the "uncorrected" rows below). The correction applies only to
+  `THIN_KINDS` (ladder).
 - `outline` takes what `Detection.outline` holds: `[[x, y], ...]` in thousandths of the image.
   A box `[x0, y0, x1, y1]` also works, and then `reason` says "box only".
 - `floor` takes a cached plane from `floor_plane(depth, calibration)`. lift.py fits the plane
@@ -37,8 +41,10 @@ T_base_cam = load_camera_mount("config/robot/camera_mount.json")  # 4x4, optical
   on. It takes **2.1 ms median per detection** (p90 3.7 ms, single thread, Ryzen 9950X; 3.1 ms
   median under load). The floor plane adds 1.1 ms once per frame. A Jetson Orin core is roughly
   3-4 times slower.
-- Pipeline: `--camera-mount config/robot/camera_mount.json` applies the config. lift then places
-  depth points through the mount (`lift._cells`) instead of a level camera at the pose.
+- Pipeline: real sources (`bag:`, `relay`) get the config by default (above). `--camera-mount FILE`
+  uses another file, and also applies to a `--calibration` file or a simulated source.
+  `--camera-mount none` turns it off. lift then places depth points through the mount
+  (`lift._cells`) instead of a level camera at the pose.
 
 ## Algorithm
 
@@ -224,6 +230,32 @@ to pass 1 1.5-2.0 cm. They are forgiving. Moving pass 2 by a known 10 cm only ra
 almost at the lidar, so the mount matters mainly for pitch and height. Without it, lift still
 places points about right.
 
+## End to end: the hall replay against origin/main
+
+`python -m ultron.pipeline survey --source bag:B1,rate=8 --calibration bag:B1 --detector yolo:WEIGHTS
+--interval 0 --no-verify`, YOLOE at imgsz 640. The branch was merged with origin/main 37fc3ca first.
+
+| | origin/main | branch, config off | branch, default (config on) |
+|---|---|---|---|
+| objects | FEX-001, LAD-001, LAD-002, ALM-001, HYD-001 | same | same |
+| sightings | 19 / 53 / 91 / 28 / 32 | same | same |
+| LAD-001 (ladder B) footprint cells | 252 | 229 | 190 |
+| LAD-002 (ladder A) footprint cells | 196 | 180 | 169 |
+| LAD-001 position | (-4.40, -1.95) | | (-4.24, -1.95) |
+| FEX-001 position | (-1.49, -5.13) | | (-1.54, -5.19) |
+| footprint cells off lidar structure (all objects) | 12 | | 1 |
+
+Association is unchanged: the same objects, each with the same number of sightings. The ladder
+footprints get thinner. Nearly every cell of every footprint lies on or next to a 10 cm cell that
+the lidar sees as structure (0.55-1.8 m high, whole bag, KISS-ICP poses). On main, LAD-002 has 10
+cells off structure (95 %); on the branch it has 1 (99 %). The default run is identical to an
+explicit `--camera-mount config/robot/camera_mount.json`.
+
+Full suite after the merge: `python3 -m unittest discover -s tests` runs 693 tests with 3 errors and
+119 skipped. The 3 errors (test_model_safety, test_patrol_assessment,
+test_patrol_dashboard_integration: mujoco, fastapi and pydantic are missing) are identical on
+origin/main, which runs 677 tests.
+
 ## Failure modes left
 
 1. **A ladder in front crossing the outline.** On the hall recording, ladder B seen behind
@@ -245,6 +277,12 @@ places points about right.
 7. **The range-bias correction is an empirical fit** (k·z³) for this D455 on aluminium ladders.
    It is limited to `THIN_KINDS` and lives in the camera config, not in code. Solid objects read
    only +5 to +9 cm long at 4-6 m and stay uncorrected.
+8. **One config for every real recording.** The mount was fitted on the hall recording (B2 with
+   its lidar). The ladderWithSticker recording fits 8 cm further left (sd 3.6 cm). Default loading
+   applies the hall mount to every bag and to the relay. A remounted camera needs a new
+   `depth_eval.py extrinsic` + `mount` run.
+9. **bag.LidarOdometry drifts** 0.31 m between the hall's two passes; deskewed KISS-ICP drifts
+   0.06 m. The eval uses KISS-ICP; the pipeline's odometry is unchanged.
 
 Pictures under `runs/depth_eval/` (not committed):
 
