@@ -21,6 +21,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/robot_session.sh"
 usage() { sed -n 2,19p "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 parse_args usage "$@"
 [[ -z $name ]] || die "--name belongs to mapping.sh / explore.sh"
+[[ -z $world ]] || die "--world belongs to explore.sh --standin (navigation uses --map)"
 map=${map:-latest}
 [[ $map =~ ^[A-Za-z0-9._-]+$ ]] || die "--map is a name under runs/maps/"
 dir="$RUNS/maps/$map"

@@ -10,7 +10,7 @@ REPO="$(dirname "$SCRIPTS")"
 RUNS="${ULTRON_RUNS_DIR:-$REPO/runs}"
 PORT="${DASHBOARD_PORT:-8000}"
 
-motion=0 operator='' rc_ok=0 estop_ok=0 zone_ok=0 sim_time=0 standin=0 save=1 name='' map='' pose=''
+motion=0 operator='' rc_ok=0 estop_ok=0 zone_ok=0 sim_time=0 standin=0 save=1 name='' map='' pose='' world=''
 
 die() { echo "$*" >&2; exit 2; }
 
@@ -25,6 +25,7 @@ parse_args() {  # parse_args USAGE_FUNCTION "$@"
             --confirm-clear-zone) zone_ok=1 ;;
             --bag-test) sim_time=1 ;;
             --standin) standin=1 ;;
+            --world) world=${2:?--world NAME}; shift ;;
             --no-save) save=0 ;;
             --name) name=${2:?--name NAME}; shift ;;
             --map) map=${2:?--map NAME}; shift ;;

@@ -110,9 +110,11 @@ if [[ $DRIVES == 1 && ${ULTRON_MOTION:-0} == 1 ]]; then
     else
         log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
     fi
-elif [[ $MODE == nav && ${ULTRON_STANDIN:-0} == 1 ]]; then
-    # no robot: a stand-in B2 on the saved map follows /cmd_vel and publishes the lidar (refuses the robot network)
-    run standin python scripts/robot/standin_robot.py --map "$ULTRON_MAP" --pose "${ULTRON_MAP_POSE:-0.0,0.0,0.0}" \
+elif [[ ($MODE == nav || $MODE == auto) && ${ULTRON_STANDIN:-0} == 1 ]]; then
+    # no robot: a stand-in B2 follows /cmd_vel in a world made of a saved map (nav: the map it localises on;
+    # auto: ULTRON_STANDIN_WORLD, explored from an empty map) and publishes the lidar (refuses the robot network)
+    run standin python scripts/robot/standin_robot.py --map "${ULTRON_STANDIN_WORLD:-$ULTRON_MAP}" \
+        --pose "${ULTRON_MAP_POSE:-0.0,0.0,0.0}" \
         --cloud "${CLOUD_TOPIC:-/scan_cloud}" --log "$LOGS/standin_poses.csv"
 elif [[ $DRIVES == 1 ]]; then
     log "$MODE without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"

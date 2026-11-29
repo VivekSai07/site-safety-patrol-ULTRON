@@ -63,6 +63,57 @@ together. The reported 424 total, 422 passes, 58 skips and two errors cannot
 describe a single run. Missing imports block the affected checks until the
 rerun. Check branch-specific ROS packages separately before running SLAM.
 
+### Robot container image on the Jetson
+
+The robot scripts (`scripts/mapping.sh`, `navigation.sh`, `explore.sh`) run in the
+`ultron-robot:humble` container. The `docker-deploy` branch adds the Unitree SDKs,
+which the motion bridge needs. The repository is mounted into the container and
+is not part of the image. The Jetson therefore needs both the image and a
+checkout of the branch under test.
+
+**The image must be arm64.** The Jetson Orin is arm64 (aarch64), and the x86
+image built on the team laptop cannot run on it. Do not copy the x86 image.
+Get an arm64 image one of two ways. **Decided 2026-11-29: way A, built on the Jetson.**
+
+| Way | Where it is built | Time | Needs |
+|---|---|---|---|
+| A. On the Jetson | `scripts/robot.sh build` on the Jetson | 30-60 min | JetPack 6 (L4T R36), internet on the Jetson, about 30 GB free |
+| B. On the laptop, then copied | `scripts/robot.sh build-jetson` (QEMU emulation) | several hours | arm64 emulation once per boot, about 40 GB free on the laptop |
+
+For B, prepare the laptop and build:
+
+```bash
+docker run --privileged --rm tonistiigi/binfmt --install arm64   # once per boot
+scripts/robot.sh build-jetson                                    # -> ultron-robot:humble-arm64
+```
+
+Then copy the image over the Ethernet link without an intermediate file. Use
+the Jetson's user and address on the link:
+
+```bash
+docker save ultron-robot:humble-arm64 | gzip -1 | \
+  ssh USER@JETSON 'gunzip | docker load && docker tag ultron-robot:humble-arm64 ultron-robot:humble'
+```
+
+Then do the following on the Jetson:
+1. Copy the code. `git clone` or `git pull` the branch under test, or use
+   `rsync -a --exclude runs --exclude rosbags` over the same link. Copy `.env`
+   with the OpenAI key by hand (`chmod 600`).
+2. Run `scripts/robot.sh check`. It passes or fails each module and checks
+   that torch runs on the GPU. It needs the NVIDIA container runtime
+   (`docker info | grep -i runtime` lists `nvidia`).
+3. Record the image ID (`docker image inspect ultron-robot:humble -f '{{.Id}}'`),
+   the branch commit and the result of `check` in the session record.
+
+Neither copying the image nor `check` connects to the B2's control path. Both
+belong to P1 (offline preparation). Do not start `scripts/robot.sh up` on the
+robot network until D1 is approved.
+
+Status on 2026-11-29:
+- The `docker-deploy` x86 image passes IMAGE CHECK and runs map, auto and the
+  replay checks on the laptop.
+- The arm64 build has not been run on the Jetson or under emulation yet.
+
 ### Next-slot checklist from the 2026-11-28 session
 
 Before the slot, prepare the checkout for each branch and record its commit,

@@ -14,6 +14,9 @@ services:
         BASE: ${ULTRON_BASE:-ros:humble-ros-base}
         TORCH_INDEX: ${ULTRON_TORCH_INDEX:-https://download.pytorch.org/whl/cu128}
     container_name: ultron
+    # the repo's entrypoint, not the image's: an image built from another branch (docker-deploy, for the Jetson)
+    # still gets this branch's modes (nav)
+    entrypoint: ["/ultron/docker/robot/entrypoint.sh"]
     command: ["${ULTRON_MODE:-manual}"]
     network_mode: host
     ipc: host
@@ -59,4 +62,5 @@ services:
       ULTRON_MAP_POSE: ${ULTRON_MAP_POSE:-0.0,0.0,0.0} # mode nav: x,y,yaw where the robot starts in it
       ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}
       ULTRON_LOCALIZATION: ${ULTRON_LOCALIZATION:-team_kiss}   # team_kiss | om_mola | om_kiss | om_b2
-      ULTRON_STANDIN: ${ULTRON_STANDIN:-0}           # mode nav without the robot: scripts/robot/standin_robot.py
+      ULTRON_STANDIN: ${ULTRON_STANDIN:-0}           # nav / auto without the robot: scripts/robot/standin_robot.py
+      ULTRON_STANDIN_WORLD: ${ULTRON_STANDIN_WORLD:-} # auto + stand-in: the saved map it drives in (container path)

@@ -77,6 +77,13 @@ It is isolated on ROS domain 77, localhost only. The stand-in refuses any other 
 publishes a lidar topic. Without the OpenAI pipeline the launcher starts a dashboard mission itself, so the
 robot pose shows, and `scripts/robot/camera_frames.py` sends the camera images.
 
+**Exploration without the robot:** `scripts/explore.sh --standin --world MAP` (isolated network, as above) lets
+the stand-in explore the room of a saved map, starting from an empty map. Draw a no-cross line across each
+doorway first. On the recording `all_20261128_214907` it finished in 181 s, with "no frontiers left", 94 %
+of the room's floor mapped, and localisation within 3 cm (median) and 7.6 cm (worst) of the true pose. Without
+the door line, the robot left through the door into an area with almost no walls. Its estimate drifted 0.6 m,
+and the localisation gate stopped it, as intended.
+
 `scripts/robot.sh savemap NAME` saves the map of a running `map` or `auto` session by hand. Testing on a
 recording: `export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1`, add `--bag-test`, then `scripts/robot.sh play BAG`.
 
