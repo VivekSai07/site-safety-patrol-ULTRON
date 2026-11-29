@@ -2,17 +2,18 @@
    stays visible underneath) with a list or a detail inside. Tokens are OKLCH roles; dark is composed separately. */
 :root {
   --font: "Public Sans", -apple-system, system-ui, sans-serif;
-  --ground: oklch(0.94 0.006 250); --floor: oklch(0.995 0.001 250); --wall: oklch(0.80 0.008 250); --keepout: oklch(0.90 0.006 250);
-  --sheet: oklch(0.985 0.002 250 / 0.82); --sheet-solid: oklch(0.985 0.002 250); --tile: oklch(0.94 0.004 250); --tile-hover: oklch(0.91 0.005 250);
-  --line: oklch(0.2 0.01 250 / 0.09);
-  --text: oklch(0.21 0.01 250); --text-2: oklch(0.50 0.012 250);
+  /* Light: between sandal and cream. Warm beige ground, lighter cream sheet, warm brown-grey text. */
+  --ground: oklch(0.925 0.022 80); --floor: oklch(0.982 0.010 85); --wall: oklch(0.74 0.028 70); --keepout: oklch(0.885 0.024 78);
+  --sheet: oklch(0.972 0.014 85 / 0.86); --sheet-solid: oklch(0.972 0.014 85); --tile: oklch(0.932 0.018 80); --tile-hover: oklch(0.905 0.022 78);
+  --line: oklch(0.30 0.03 60 / 0.12);
+  --text: oklch(0.25 0.016 60); --text-2: oklch(0.49 0.022 65);
   --blue: oklch(0.58 0.19 255); --blue-text: oklch(0.50 0.18 255); --blue-soft: oklch(0.93 0.04 255);
   --red: oklch(0.60 0.22 28); --red-text: oklch(0.50 0.20 28); --red-soft: oklch(0.95 0.035 28);
   --amber: oklch(0.76 0.16 70); --amber-text: oklch(0.50 0.12 60); --amber-soft: oklch(0.96 0.05 85);
   --green: oklch(0.66 0.17 150); --green-text: oklch(0.46 0.12 150); --green-soft: oklch(0.95 0.04 150);
   --nogo: oklch(0.58 0.22 28);
-  --shadow: 0 10px 30px oklch(0.2 0.02 250 / 0.14), 0 2px 6px oklch(0.2 0.02 250 / 0.08);
-  --pin-shadow: drop-shadow(0 2px 3px oklch(0.2 0.02 250 / 0.30));
+  --shadow: 0 10px 30px oklch(0.30 0.04 60 / 0.14), 0 2px 6px oklch(0.30 0.04 60 / 0.08);
+  --pin-shadow: drop-shadow(0 2px 3px oklch(0.30 0.04 60 / 0.30));
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: light;
 }
