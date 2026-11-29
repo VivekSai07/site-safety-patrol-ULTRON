@@ -1,5 +1,9 @@
 # Verified-reference assessment diagnostic
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 The first real API runs completed but did not detect the seeded absent rung, including after a close-up. Preserve those misses. Do not coerce the model to label an ambiguous spacing pattern as damage.
 
 Add optional caller-verified intact design-reference images to the request builder. Require matching design ID, explicit verification/source, unique reference IDs, confined JPEG paths and hashes. Bind reference metadata and exact comparison policy into the evidence bundle only when references are supplied, preserving existing no-reference bundle IDs. Reference IDs must never qualify as current inspection evidence or current coverage. Keep all seven sections, schema, model settings and conservative verdict rules.

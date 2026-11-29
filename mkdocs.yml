@@ -49,8 +49,8 @@ nav:
       - Object map 3D: OBJECT_MAP_3D.md
       - Depth points: DEPTH_POINTS.md
       - Autonomous supervisor: AUTONOMOUS_SUPERVISOR.md
-      - Dashboard nav goals: dashboard_nav_goal.md
-      - Dashboard map rate: dashboard_map_rate.md
+      - Dashboard nav goals: DASHBOARD_NAV_GOAL.md
+      - Dashboard map rate: DASHBOARD_MAP_RATE.md
   - Perception:
       - Label reader: LABEL_READER.md
       - Checklist reader: PROTOCOL.md

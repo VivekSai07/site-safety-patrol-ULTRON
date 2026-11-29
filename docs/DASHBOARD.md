@@ -15,7 +15,7 @@ Use a trusted host and non-sensitive data; do not expose it on a shared LAN.
 - Goal sending is off unless started with `--goals`. The optional ROS bridge
   does **not** enforce simulation isolation and can send goals to a reachable
   real action server. Do not start it where hardware may be reachable. See
-  [dashboard_nav_goal.md](dashboard_nav_goal.md).
+  [DASHBOARD_NAV_GOAL.md](DASHBOARD_NAV_GOAL.md).
 - Planned: email all ladder reports to the site manager when the robot is back home.
 
 ## Run it

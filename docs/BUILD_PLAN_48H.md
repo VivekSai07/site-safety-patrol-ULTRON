@@ -1,5 +1,9 @@
 # Site Safety Patrol – 48h Build Plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Pipeline](PIPELINE.md).
+
+
 Nov 27, 2026 · @Aravind
 
 **Historical planning document; superseded where it conflicts with the

@@ -1,5 +1,9 @@
 # Attachments for the next Pass 7 review
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Hardware readiness](../HARDWARE_READINESS.md).
+
+
 Use files from one recorded team commit. The team and personal workspaces have
 separate histories; the personal repository records a team submodule pointer.
 Record `git rev-parse HEAD` in each repository and any uncommitted changes
@@ -18,7 +22,7 @@ Paths are relative to the team repository:
 5. `docs/DETECTION_WORLD_USAGE.md`, `docs/DETECTION_WORLD_SOURCES.md`,
    `docs/DETECTION_EVALUATION.md` and `docs/DETECTION_LABEL_BASELINE.md`
 6. `docs/API_PROMPTS.md`, `docs/DASHBOARD.md` and
-   `docs/dashboard_nav_goal.md`, plus `docs/ASSESSMENT_RUNBOOK.md`,
+   `docs/DASHBOARD_NAV_GOAL.md`, plus `docs/ASSESSMENT_RUNBOOK.md`,
    `docs/INSPECTION_PACK_DESIGN.md` and `docs/SITE_SAFETY.md`
 7. `docs/SOURCE_REVIEW.md`, `docs/ORGANIZER_ALIGNMENT.md`,
    `docs/VALIDATION.md`, `docs/SIM_TO_HARDWARE.md` and

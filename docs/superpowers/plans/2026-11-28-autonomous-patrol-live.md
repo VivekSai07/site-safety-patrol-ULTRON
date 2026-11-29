@@ -1,5 +1,9 @@
 # Autonomous Patrol + Live Dashboard Implementation Plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Patrol goals come from a coverage planner (no scripted route) with Sahil-compatible goal records, and a live tailer streams the running sim to Aravind's dashboard for an end-to-end site-manager view.

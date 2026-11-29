@@ -1,5 +1,9 @@
 # Weekend target architecture and team plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Pipeline](PIPELINE.md).
+
+
 Moved here from the README unchanged. It is the plan as written on 27 to 28 November, not a description of what runs; for that see the [README](../README.md), [PIPELINE.md](PIPELINE.md) and the [readiness matrix](HARDWARE_READINESS.md).
 
 ## Weekend target architecture

@@ -1,5 +1,9 @@
 # ULTRON v0.3 simulation extension
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 User-authorized scope: improve the existing simulation with SDK-shaped motion, candidate perception adapters, data export and mission intelligence; publish the source to the provided GitHub repository. Remain sim-only for this phase.
 
 - [x] Verify official B2 SportClient, Ultralytics open-vocabulary APIs, Qwen3-VL model interfaces and model/category limitations.

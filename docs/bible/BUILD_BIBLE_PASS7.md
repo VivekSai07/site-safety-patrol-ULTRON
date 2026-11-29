@@ -1,5 +1,9 @@
 # Site Safety Patrol: Build Bible, Pass 7
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Hardware readiness](../HARDWARE_READINESS.md).
+
+
 **Working team reference.** Team baseline `0b97edb` and the Pass 6 material
 remain historical comparison points. Team main at `79fb408` added a
 dashboard and versioned assessment prompt packs; `0e7eff6` added a separate

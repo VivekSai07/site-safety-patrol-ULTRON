@@ -1,5 +1,9 @@
 # Dashboard: what it still needs from the team
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Dashboard](DASHBOARD.md).
+
+
 Owner of the dashboard and `scripts/dashboard_bridge.py`: Aravind. Each item says who it is for, what
 the dashboard side already does, and what is missing. Tick an item off when the answer or change is in.
 Launch: `scripts/dashboard.sh demo` (simulated demo-site) or `scripts/dashboard.sh live` (robot).

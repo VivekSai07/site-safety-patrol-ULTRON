@@ -1,5 +1,9 @@
 # Model-Backed Safety Perception Implementation Plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 > Historical teammate planning record, not current operating authority. See
 > [Pass 7](../../bible/BUILD_BIBLE_PASS7.md) and [site-safety limits](../../SITE_SAFETY.md).
 > External uploads and hardware use require separate authorization.

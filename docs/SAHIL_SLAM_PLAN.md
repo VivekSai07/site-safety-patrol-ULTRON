@@ -1,5 +1,9 @@
 # Sahil: 2D lidar SLAM in simulation — phased plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Sahil validation record](SAHIL_VALIDATION.md).
+
+
 **Status:** plan, not evidence. Each phase is complete only when its acceptance checks have actually run and their results are recorded in `docs/SAHIL_VALIDATION.md`. Numeric thresholds below are simulation choices made before evaluation; they are not hardware settings.
 
 **Scope:** sensor-driven 2D SLAM (slam_toolbox) from a simulated RoboSense Helios-32 on the ULTRON MuJoCo B2, with ground truth kept only for evaluation. Nav2, semantic memory and coverage follow in a separate plan once Phase 4 passes. No hardware connection, no real robot topics and no command path to a robot are created here.

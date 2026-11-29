@@ -27,4 +27,4 @@ of isolation.
     python3 -m ultron.dashboard --goals
     python3 scripts/dashboard_bridge.py --ros-args -p base_frame:=base_link   # with ROS sourced
 
-Parameters: `dashboard_url`, `map_topic` (/map), `map_frame` (map), `base_frame` (base_link), `action_name` (navigate_to_pose), `pose_rate_hz` (5), `map_min_period_s` (2). A teammate reported a stand-in action-server check on ROS 2 Jazzy; the exact network isolation was not independently verified here. Real Nav2 and Humble remain untested. See [dashboard goal guidance](../../docs/dashboard_nav_goal.md).
+Parameters: `dashboard_url`, `map_topic` (/map), `map_frame` (map), `base_frame` (base_link), `action_name` (navigate_to_pose), `pose_rate_hz` (5), `map_min_period_s` (2). A teammate reported a stand-in action-server check on ROS 2 Jazzy; the exact network isolation was not independently verified here. Real Nav2 and Humble remain untested. See [dashboard goal guidance](../../docs/DASHBOARD_NAV_GOAL.md).

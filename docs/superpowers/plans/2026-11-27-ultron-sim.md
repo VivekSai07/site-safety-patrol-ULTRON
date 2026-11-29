@@ -1,5 +1,9 @@
 # ULTRON simulation proof of concept implementation plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 Goal: deliver the requested lightweight MuJoCo/RViz B2 workflow demonstration with Rerun export and spatial history.
 
 Scope: a simulation spike, authorized directly by the user's correction; native execution in the existing team repository. The repo directory is renamed ULTRON. No physical robot control or organizer contact.

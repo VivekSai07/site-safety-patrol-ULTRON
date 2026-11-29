@@ -1,5 +1,9 @@
 # Prompt: second reconciliation review of Build Bible Pass 7
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Hardware readiness](../HARDWARE_READINESS.md).
+
+
 You are the technical editor and integration reviewer for ULTRON's Unitree
 B2 site-safety patrol project. Review and propose a revision of
 `docs/bible/BUILD_BIBLE_PASS7.md`. This is a second review of **Pass 7**,

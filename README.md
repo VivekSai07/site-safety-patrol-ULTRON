@@ -180,7 +180,7 @@ Without a robot, run the same pipeline on a recorded bag: `--source bag:PATH,rat
 | `src/ultron/detection_world/`, `detection_*.py` | Synthetic detection worlds, box-level evaluation, label-first baseline | Om |
 | `src/site_safety_patrol/`, `scenarios/` | Earlier standard-library fixture demo, kept for reference | |
 
-Documents: [pipeline](docs/PIPELINE.md) · [hardware readiness](docs/HARDWARE_READINESS.md) · [dashboard](docs/DASHBOARD.md) · [navigation goals from the dashboard](docs/dashboard_nav_goal.md) · [autonomy handoff](docs/SAHIL_HANDOFF.md), [SLAM plan](docs/SAHIL_SLAM_PLAN.md) and [navigation plan](docs/SAHIL_NAV_PLAN.md) · [site safety sweep](docs/SITE_SAFETY.md) · [API prompt packs](docs/API_PROMPTS.md) · [weekend plan and team split as first written](docs/WEEKEND_PLAN.md).
+Documents: [pipeline](docs/PIPELINE.md) · [hardware readiness](docs/HARDWARE_READINESS.md) · [dashboard](docs/DASHBOARD.md) · [navigation goals from the dashboard](docs/DASHBOARD_NAV_GOAL.md) · [autonomy handoff](docs/SAHIL_HANDOFF.md), [SLAM plan](docs/SAHIL_SLAM_PLAN.md) and [navigation plan](docs/SAHIL_NAV_PLAN.md) · [site safety sweep](docs/SITE_SAFETY.md) · [API prompt packs](docs/API_PROMPTS.md) · [weekend plan and team split as first written](docs/WEEKEND_PLAN.md).
 
 ## Tests
 

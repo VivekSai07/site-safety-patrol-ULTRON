@@ -106,7 +106,7 @@ Implementation plans live in [superpowers/plans/](https://github.com/VivekSai07/
 [Weekend plan](WEEKEND_PLAN.md) · [Source review](SOURCE_REVIEW.md) · [Event handoff](EVENT_HANDOFF.md) ·
 [Organizer alignment](ORGANIZER_ALIGNMENT.md) · [Reconciliation pass 7](RECONCILIATION_PASS7.md) ·
 [Dashboard team TODO](DASHBOARD_TEAM_TODO.md) · [Dashboard import](DASHBOARD_IMPORT.md) ·
-[Map refresh rate](dashboard_map_rate.md) · [Nav goals](dashboard_nav_goal.md) · [Real-data shots](REAL_DATA_SHOTS.md)
+[Map refresh rate](DASHBOARD_MAP_RATE.md) · [Nav goals](DASHBOARD_NAV_GOAL.md) · [Real-data shots](REAL_DATA_SHOTS.md)
 
 ## Code quality
 

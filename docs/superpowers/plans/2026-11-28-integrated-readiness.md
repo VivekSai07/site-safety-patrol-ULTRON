@@ -1,5 +1,9 @@
 # Integrated simulation and hardware readiness
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Architecture](../../ARCHITECTURE.md).
+
+
 User requests live seven-section cloud assessment, frontend wiring and dynamic avoidance, with an honest hardware readiness audit. Existing full-system hardware gate remains in force; no robot connection is authorized.
 
 Design: preserve Sahil's ROS branch and navigation contract. The known-map kinematic demo emits immutable evidence-job manifests during inspection. A single bounded background worker in the live dashboard tailer validates the existing seven-section Responses schema and publishes evidence-linked results. Cloud errors/refusals become review; model findings never certify safe use. The patrol makes no cloud calls and continues independently. Partial 360 coverage is explicit. Dynamic occupancy snapshots in the same map/time basis are required before every guarded motion step; stale, invalid or intersecting observations stop motion. A bounded replan may route around a fresh obstacle. Simulation injection is labelled and is not lidar validation or an independent safety controller.

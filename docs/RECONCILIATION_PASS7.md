@@ -1,5 +1,9 @@
 # Pass 7 reconciliation: ULTRON and Om's plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Hardware readiness](HARDWARE_READINESS.md).
+
+
 This is the decision record for the [Pass 7 Build Bible](bible/BUILD_BIBLE_PASS7.md).
 The comparison baseline is team commit `0b97edb`; the changes on this branch
 are described separately below. Om's Pass 6 Bible and the eight-report

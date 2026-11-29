@@ -1,5 +1,9 @@
 # Sahil: Nav2 navigation in simulation — phased plan
 
+!!! note "Archive"
+    Historical planning document; current behaviour is in [Sahil validation record](SAHIL_VALIDATION.md).
+
+
 **Status:** plan, not evidence. Results go to `docs/SAHIL_VALIDATION.md`. Thresholds are simulation choices fixed before evaluation. Builds on the SLAM plan (map, slam_toolbox localization, `LocalizationState`). No hardware connection or real command path is created; all velocity output stays on `/ultron/sim/cmd_vel`.
 
 ## Architecture
