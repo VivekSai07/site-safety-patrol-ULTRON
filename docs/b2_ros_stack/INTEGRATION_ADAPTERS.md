@@ -1,16 +1,16 @@
 # Integration adapters: plugging the B2 ROS stack (`ros2_ws`) into the team runtime
 
 The team runtime (`scripts/robot.sh`, `ultron.pipeline`, dashboard) and Om's ROS 2 stack (`ros2_ws/`) overlap in
-localization, mapping, identity, close-up capture and label reading. Every overlapping block has a **contract**
-and a **selector**, so one implementation can replace the other without changing the rest.
+localization, mapping, identity, close-up capture and label reading. Overlapping blocks have selectors, but
+the integrations below remain experimental and do not yet establish an end-to-end inspection workflow.
 **Defaults keep the team behaviour.**
 
 | Block | Selector | Default (team) | Om's backend | Contract |
 |---|---|---|---|---|
 | Odometry + SLAM | `ULTRON_LOCALIZATION` (env, `scripts/robot/launch.sh`, `docker/robot/compose.yaml`) | `team_kiss`: `lidar_odometry.py` + `slam_toolbox` (`robot_nav.launch.py`) | `om_mola`, `om_kiss`, `om_b2` via `ultron_b2_bringup/launch/team_adapter.launch.py` | one publisher each of `/odom` (child `base_link`), `/scan`, `/map`, `/map_metadata`; TF `map→odom→base_link` |
-| Object identity (LAD ids) | tracker param `identity_backend` (`perception_sim.yaml`, `mission.launch.py`) | `objectmap`: `ultron.pipeline` ObjectMap assigns ids; tracker keeps only short-lived `CAND-####` | `om_registry`: legacy `memory.py` registry (0.65 m radius), for offline comparison | exactly one identity writer per run |
-| Detector into the pipeline | `--detector` | `yolo`, `vlm`, `replay:FILE` | `om_ros[:TOPIC][,oracle=1]` (`src/ultron/pipeline/om_ros.py`) | `detect(frame) -> [Detection(kind, box thousandths, score)]` |
-| Close-up views | `--navigator` | `operator`, `dashboard`, `contract` | `om_view` + `--map DIR` (`src/ultron/pipeline/om_view.py`) | `ViewRequest → ultron.navigation_goal/v1`; capture only when `REACHED` and settled |
+| Object identity (LAD ids) | bringup argument `identity_backend` or tracker parameter | `objectmap`: `ultron.pipeline` ObjectMap assigns ids; tracker keeps only short-lived `CAND-####` | `om_registry`: legacy `memory.py` registry (0.65 m radius), for offline comparison | exactly one identity writer per run |
+| Detector into the pipeline | `--detector` | `yolo`, `vlm`, `replay:FILE` | `om_ros[:TOPIC]` or `yolo+om_ros[:WEIGHTS]` | stamped detections in image-box thousandths; ObjectMap assigns identities |
+| Close-up views | `--navigator` | `operator`, `dashboard`, `contract` | `om_view` + `--map DIR` (`src/ultron/pipeline/om_view.py`), simulation only | `ViewRequest → ultron.navigation_goal/v1`; capture freshness is not guaranteed |
 | Label reading input | `python -m ultron.labels` | `--photos DIR` | `--objectmap runs/sites/SITE/MAP-ID [--max-photos 3]` | best keyframe per side first (pipeline `quality`), one vision-model call per photo |
 | Motion | `ULTRON_MOTION=1` | `scripts/b2_motion_bridge.py` (auto only) | none on the robot: `ultron_b2_control` is simulation-only | one `/cmd_vel` → robot path |
 
@@ -45,46 +45,72 @@ Tests: `ultron_b2_bringup/test/test_launch_structure.py` (`team_adapter` remaps)
 The default is `objectmap`. The tracker keeps `CAND-####` ids only, to approach and capture, and writes no LAD
 ids. Its detections reach the pipeline through the `om_ros` detector, and the ObjectMap matches floor
 footprints across patrols, anchors each patrol and reports moved or missing objects. `om_registry` restores the
-old registry writes into `memory.py`. Do not combine it with the ObjectMap in one run. Mission logic keys on
-`asset_id or candidate_id`, so it works with either backend.
+old registry writes into `memory.py`. Select it on the top-level ROS bringup with
+`identity_backend:=om_registry`, for example in an isolated simulation comparison.
+This does not disable a separately running pipeline's ObjectMap: do not run both identity writers together.
+That separation is an operational requirement, not an automatic preflight check. Mission logic keys on
+`asset_id or candidate_id`.
 
-## 3. Detector: `--detector om_ros`
+## 3. Detector: `om_ros` or `yolo+om_ros`
 
 ```bash
 source ros2_ws/install/setup.bash          # the pipeline process needs ultron_b2_interfaces
-ROS_DOMAIN_ID=0 python -m ultron.pipeline online --source relay:5600 \
-    --detector om_ros:/ultron/live/perception/ladder_detections --site SITE --map-id MAP
+ROS_DOMAIN_ID=71 ROS_LOCALHOST_ONLY=1 python -m ultron.pipeline survey --source relay:5600 \
+    --detector yolo+om_ros:LOCAL_WEIGHTS \
+    --om-ros-options /ultron/sim/perception/ladder_detections --no-verify --site SITE --map-id MAP
 ```
 
-Frames still come from `scripts/ros_relay.py`. A frame is matched to the `LadderDetectionArray` whose header
-stamp (the colour image stamp) is nearest, within 50 ms (`,tolerance=S`). The detector waits up to 0.3 s for a
-late array and otherwise reports no detections. Pixel boxes become thousandths. Labels map to catalog kinds
-(`ladder` for any label containing "ladder"). Simulation oracle detections (`is_oracle`) are dropped unless
-`,oracle=1` is set, which is for simulation tests only. Use the stack's domain: live 0, sim 71, replay 72.
+`om_ros` alone supplies only what the ROS detector publishes (currently ladders); it does not replace the
+team's other catalog detections. `yolo+om_ros` retains team YOLO detections and adds Om ladder detections;
+when Om evidence is unavailable it keeps the team results and counts `om_ros_unavailable`. This combination
+requires the team detector and its approved local weights; it has not yet been validated on the real bag.
+
+The relay and detector must subscribe to the **same colour image and timestamp**. Their defaults differ:
+the relay uses `/camera_depth/head/color/image_raw`, while the namespaced Om detector defaults to
+`/ultron/sim/sensors/cam_head/color/image_raw` in simulation. Configure the relay's `--color` (and matching
+camera-info/depth topics), or remap the detector, to the actual same camera. The detector also needs the
+latched `perception/ladder_detector/status` from the same node; missing, unavailable or ambiguous provenance
+is rejected, even for an empty array. Status and detections are separate ROS messages, so provenance is not
+atomic during publisher changes.
+
+A frame is matched by **exact** colour stamp by default; `,tolerance=S` permits different stamps and should
+only be used with a separately verified source. The detector waits up to 0.3 s and rejects missing or unusable
+arrays rather than reporting them as negative detections. Detector/relay rate differences can therefore
+leave frames unmatched. Pixel boxes become thousandths. Oracle observations are simulation ground truth,
+not perception, and require `,oracle=1` on an `/ultron/sim/` topic. Use the stack's domain: live 0, sim 71,
+replay 72. The robot launcher sources the workspace for Om localization, not for the pipeline subprocess;
+selecting `om_ros` through `PIPELINE_EXTRA` alone does not ensure the ROS messages are importable.
 
 ## 4. Close-up views: `--navigator om_view`
 
 ```bash
-python -m ultron.pipeline inspect --navigator om_view --map MAPDIR \
-    --om-view-action /ultron/live/nav/navigate_to_view ...
+ROS_DOMAIN_ID=71 ROS_LOCALHOST_ONLY=1 python -m ultron.pipeline inspect \
+    --navigator om_view --map MAPDIR --om-view-action /ultron/sim/nav/navigate_to_view ...
 ```
 
 Each `ViewRequest` becomes an `ultron.navigation_goal/v1` goal (map id and version from `MAPDIR/map_meta.json`,
 `asset_id` = object id) sent to `nav_contract_server`. That server rejects goals for another map and runs its
-pre-checks and localization gate. The view counts as reached only on `REACHED` with `settled` (capture-ready).
-The pipeline then captures from its own stream, so keyframes stay in `keyframes.json`. This adapter sends goals
-only, never velocity.
+pre-checks and localization gate. The client also checks the saved-map footprint. The view counts as reached
+only for a matching goal with an acknowledged stop and a settled in-tolerance pose. Uncertain results or
+cancellation latch the session unsafe. The sender only accepts domain 71, localhost-only settings and
+unremapped `/ultron/sim/...` actions; it sends goals, never velocity.
+
+This adapter does **not** call `CaptureViews`, guarantee a fresh frame after settling, or guarantee a stop on
+every cancellation failure. Pipeline keyframes may therefore predate the reached view. It is not approved for
+real motion or integrated deployment.
 
 ## 5. Label reading: `--objectmap`
 
 ```bash
-python -m ultron.labels --objectmap runs/sites/SITE/MAP-ID --backend cloud --max-photos 3 --out outputs/labels
+python -m ultron.labels --objectmap runs/sites/SITE/MAP-ID --max-photos 1 --out outputs/labels
 ```
 
 The reader uses ladders from `objects.json`, excluding `REJECTED` and `MOVED`. For each, it sends the best
-keyframe of each side, then the next best, up to `--max-photos`. Each photo costs one vision-model call to
-locate the label. The model's own per-backend image cap (cloud 6, Ollama 3) still applies to the read step.
-Output is label evidence for a human reviewer. It is not a safe-to-use verdict.
+keyframe of each side, then the next best, up to `--max-photos` (default 3; use 1 to minimize calls).
+Each photo costs one vision-model call to locate the label. The model's own per-backend image cap
+(cloud 6, Ollama 3) still applies to the read step. ObjectMap input defaults to Ollama; cloud or both
+must be selected explicitly and require privacy/rights approval. Outputs are separate JSON/report artifacts
+for human review, not ObjectMap inspection evidence or a safe-to-use verdict.
 
 ## 6. Open item: camera pose on `Frame` (pair with the pipeline owner)
 
@@ -98,11 +124,9 @@ implemented:
 
 ## Status and evidence
 
-All adapters are tested with unit tests and ROS round trips in the dev container (`ros2_ws/scripts/dev.sh`):
-- `om_ros`: a published array is received and converted;
-- `om_view`: a stub `NavigateToView` server receives and answers the goal;
-- `om_kiss`: the simulation run publishes the team contract.
-
-None of this is hardware evidence. Real-bag replay comparisons (`team_kiss` vs `om_mola`/`om_kiss`; ObjectMap with
-`om_ros`) are still to be run. Real motion needs explicit authorization, a responsible operator, verified RC
-priority, an independently tested watchdog and a physical E-stop.
+Unit tests and isolated ROS round trips cover `om_ros` with a simulated publisher and `om_view` with a stub
+action server; `om_kiss` also publishes the team contract in simulation. They do not validate the actual
+detector/relay path, camera pose, fresh close-up capture, label-evidence ingestion or real motion.
+Replay has not established a comparable three-backend result or the combined detector's ObjectMap 5/5 result.
+None of this is hardware evidence. Real motion needs explicit authorization, a responsible operator,
+verified RC priority, an independently tested watchdog and a physical E-stop.

@@ -3,6 +3,7 @@
     VlmDetector     asks the vision model for boxes: no GPU, slow, costs a call per frame
     YoloDetector    open-vocabulary YOLO (YOLOE / YOLO-World) on a local GPU: fast
     ReplayDetector  recorded answers by frame name, for tests and offline runs
+    CombinedDetector  team detections plus another ladder detector
 """
 import json
 import os
@@ -162,3 +163,29 @@ class ReplayDetector:
     def detect(self, frame):
         return [Detection(d["kind"], list(d["box"]), d.get("score", 1.0), d.get("track"))
                 for d in self.recorded.get(frame.name, [])]
+
+
+class CombinedDetector:
+    """Keep the team's multi-kind detections while adding a second detector's ladder detections."""
+
+    def __init__(self, team, ladder):
+        self.team, self.ladder = team, ladder
+        self._unavailable = 0
+
+    @property
+    def dropped(self):
+        counts = dict(getattr(self.team, "dropped", {}) or {})
+        for reason, count in (getattr(self.ladder, "dropped", {}) or {}).copy().items():
+            counts[reason] = counts.get(reason, 0) + count
+        if self._unavailable:
+            counts["om_ros_unavailable"] = self._unavailable
+        return counts
+
+    def detect(self, frame):
+        team = list(self.team.detect(frame))
+        try:
+            ladders = self.ladder.detect(frame)
+        except RuntimeError:
+            self._unavailable += 1
+            return team
+        return team + [detection for detection in ladders if detection.kind == "ladder"]

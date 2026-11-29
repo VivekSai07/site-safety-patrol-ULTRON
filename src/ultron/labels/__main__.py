@@ -2,7 +2,10 @@
 
 --objectmap reads the ladders of a pipeline object map (runs/sites/<site>/<map-id>: objects.json and
 keyframes.json) and sends each one only its best few keyframes (--max-photos), one per side first.
-The result is label evidence for a human reviewer, never a safe-to-use verdict."""
+It defaults to Ollama; cloud processing requires explicitly choosing cloud or both. Dataset expectations
+apply only to --photos, not to unrelated object-map IDs.
+Results are separate JSON/report files for a human reviewer; they are not imported into ObjectMap
+inspection evidence and never constitute a safe-to-use verdict."""
 import argparse
 from datetime import date
 import json
@@ -37,22 +40,39 @@ def objectmap_ladders(root, max_photos=3, only=None):
     the best keyframe of each side (pipeline keyframe quality: score, size, sharpness), then the next best."""
     from ..pipeline.keyframes import quality
     from ..pipeline.types import Keyframe
-    root = Path(root)
-    objects = json.loads((root / "objects.json").read_text()) if (root / "objects.json").is_file() else []
-    keyframes = [Keyframe(**item) for item in json.loads((root / "keyframes.json").read_text())] \
-        if (root / "keyframes.json").is_file() else []
+    if max_photos < 1:
+        raise ValueError("--max-photos must be at least one")
+    root = Path(root).resolve()
+    objects = json.loads((root / "objects.json").read_text())
+    keyframes = [Keyframe(**item) for item in json.loads((root / "keyframes.json").read_text())]
     out = {}
     for item in objects:
         if item.get("kind") != "ladder" or item.get("status") in ("REJECTED", "MOVED") or (only and item["id"] not in only):
             continue
-        ranked = sorted((k for k in keyframes if k.object_id == item["id"] and (root / k.file).is_file()),
-                        key=quality, reverse=True)
+        name = item["id"]
+        if not isinstance(name, str) or not name or Path(name).name != name or name in (".", ".."):
+            raise ValueError(f"invalid object id: {name!r}")
+        available = []
+        for keyframe in keyframes:
+            if keyframe.object_id != name:
+                continue
+            path = (root / keyframe.file).resolve()
+            if not path.is_relative_to(root):
+                raise ValueError(f"keyframe outside object map: {keyframe.file}")
+            if path.is_file():
+                available.append(keyframe)
+        ranked = sorted(available, key=quality, reverse=True)
         sides, rest = {}, []
         for keyframe in ranked:
             (rest if keyframe.side in sides else sides.setdefault(keyframe.side, [])).append(keyframe)
         chosen = [group[0] for group in sides.values()] + rest
         if chosen:
-            out[item["id"]] = [root / k.file for k in chosen[:max_photos]]
+            paths = [root / k.file for k in chosen[:max_photos]]
+            if len({path.name for path in paths}) != len(paths):
+                raise ValueError(f"duplicate photo names for {name}; cannot preserve evidence provenance")
+            out[name] = paths
+        else:
+            print(f"[objectmap] {name}: no available keyframes; skipped", file=sys.stderr)
     return out
 
 
@@ -63,22 +83,31 @@ def main(argv=None):
     source.add_argument("--objectmap", type=Path, help="pipeline object map folder (runs/sites/SITE/MAP-ID)")
     parser.add_argument("--max-photos", type=int, default=3, help="--objectmap: keyframes per ladder (one model call each)")
     parser.add_argument("--dataset", type=Path, default=DATASET, help="groups + expected values JSON")
-    parser.add_argument("--backend", choices=("cloud", "ollama", "both"), default="both")
+    parser.add_argument("--backend", choices=("cloud", "ollama", "both"),
+                        help="default: ollama for --objectmap, both for --photos")
     parser.add_argument("--out", type=Path, default=Path("outputs/labels"))
     parser.add_argument("--only", nargs="*", help="ladder names to run (default: all)")
     parser.add_argument("--today", default=None, help="YYYY-MM (default: this month)")
     args = parser.parse_args(argv)
 
     today = tuple(int(x) for x in args.today.split("-")) if args.today else (date.today().year, date.today().month)
-    dataset = json.loads(args.dataset.read_text())
-    expected = dataset.get("expected", {})
-    plan = (objectmap_ladders(args.objectmap, args.max_photos, args.only) if args.objectmap
-            else ladders(args.photos, dataset.get("groups", {})))
+    try:
+        dataset = json.loads(args.dataset.read_text()) if not args.objectmap else {}
+        expected = dataset.get("expected", {})
+        plan = (objectmap_ladders(args.objectmap, args.max_photos, args.only) if args.objectmap
+                else ladders(args.photos, dataset.get("groups", {})))
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(f"labels input error: {error}", file=sys.stderr)
+        return 1
     if args.only:
         plan = {k: v for k, v in plan.items() if k in args.only}
+    if not plan:
+        print("labels input error: no ladders with available photos", file=sys.stderr)
+        return 1
 
     results = {}
-    for name in (("cloud", "ollama") if args.backend == "both" else (args.backend,)):
+    selected_backend = args.backend or ("ollama" if args.objectmap else "both")
+    for name in (("cloud", "ollama") if selected_backend == "both" else (selected_backend,)):
         try:
             config = pipeline.backend(name, args.out / "cache" / name)
         except VlmError as error:
