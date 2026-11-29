@@ -9,7 +9,8 @@ import numpy as np
 
 from .catalog import KINDS
 from .depth_points import (COLUMN_BAND, FLOOR_BAND, LYING_FAR, LYING_HIGH, LYING_RAY, LYING_TOP, NEARER,  # noqa: F401
-                           RAISED, _camera_points, _mask, _outline_range, _peaks, floor_plane)
+                           RAISED, _camera_points, _mask, _outline_range, _peaks, camera_to_base, floor_height,
+                           floor_plane, lying_rays, object_points)
 from .types import Sighting
 from ..protocol.lidar import BOX_CORE, MIN_POINTS, MIN_RANGE, NEAR_PERCENTILE, locate
 
@@ -50,9 +51,7 @@ def off_floor(frame, depth, calibration):
     plane = frame_floor(frame, depth, calibration)
     if plane is not None:
         rows, columns = np.nonzero(np.isfinite(depth) & (depth > MIN_RANGE))
-        x, y, z = _camera_points(depth, calibration, rows, columns)
-        a, b, c = plane
-        keep[rows, columns] = a * x + b * z + c - y > FLOOR_BAND
+        keep[rows, columns] = floor_height(depth, calibration, plane, rows, columns) > FLOOR_BAND
     try:
         frame._off_floor = keep
     except AttributeError:
@@ -60,35 +59,13 @@ def off_floor(frame, depth, calibration):
     return keep
 
 
-def footprint(depth, outline, calibration, pose, kind, distance, keep=None):
-    """Floor cells covered by the object's visible surface, and their centroid, in the map frame.
-
-    Every depth pixel inside the outline is placed on the floor. Pixels more than the kind's extent
-    nearer or further than the object's measured `distance` belong to something else (a ladder in
-    front, the far wall). Of the rest, pixels further than COLUMN_BAND behind the nearest pixel of
-    their own image column are background seen past the object (a ladder is mostly gaps).
-    Only pixels in `keep` (default: all) count: see `off_floor`.
-    Returns (cells, (x, y)) or (None, None) with too few pixels.
-    """
-    mask = _mask(depth.shape, outline) & np.isfinite(depth) & (depth > MIN_RANGE)
-    rows, columns = np.nonzero(mask if keep is None else mask & keep)
-    z = depth[rows, columns]
-    keep = np.abs(z - distance) <= KINDS[kind].extent
-    columns, z = columns[keep], z[keep]
-    order = np.lexsort((z, columns))
-    columns, z = columns[order], z[order]
-    starts = np.unique(columns, return_index=True)[1]
-    front = np.repeat(z[starts], np.diff(np.append(starts, len(z))))
-    keep = z <= front + COLUMN_BAND
-    columns, z = columns[keep], z[keep]
-    if z.size < MIN_POINTS:
-        return None, None
-    # Depth is registered to the colour camera, possibly at a lower resolution than the calibration.
-    u = (columns + 0.5) * calibration.width / depth.shape[1]
-    left = -(u - calibration.cx) / calibration.fx * z
+def _cells(points, calibration, pose):
+    """Floor cells (CELL metres) under camera-frame `points` and their centroid, in the map frame.
+    Uses the camera mount (calibration.mount, T_base_cam) when the calibration carries one."""
+    base = camera_to_base(points, getattr(calibration, "mount", None))
     x, y, yaw = pose
-    xs = x + z * math.cos(yaw) - left * math.sin(yaw)
-    ys = y + z * math.sin(yaw) + left * math.cos(yaw)
+    xs = x + base[:, 0] * math.cos(yaw) - base[:, 1] * math.sin(yaw)
+    ys = y + base[:, 0] * math.sin(yaw) + base[:, 1] * math.cos(yaw)
     cells = np.unique(np.stack([np.floor(xs / CELL), np.floor(ys / CELL)], axis=1).astype(int), axis=0)
     return cells.tolist(), (float(xs.mean()), float(ys.mean()))
 
@@ -96,56 +73,18 @@ def footprint(depth, outline, calibration, pose, kind, distance, keep=None):
 def flat_on_floor(frame, depth, detection, calibration):
     """(cells, centre, distance, zband) of an object lying flat on the floor, or None when its mask
     says otherwise (or its kind never lies, or no floor is seen). zband is floor to measured top,
-    relative to the camera."""
+    relative to the camera. See depth_points.lying_rays."""
     if not KINDS[detection.kind].lying or not detection.outline:
         return None
     plane = frame_floor(frame, depth, calibration)
     if plane is None:
         return None
-    a, b, c = plane
-    rows, columns = np.nonzero(_mask(depth.shape, detection.outline))
-    if rows.size < MIN_POINTS:
+    flat = lying_rays(depth, _mask(depth.shape, detection.outline), calibration, plane)
+    if flat is None:
         return None
-    u = (columns + 0.5) * calibration.width / depth.shape[1]
-    v = (rows + 0.5) * calibration.height / depth.shape[0]
-    right, below = (u - calibration.cx) / calibration.fx, (v - calibration.cy) / calibration.fy
-    descent = below - a * right - b  # > 0: the ray goes down to the floor
-    if (descent <= 0).mean() > LYING_HIGH:
-        return None  # reaches above the horizon: higher than the camera, so standing
-    z = depth[rows, columns]
-    measured = np.isfinite(z) & (z > MIN_RANGE)
-    if measured.sum() < MIN_POINTS:
-        return None
-    with np.errstate(divide="ignore", invalid="ignore"):
-        above = np.where(measured, (a * right + b - below) * z + c, np.nan)  # height over the floor
-        reach = np.where(descent > 0, (c - LYING_RAY) / descent, np.inf)
-    if (above[measured] > LYING_TOP).mean() > LYING_HIGH:
-        return None
-    # Grazing rays make the plane's range sensitive to its tilt (at 6 m, 0.5 degrees of pitch is
-    # 0.4 m), so a measured depth that agrees with the plane is used instead; one that disagrees is
-    # something else in the mask (a wall past its end, a leg in front). Of the pixels that agree,
-    # those raised off the floor are the object: the floor a mask takes in past its far edge lies
-    # up to 0.4 m behind it at 4 m. Without such pixels (stereo blurred the rails into the floor)
-    # every agreeing pixel counts, and pixels without depth fall back to the plane.
-    agrees = measured & (z >= NEARER * reach) & (z <= reach / NEARER)
-    raised = agrees & (above >= RAISED)
-    usable = (reach > MIN_RANGE) & (reach <= LYING_FAR)
-    hit = usable & ((raised if (usable & raised).sum() >= MIN_POINTS else agrees) | ~measured)
-    if hit.sum() < MIN_POINTS:
-        return None
-    # One scale for the whole mask: per pixel, floor depth is too noisy at range (sd 2.6 cm in
-    # height at 4-6 m on the hall floor is about 16 cm in depth).
-    if agrees.sum() >= MIN_POINTS:
-        reach = reach * float(np.median(z[agrees] / reach[agrees]))
-    reach = reach[hit]
-    left = -right[hit] * reach
-    x, y, yaw = frame.pose
-    xs = x + reach * math.cos(yaw) - left * math.sin(yaw)
-    ys = y + reach * math.sin(yaw) + left * math.cos(yaw)
-    cells = np.unique(np.stack([np.floor(xs / CELL), np.floor(ys / CELL)], axis=1).astype(int), axis=0)
-    top = max(float(np.percentile(above[measured], 95)), LYING_RAY)
-    return (cells.tolist(), (float(xs.mean()), float(ys.mean())), float(np.median(reach)),
-            (round(-c, 3), round(top - c, 3)))
+    c = plane[2]
+    cells, centre = _cells(flat.points, calibration, frame.pose)
+    return cells, centre, flat.range, (round(-c, 3), round(flat.top - c, 3))
 
 
 def lying(site_object):
@@ -250,19 +189,22 @@ def _lift(frame, detection, calibration):
     distance = None
     if depth is not None:
         depth = np.asarray(depth, dtype=float)
-        flat = flat_on_floor(frame, depth, detection, calibration)
-        if flat:
-            # No height: a lying ladder's box height is its length foreshortened, not its size.
-            cells, centre, distance, zband = flat
-            return Sighting(detection, centre, distance, cells=cells, zband=zband, lying=True)
-        keep = off_floor(frame, depth, calibration) if detection.outline else None
-        distance = (_outline_range(depth, detection.outline, keep) if detection.outline else None) or _depth_range(depth, detection.box)
-        if detection.outline and distance:
-            cells, centre = footprint(depth, detection.outline, calibration, frame.pose, detection.kind, distance, keep)
-            if cells:
-                # The middle of the visible surface, not a point along the box's centre ray.
-                return Sighting(detection, centre, distance, height=_box_height(detection.box, calibration, distance),
-                                cells=cells, zband=_zband(detection.box, calibration, distance))
+        found = None
+        if detection.outline:
+            plane = frame_floor(frame, depth, calibration)
+            found = object_points(depth, detection.outline, calibration, detection.kind, floor=plane)
+            if found.lying:
+                # No height: a lying ladder's box height is its length foreshortened, not its size.
+                cells, centre = _cells(found.points, calibration, frame.pose)
+                zband = (round(-plane[2], 3), round(found.top - plane[2], 3))
+                return Sighting(detection, centre, found.range, cells=cells, zband=zband, lying=True)
+            distance = found.range
+        distance = distance or _depth_range(depth, detection.box)
+        if found is not None and len(found) and distance:
+            cells, centre = _cells(found.points, calibration, frame.pose)
+            # The middle of the visible surface, not a point along the box's centre ray.
+            return Sighting(detection, centre, distance, height=_box_height(detection.box, calibration, distance),
+                            cells=cells, zband=_zband(detection.box, calibration, distance))
     if distance:
         return Sighting(detection, _along_bearing(frame, detection.box, calibration, distance), distance,
                         height=_box_height(detection.box, calibration, distance))
