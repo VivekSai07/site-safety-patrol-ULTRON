@@ -24,7 +24,7 @@ def interp_pose(stamps, poses, t):
     T[:3, :3] = Slerp([0, 1], R.from_matrix([poses[i, :3, :3], poses[i + 1, :3, :3]]))(a).as_matrix()
     return T
 
-def build(ing, stamps, poses, T_lidar_cam, cam_off=0.0, voxel=0.02, step=3, max_depth=3.5, out=None, device="CPU:0", cap=60000):
+def build(ing, stamps, poses, T_lidar_cam, cam_off=0.0, voxel=0.02, step=3, max_depth=3.5, out=None, device="CPU:0", cap=60000, callback=None, every=0):
     ing = Path(ing); meta = json.load(open(ing / "ingest.json")); fi = json.load(open(ing / "frames_index.json"))
     Kc, Kd = np.array(meta["infos"]["rgb"]["K"]).reshape(3, 3), np.array(meta["infos"]["depth"]["K"]).reshape(3, 3)
     wd, hd = meta["infos"]["depth"]["w"], meta["infos"]["depth"]["h"]
@@ -55,6 +55,8 @@ def build(ing, stamps, poses, T_lidar_cam, cam_off=0.0, voxel=0.02, step=3, max_
         colr = o3d.t.geometry.Image(o3d.core.Tensor(np.ascontiguousarray(col), device=dev))
         fc = vbg.compute_unique_block_coordinates(dep, K, E, 1000.0, max_depth)
         vbg.integrate(fc, dep, colr, K, E, 1000.0, max_depth); n += 1
+        if callback and every and n % every == 0:
+            callback(n, h, lambda: vbg.extract_triangle_mesh(weight_threshold=3).to_legacy())
     mesh = vbg.extract_triangle_mesh(weight_threshold=3).to_legacy(); mesh.compute_vertex_normals()
     if out: o3d.io.write_triangle_mesh(str(out), mesh)
     return mesh, n

@@ -38,3 +38,9 @@ Workstation (48 GB GPU): use `config/profiles/workstation.yaml` values (1 cm vox
 | patrol_20261129_051438 | 2627 | 73.4 m | 0.29 m | 0.31 m | 2.7–2.9 cm | Poisson only (no depth) |
 Outputs live in `/mnt/OM/recon_out/<bag>/` (not in git). Floor σ of ~2.8 cm is above the 1.5 cm target: residual
 LiDAR-only drift/ghosting is visible as thick walls in the top-down density. Next step is loop closure (KISS-SLAM/RTAB-Map).
+
+## Demo outputs
+- `python -m ultron.recon3d.splat_video <out/bag>` → `demo_reconstruction.mp4`: room grows in the order the robot passed it, orbiting camera
+  (numpy z-buffer splatting; Open3D's offscreen Filament renderer drew nothing for meshes this size on this machine).
+- `python -m ultron.recon3d.viewer <out/bag>...` → `room_viewer.html`: self-contained three.js viewer (orbit/zoom/pan, T = trajectory, R = reset).
+  Open it in Chrome/Firefox; needs internet for the three.js script from cdnjs/jsdelivr.
