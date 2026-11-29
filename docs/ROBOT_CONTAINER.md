@@ -22,6 +22,8 @@ scripts/robot.sh down
 
 ## One script per job
 
+Short version with the exact commands: [QUICK_COMMANDS.md](QUICK_COMMANDS.md).
+
 Run on the computer that runs the stack, from the repository root. Each starts the container in one mode,
 waits for the dashboard, prints its address and follows the log. Ctrl+C stops everything.
 
