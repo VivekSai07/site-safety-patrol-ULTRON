@@ -65,6 +65,12 @@ Questions after HALL-2 (dashboard `/api/ask`, answer by Qwen3-VL 8B, 0.7 to 1.4 
 | What changed since the last patrol? | (none) | "HALL-2 found 1 change(s)": HYD-001 new at (-5.8, -2.6) m. Written by the template: the model, asked, added a door "left open" and other things not in the facts |
 | Ist die Baustelle gegen Feuer gesichert? / Gibt es Vorkehrungen für Verletzungen von Arbeitern? | as above | the same facts in German |
 
+HALL-3, a third patrol on the same map with the hose cabinet hidden again (anchored, 0.08 m):
+HYD-001 is recorded `not_seen` (the pipeline does not judge it gone: it was found in one patrol only,
+so no side of it is reliable yet). Fire question: "open" (amber), HYD-001 "first seen in HALL-2 (not
+seen in the latest patrol)", plus "unconfirmed fire alarm candidate at (-4.0, -3.8) m (seen 2x)".
+Change question: "HALL-3 found 1 change(s)": HYD-001 not seen.
+
 Photos or not (the three topic questions above, twice each, Qwen3-VL 8B): with the photos 1 of
 6 summaries said something false (German: FEX-001 "works per the inspection report", its row is
 open); without them 3 to 4 of 6 did (FEX-001 "in order", "fall risks are not mitigated",

@@ -318,7 +318,7 @@ class Photo:
 
 def coverage(found):
     """covered: every kind the question is about was found, with nothing open; open: all found,
-    but a checklist row is open or an object is gone from its place; partly: some kinds not found;
+    but a checklist row is open, or an object is gone from its place or was not seen in the latest patrol; partly: some kinds not found;
     not_covered: none found. (Unverified is no reason: without a vision check nothing is.)"""
     deciding = [o for o in found["objects"] if o["deciding"]]
     kinds = {o["kind"] for o in deciding if o["present"]}
@@ -328,7 +328,8 @@ def coverage(found):
         return "not_covered"
     if found["not_found"]:
         return "partly"
-    doubtful = any(not o["present"] or (o["checklist"] and o["checklist"]["open"]) for o in deciding)
+    doubtful = any(not o["present"] or o["latest_patrol_state"] == "not_seen"
+                   or (o["checklist"] and o["checklist"]["open"]) for o in deciding)
     return "open" if doubtful else "covered"
 
 
