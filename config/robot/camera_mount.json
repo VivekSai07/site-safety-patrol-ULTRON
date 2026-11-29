@@ -1,0 +1,130 @@
+{
+ "schema": "ultron.camera_mount/v1",
+ "T_base_cam": [
+  [
+   -0.00339,
+   0.01291,
+   0.99991,
+   0.02106
+  ],
+  [
+   -0.99998,
+   0.00506,
+   -0.00346,
+   0.0106
+  ],
+  [
+   -0.0051,
+   -0.9999,
+   0.01289,
+   0.76535
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "frames": "T_base_cam maps points in the D455 colour optical frame (x right, y down, z forward) to the robot base: level (gravity up from the floor plane), origin on the floor straight below lidar_link, x along lidar_link's x. The online pipeline's robot pose (x, y, yaw) is the lidar's, so a camera point lands in the map at pose (+) T_base_cam p.",
+ "T_lidar_cam": [
+  [
+   -0.0033,
+   0.03156,
+   0.9995,
+   0.0203
+  ],
+  [
+   -0.99998,
+   -0.0046,
+   -0.00315,
+   0.011
+  ],
+  [
+   0.0045,
+   -0.99949,
+   0.03158,
+   0.04101
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "T_base_lidar": [
+  [
+   0.99983,
+   0.00018,
+   0.01866,
+   0.0
+  ],
+  [
+   0.0,
+   0.99995,
+   -0.00966,
+   0.0
+  ],
+  [
+   -0.01866,
+   0.00966,
+   0.99978,
+   0.72462
+  ],
+  [
+   0.0,
+   0.0,
+   0.0,
+   1.0
+  ]
+ ],
+ "camera_height_m": 0.7653,
+ "lidar_height_m": 0.7246,
+ "camera_in_lidar_m": [
+  0.0203,
+  0.011,
+  0.041
+ ],
+ "depth_range_bias": 0.0013,
+ "depth_range_bias_note": "points of thin kinds (ladders) are pulled in by depth_range_bias * z^3 (z in m): on ladders the D455 read long against the lidar by about -4 / +5 / +13 / +26 cm at 1-3 / 3-4 / 4-5 / 5-6 m (scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
+ "camera_rpy_deg": {
+  "roll": 0.292,
+  "pitch": -0.739,
+  "yaw": -0.198
+ },
+ "uncertainty": {
+  "bootstrap_sd_translation_m": [
+   0.0062,
+   0.0089,
+   0.0014
+  ],
+  "bootstrap_sd_rotation_deg": [
+   0.02,
+   0.078,
+   0.15
+  ],
+  "forward_offset_vs_depth_gate_m": 0.0415,
+  "note": "translation trades against the D455's range bias (it reads 1-2 % long past 3 m): fitted on depth up to 3 m; up to 5 m moves the camera by the vector above. Expect +-2 cm forward.",
+  "lidar_floor_tilt_sd_deg": 0.293,
+  "lidar_height_sd_m": 0.0068,
+  "camera_floor_height_m": [
+   0.7695,
+   0.0129
+  ],
+  "camera_floor_vs_mount_tilt_deg": [
+   0.612,
+   0.335
+  ]
+ },
+ "nominal_real_yaml": {
+  "camera_from_lidar_m": [
+   0.108,
+   0.0,
+   0.03
+  ],
+  "pitch_deg": -12.71,
+  "note": "ros2_ws/src/ultron_b2_description/calibration/real.yaml, TO_VERIFY values taken from the MuJoCo scene; the measured camera sits about 9 cm further back and is level, not pitched up 12.7 degrees"
+ },
+ "provenance": "scripts/depth_eval.py extrinsic on rosbag2_2026_11_28-00_48_42 (120 frames, robot turning < 0.3 rad/s, depth 0.8-3.0 m, ladders masked out): point-to-plane ICP of deskewed /scan_cloud sweeps onto the registered depth of whole frames (walls, floor); lidar floor plane per sweep for T_base_lidar. No targets; measured on the 2026-11-28 hall recording."
+}

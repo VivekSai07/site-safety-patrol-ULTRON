@@ -14,11 +14,7 @@ from .anchor import Anchoring
 from .catalog import KINDS
 from .lift import frame_floor, lift, lying
 from . import voxels as v3
-try:  # the depth module's interface; the stand-in reuses lift.py's logic until it lands
-    from . import depth_points as _points
-except ImportError:
-    from . import points_adapter as _points
-load_camera_mount, object_points = _points.load_camera_mount, _points.object_points
+from .depth_points import object_points
 from .moved import look_through
 from .objects import AMBIGUOUS, MIN_SHARE, footprint, offset, touching
 from .sweep import rectangle
@@ -144,7 +140,7 @@ def distinct(detections):
 
 class Survey:
     def __init__(self, detector, objects, keyframes, store, calibration=None, interval=1.0, min_sharpness=0.0,
-                 verifier=None, map_id=None, sweep=None, mount=None, voxels=True):
+                 verifier=None, map_id=None, sweep=None, voxels=True):
         self.detector, self.objects, self.keyframes, self.store = detector, objects, keyframes, store
         self.verifier = verifier            # optional second opinion from the vision model, one call per object
         self.sweep = sweep                  # optional vision-model sweep for objects the detector misses
@@ -170,8 +166,6 @@ class Survey:
         self.seen_now = {}  # object id -> sightings in this run: a patrol reports what it saw itself
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
         self._dropped_seen = {}  # reason -> the detector's dropped count last announced
-        # 3D: T_base_camera for sources whose pose is the robot's base (identity: the pose is the camera's)
-        self.mount = load_camera_mount(None) if mount is None else mount
         self.voxels = voxels    # False: objects matched by floor footprints only, as before the voxel map
         self._heights = []      # camera heights over the floor planes seen
         self.unseen = {}        # reason -> keyframes not kept because the photo does not show the object
@@ -285,11 +279,11 @@ class Survey:
         depth = getattr(frame, "depth", None)
         plane = None
         if depth is not None and self.calibration is not None and getattr(frame, "camera_matrix", None) is None:
-            plane = frame_floor(frame, np.asarray(depth, dtype=float), self.calibration)
+            plane = frame_floor(frame, np.asarray(depth, dtype=np.float32), self.calibration)
             if plane is not None:
                 self._heights = (self._heights + [plane[2] / math.sqrt(1 + plane[0] ** 2 + plane[1] ** 2)])[-HEIGHTS:]
         height = float(np.median(self._heights)) if self._heights else v3.DEFAULT_HEIGHT
-        matrix = v3.camera_matrix(frame, plane, self.mount, height)
+        matrix = v3.camera_matrix(frame, plane, getattr(self.calibration, "mount", None), height)
         try:
             frame._camera_matrix = (frame.pose, matrix)
         except AttributeError:
@@ -301,9 +295,8 @@ class Survey:
         depth = getattr(frame, "depth", None)
         if not self.voxels or depth is None or frame.pose is None or self.calibration is None or not detection.outline:
             return None
-        if hasattr(_points, "remember_floor"):  # the floor plane lift.py fitted to this frame, not fitted again
-            _points.remember_floor(depth, frame_floor(frame, np.asarray(depth, dtype=float), self.calibration))
-        found = object_points(depth, detection.outline, self.calibration, detection.kind)
+        plane = frame_floor(frame, np.asarray(depth, dtype=np.float32), self.calibration)  # fitted once per frame
+        found = object_points(depth, detection.outline, self.calibration, detection.kind, floor=plane)
         if found.points is None or len(found.points) < 5:
             return None
         return v3.solid(found.points, found.weights, self.camera(frame), frame.pose, frame.stamp,

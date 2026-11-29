@@ -258,9 +258,10 @@ class CameraTest(unittest.TestCase):
 
     def test_mount_offset_moves_the_camera_ahead_of_the_base(self):
         frame = type("F", (), {"pose": (0.0, 0.0, math.pi / 2)})()
-        mount = np.eye(4)
+        mount = np.eye(4)  # T_base_cam as in config/robot/camera_mount.json: optical axes to the level base
+        mount[:3, :3] = v3.LINK_TO_OPTICAL
         mount[:3, 3] = (0.34, 0.0, 0.85)
-        matrix = v3.camera_matrix(frame, None, mount)
+        matrix = v3.camera_matrix(frame, (0.0, -0.2, 2.0), mount)  # the mount wins over a floor plane
         np.testing.assert_allclose(matrix[:3, 3], (0.0, 0.34, 0.85), atol=1e-9)
         np.testing.assert_allclose(v3.to_map([[0, 0, 2.0]], matrix)[0], (0.0, 2.34, 0.85), atol=1e-9)
 

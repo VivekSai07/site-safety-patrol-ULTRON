@@ -96,14 +96,17 @@ def camera_matrix(frame, plane=None, mount=None, height=DEFAULT_HEIGHT):
     """4x4 T_map_optical of the colour camera (optical axes: x right, y down, z forward).
 
     A source that knows the full camera pose (the simulator) hands it as `frame.camera_matrix`.
-    Otherwise T_map_camera = T_map_base(frame.pose) @ T_base_camera (`mount`, camera link axes:
-    x forward, y left, z up; identity keeps the old assumption that the pose is the camera's).
-    Tilt and height then come from the frame's floor plane (lift.floor_plane: y = a x + b z + c in
-    the optical frame) when one is seen, else from the mount, else `height` over a level floor."""
+    With the robot's measured camera mount (`mount`: T_base_cam of config/robot/camera_mount.json,
+    optical points to the level base on the floor; real sources attach it to their calibration):
+    T_map_base(frame.pose) @ T_base_cam, as lift.py places points. Otherwise the pose is the
+    camera's own (x, y, yaw), with tilt and height from the frame's floor plane (y = a x + b z + c in
+    the optical frame, depth_points.floor_plane) when one is seen, else level at `height`."""
     given = getattr(frame, "camera_matrix", None)
     if given is not None:
         return np.asarray(given, dtype=np.float64)
-    link = planar(frame.pose) @ (np.eye(4) if mount is None else np.asarray(mount, dtype=np.float64))
+    if mount is not None:
+        return planar(frame.pose) @ np.asarray(mount, dtype=np.float64)
+    link = planar(frame.pose)
     out = np.eye(4)
     out[:3, 3] = link[:3, 3]
     if plane is not None:
@@ -113,14 +116,13 @@ def camera_matrix(frame, plane=None, mount=None, height=DEFAULT_HEIGHT):
         forward = np.array([0.0, 0.0, 1.0]) - up[2] * up
         forward /= np.linalg.norm(forward)
         left = np.cross(up, forward)
-        heading = math.atan2(link[1, 0], link[0, 0])
+        heading = frame.pose[2]
         ch, sh = math.cos(heading), math.sin(heading)
         out[:3, :3] = np.array([[ch, -sh, 0], [sh, ch, 0], [0, 0, 1]]) @ np.stack([forward, left, up])
         out[2, 3] = c / norm
     else:
         out[:3, :3] = link[:3, :3] @ LINK_TO_OPTICAL
-        if mount is None or abs(link[2, 3]) < 1e-6:
-            out[2, 3] = height
+        out[2, 3] = height
     return out
 
 

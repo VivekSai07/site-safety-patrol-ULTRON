@@ -13,6 +13,7 @@ Both stages work on the same --data folder; stop and restart either at any time.
 import argparse
 import json
 from pathlib import Path
+import os
 import sys
 import uuid
 
@@ -55,7 +56,17 @@ def build_detector(args, vlm):
 
 
 def load_calibration(args):
-    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording."""
+    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording;
+    --camera-mount FILE attaches the measured camera mount (lift places depth points through it)."""
+    calibration = _calibration(args)
+    mount = getattr(args, "camera_mount", None)
+    if calibration is not None and mount and mount.lower() != "none":
+        from .depth_points import apply_camera_config
+        apply_camera_config(calibration, mount)
+    return calibration
+
+
+def _calibration(args):
     if not args.calibration:
         return None
     if args.calibration.startswith("bag:"):
@@ -92,13 +103,9 @@ def build_survey(args, store, vlm, sweep_workers=None):
     folder = object_folder(args)
     checked = vlm and not args.no_verify  # sweep objects are announced only once verified
     sweep = Sweep(VlmDetector(vlm), **({"workers": sweep_workers} if sweep_workers else {})) if checked and not args.no_sweep and args.detector != "vlm" else None
-    mount = None
-    if getattr(args, "camera_mount", None):
-        from .survey import load_camera_mount
-        mount = load_camera_mount(args.camera_mount)
     return Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
                   load_calibration(args), args.interval, args.min_sharpness,
-                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep, mount=mount,
+                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep,
                   voxels=not getattr(args, "objects_2d", False))
 
 
@@ -390,13 +397,14 @@ def main(argv=None):
     common.add_argument("--om-ros-options", default="",
                         help="for yolo+om_ros: TOPIC[,oracle=1][,tolerance=S][,min_score=X]")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
+    common.add_argument("--camera-mount", help="camera config FILE or none. Real sources (bag:, relay) load "
+                                               "config/robot/camera_mount.json by default: depth points go through "
+                                               "the measured mount and the D455's range bias on ladders is "
+                                               "corrected. Simulated sources only with an explicit FILE")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
     common.add_argument("--objects-2d", action="store_true",
                         help="match sightings to objects by floor footprints only (the pre-voxel behaviour)")
-    common.add_argument("--camera-mount", metavar="JSON",
-                        help="T_base_camera for sources whose pose is the robot base (relay, ros2): objects are placed "
-                             "in 3D from the camera, not the base. Default: the pose is taken as the camera's")
     common.add_argument("--model")
     common.add_argument("--triage-model")
     common.add_argument("--base-url")
@@ -480,6 +488,8 @@ def main(argv=None):
     bake.set_defaults(action=command_export)
 
     args = parser.parse_args(argv)
+    if getattr(args, "camera_mount", None):
+        os.environ["ULTRON_CAMERA_CONFIG"] = args.camera_mount  # real sources read it (depth_points.robot_camera)
     try:
         args.action(args)
     except (VlmError, ValueError, OSError) as error:

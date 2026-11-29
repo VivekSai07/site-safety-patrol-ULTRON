@@ -1,0 +1,19 @@
+{
+ "_doc": "Physical ladders of the real recordings for scripts/depth_eval.py: which detector track is which ladder, and a generous box [x0, x1, y0, y1] (m) around it in the levelled lidar-odometry frame that keeps far walls out despite odometry drift. Checked by eye on runs/depth_eval/labels_*.jpg; 'skip' lists frames whose lidar reference is wrong.",
+ "rosbag2_2026_11_28-00_48_42": {
+  "ladders": {
+   "hall_A": {"box": [-2.7, -0.6, -2.5, 0.2], "pose": "standing", "what": "aluminium combination ladder opened as an A-frame, mid hall; seen on both passes"},
+   "hall_B": {"box": [-5.1, -3.3, -3.1, -0.8], "pose": "standing", "what": "A-frame ladder in front of the blue door, 4-8 m away, close to the wall"}
+  },
+  "tracks": {"11": "hall_B", "13": "hall_A", "49": "hall_A", "14": "hall_B", "34": "hall_B", "52": "hall_B", "53": "hall_B"},
+  "skip": []
+ },
+ "ladderWithSticker": {
+  "ladders": {
+   "sticker_S6": {"box": [1.0, 3.2, -2.2, 0.2], "pose": "standing", "what": "A-frame ladder with the inspection sticker, close view, glass hall"},
+   "sticker_S3": {"box": [4.9, 6.7, -5.1, -3.3], "pose": "standing", "what": "step ladder far in the hall, 5-7 m"}
+  },
+  "tracks": {"6": "sticker_S6", "3": "sticker_S3", "5": "sticker_S3", "1": "sticker_S3"},
+  "skip": []
+ }
+}
