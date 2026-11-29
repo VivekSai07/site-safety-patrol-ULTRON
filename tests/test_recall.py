@@ -228,7 +228,8 @@ class RecallTest(Patrols):
                                                        "open": ["BS-2"]})
         self.memory = recall.Memory([self.root])
         for text in ("HYD-009 covers the north wall.", "The site is safe against fire.", "Die Baustelle ist sicher.",
-                     "There is FEX-001. FEX-001 is confirmed to be in order."):
+                     "There is FEX-001. FEX-001 is confirmed to be in order.",
+                     "FEX-001 hangs there. All other fire safety equipment appears in order."):
             answer = recall.ask(self.memory, FIRE, vlm=Model(text))
             self.assertEqual("template", answer["by"], text)
             self.assertNotEqual(text, answer["answer"])

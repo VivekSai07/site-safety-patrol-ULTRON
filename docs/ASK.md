@@ -106,6 +106,13 @@ row there had no remark, and its text (a requirement worded as a statement) made
 the cabinet "in order": open rows are now quoted as "not confirmed", and a summary sentence that
 calls an object with an open row in order is dropped. Three repeats afterwards: all correct.
 
+The runbook's two missions in one folder, no map id (`~/ultron-work/chat/online2.sh`): ONLINE-2 on a
+copy of ONLINE-1's `--data`. Every object came back under its ONLINE-1 id (no duplicates), history
+has two lines (ONLINE-1 all `new`, ONLINE-2 all `seen`), "what changed" says nothing changed, and
+the fire and injury answers name both patrols. One summary said "all other equipment appears in
+order" with the cabinet's row open: a sweeping "all ... in order" now counts as praising an open
+object too.
+
 HALL-3, a third patrol on the same map with the hose cabinet hidden again (anchored, 0.08 m):
 HYD-001 is recorded `not_seen` (the pipeline does not judge it gone: it was found in one patrol only,
 so no side of it is reliable yet). Fire question: "open" (amber), HYD-001 "first seen in HALL-2 (not

@@ -305,6 +305,7 @@ ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["
 OBJECT_ID = re.compile(r"\b[A-Z]{3}-\d{3}\b")
 FINE = re.compile(r"in order|in ordnung|functional|funktion|working|confirmed|bestätigt|no (issue|problem)|kein(e)? (mangel|problem)|\bok\b", re.I)
 DOUBT = re.compile(r"\bopen\b|offen|\bnot\b|nicht|missing|fehlt|unreadable|unlesbar|unclear|unklar|\bno\b|\bkein", re.I)
+SWEEPING = re.compile(r"\ball\b|\balle\b|everything|alles|the rest|der rest|other equipment|übrigen", re.I)
 CERTIFIES = re.compile(r"\b(is|are) (completely |fully )?safe\b|\bist (vollständig |komplett )?sicher\b|"
                        r"\bsind (vollständig |komplett )?sicher\b|certif|zertifiz", re.I)
 
@@ -406,7 +407,10 @@ def praises_open(text, found):
     doubtful = {o["id"] for o in found["objects"]
                 if (o["checklist"] and o["checklist"]["open"]) or not o["present"] or o["latest_patrol_state"] == "not_seen"}
     for sentence in re.split(r"(?<=[.!?;])\s+", text):
-        if doubtful & set(OBJECT_ID.findall(sentence)) and FINE.search(sentence) and not DOUBT.search(sentence):
+        if not FINE.search(sentence) or DOUBT.search(sentence):
+            continue
+        named = set(OBJECT_ID.findall(sentence))
+        if doubtful & named or (doubtful and not named and SWEEPING.search(sentence)):
             return True
     return False
 
@@ -555,4 +559,4 @@ def _changes(found, lang, points):
     else:
         answer = (f"{latest['patrol']} found {len(changes)} change(s) against the patrols before."
                   if changes else f"In {latest['patrol']} everything was as in the patrols before.")
-    return {"answer": answer, "coverage": "unknown", "points": change_points or points}
+    return {"answer": answer, "coverage": "unknown", "points": change_points}
