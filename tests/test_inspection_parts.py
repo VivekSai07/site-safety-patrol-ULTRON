@@ -360,3 +360,19 @@ class LabelViewTest(unittest.TestCase):
         self.assertEqual(by_id["1.2"]["status"], form.OK)                  # rails: the lower band shows them
         self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)         # feet: not in the lower crop
         self.assertIn("zeigt dieses Teil nicht", by_id["5.1"]["remark"])
+
+
+class ApplicabilityTest(unittest.TestCase):
+    def test_the_model_cannot_declare_the_spreader_rows_not_applicable(self):
+        class Vlm(SectionCropTest.Vlm):
+            def ask(self, prompt, frames, name, schema, quick=True):
+                answer = super().ask(prompt, frames, name, schema, quick)
+                for item in answer.get("criteria", []):
+                    item.update(state="N_A", image=None, box=None)
+                return answer
+
+        frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
+        answer = sections.read(Vlm(), frames, [300.0, 840.0], 643.6)
+        by_id = {c["id"]: c for c in answer["criteria"]}
+        self.assertEqual(by_id["3.1"]["status"], form.NOT_VISIBLE)     # type decides, in assess
+        self.assertEqual(by_id["6.1"]["status"], form.NOT_APPLICABLE)  # no accessory fitted: the model may say so

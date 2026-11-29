@@ -103,7 +103,8 @@ SECTION_LOOK = {
     "2": "count the rungs or steps you see and the gaps between them: is any gap twice as wide as the others (a rung "
          "missing)? Is any rung bent, tilted or off its joint at a rail?",
     "3": "between the front and back legs: is there a spreader strap or bar, attached at both ends, taut? Or none, "
-         "or hanging from one leg?",
+         "or hanging from one leg? A free-standing ladder (A-frame, step ladder, step stool) always has one: none "
+         "where it belongs is a DEFECT (missing), not N_A.",
     "4": "hinges, rivets, brackets and the top cap: present, attached, any rust (orange-brown) or broken piece?",
     "5": "each rail end on the floor: does it end in a foot cap (a separate dark end piece), or in bare metal? Is a "
          "cap split or worn down?",
@@ -188,6 +189,10 @@ def _judged(item, mine, sources, details, count):
     """One criterion answer in the shape `assess` expects, with the image mapped back to its photo.
     An OK must cite an image and a box, from an image detailed enough for this criterion."""
     state = STATUS.get(item.get("state"), form.NOT_VISIBLE)
+    if state == form.NOT_APPLICABLE and (mine.only_types or mine.only_materials):
+        # Whether the row applies follows from the ladder's type and material (`form.applies` in `assess`),
+        # not from the model not finding the part: a missing spreader is not "no spreader on this ladder".
+        state = form.NOT_VISIBLE
     image, box = item.get("image"), item.get("box")
     remark = str(item.get("reason") or "").strip()
     seen = str(item.get("seen") or "").strip()
