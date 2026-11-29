@@ -39,6 +39,8 @@ def main():
     sweep.add_argument('--max-frames',type=int,default=300)
     sweep.add_argument('--deadline',type=float,default=600.)
     sweep.add_argument('--pitch-limit',type=float,default=35.,help='Simulated envelope only, not a verified B2 limit')
+    sweep.add_argument('--pitch-step',type=float,default=3.,help='Maximum simulated pitch increment in degrees (at most 3)')
+    sweep.add_argument('--pitch-interval',type=float,default=.1,help='Simulated seconds per pitch increment (at least 0.1)')
     query=sub.add_parser('query')
     query.add_argument('database',type=Path)
     query.add_argument('--text',default='')
@@ -104,7 +106,9 @@ def main():
             from .sweep_contract import SweepConfig
             result=run_sweep(args.out,viewer=args.viewer,variant=args.variant,package=args.zip,
                              config=SweepConfig(max_frames=args.max_frames,deadline_s=args.deadline,
-                                                pitch_limit_deg=args.pitch_limit))
+                                                pitch_limit_deg=args.pitch_limit,
+                                                pitch_step_deg=args.pitch_step,
+                                                pitch_interval_s=args.pitch_interval))
             print(json.dumps(result,indent=2))
         elif args.command=='demo':
             if not args.viewer:

@@ -106,8 +106,15 @@ declare `Euler(roll,pitch,yaw)`. This is the future existing-controller interfac
 not a new learned policy. The Python SDK's `FreeEuler(bool)` is not a numeric
 pitch setter; Go2 interfaces and limits must not be substituted.
 
-The local adapter simulates stop, pitch-only interpolation, settle, exposure
-and neutral return with fixed camera extrinsics. Actual B2 pitch limits,
+The sweep calls the in-process `SimulatedPosture.euler()` mock with angles in
+radians. It checks pitch-only bounds and simulated motion state, then
+interpolates the kinematic body pose; it is not a Unitree SDK or DDS service.
+Translation is blocked while pitched. Capture and pitch are blocked while
+simulated translation is active. The local adapter simulates stop,
+pitch-only interpolation, settle, exposure and neutral return with fixed
+camera extrinsics. Tune `--pitch-limit`, `--pitch-step` and
+`--pitch-interval` only for this simulation; see [pitch notes](B2_PITCH_NOTES.md).
+Actual B2 pitch limits,
 firmware response, balance and independent stop behavior remain unverified.
 Hardware adapter is **disabled**. See integrated Chapter 04 sections A.3-A.9
 and [SIM_TO_HARDWARE.md](SIM_TO_HARDWARE.md).

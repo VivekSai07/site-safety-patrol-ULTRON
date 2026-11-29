@@ -12,6 +12,8 @@ class SweepStopped(RuntimeError):
 class SweepConfig:
     radius: float = 2.2
     pitch_limit_deg: float = 35.
+    pitch_step_deg: float = 3.
+    pitch_interval_s: float = .1
     max_pitch_stations: int = 6
     burst: int = 5
     max_frames: int = 300
@@ -24,7 +26,7 @@ class SweepConfig:
     max_recovery: int = 1
 
     def __post_init__(self):
-        for name in ('radius', 'pitch_limit_deg', 'deadline_s', 'settle_s',
+        for name in ('radius', 'pitch_limit_deg', 'pitch_step_deg', 'pitch_interval_s', 'deadline_s', 'settle_s',
                      'io_timeout_s', 'selection_budget_s', 'package_budget_s'):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
@@ -33,7 +35,8 @@ class SweepConfig:
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < (0 if name == 'max_recovery' else 1):
                 raise ValueError(f'Invalid {name}')
-        if (self.radius < 2.2 or self.pitch_limit_deg > 35 or self.burst > 5
+        if (self.radius < 2.2 or self.pitch_limit_deg > 35 or self.pitch_step_deg > 3
+                or self.pitch_interval_s < .1 or self.burst > 5
                 or self.max_pitch_stations > 6 or self.max_recovery > 1
                 or self.max_frames > 300 or not 0 <= self.overlap < .8):
             raise ValueError('Configuration exceeds the finite simulation envelope')

@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import tempfile
@@ -10,6 +11,7 @@ import zipfile
 
 from ultron.evidence_selection import select_evidence
 from ultron.evidence_store import EvidenceWriter, package_bounded, package_selected
+from ultron.sim_posture import SimulatedPosture
 from ultron.sweep_contract import SweepBudget, SweepConfig, SweepStopped, pitch_stations
 
 
@@ -46,9 +48,67 @@ class SweepContractTests(unittest.TestCase):
 
     def test_invalid_configuration_rejected(self):
         for values in ({'deadline_s': float('nan')}, {'max_frames': 301},
-                       {'max_recovery': 2}, {'burst': 0}, {'pitch_limit_deg': 90}):
+                       {'max_recovery': 2}, {'burst': 0}, {'pitch_limit_deg': 90},
+                       {'pitch_step_deg': 4}, {'pitch_interval_s': .01}):
             with self.assertRaises(ValueError):
                 SweepConfig(**values)
+
+
+class SimulatedPostureTests(unittest.TestCase):
+    def test_radians_are_interpolated_with_fixed_base_and_neutral_return(self):
+        from types import SimpleNamespace
+        sim = SimpleNamespace(pose=[1, 2, .5], body_pitch_deg=0., motion_speed=0., t=0.)
+        samples = []
+        def place(pose, *, pitch_deg, update_viewer):
+            samples.append((list(pose), pitch_deg, update_viewer))
+            sim.body_pitch_deg = pitch_deg
+        sim.place = place
+        config = SweepConfig(pitch_limit_deg=10., pitch_step_deg=2., pitch_interval_s=.2)
+        controller = SimulatedPosture(sim, config, SweepBudget(config))
+        controller.euler(0., math.radians(-5), 0.)
+        self.assertEqual(len(samples), 3)
+        self.assertAlmostEqual(sim.body_pitch_deg, -5.)
+        self.assertTrue(all(pose == [1, 2, .5] for pose, _, _ in samples))
+        self.assertAlmostEqual(sim.t, .6)
+        controller.euler(0., 0., 0., cleanup=True)
+        self.assertAlmostEqual(sim.body_pitch_deg, 0.)
+        self.assertTrue(all(not sample[2] for sample in samples[3:]))
+
+    def test_rejects_moving_invalid_and_out_of_envelope_commands(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        sim = SimpleNamespace(pose=[0, 0, 0], body_pitch_deg=0.,
+                              motion_speed=1., t=0., place=Mock())
+        config = SweepConfig(pitch_limit_deg=10.)
+        controller = SimulatedPosture(sim, config, SweepBudget(config))
+        with self.assertRaisesRegex(RuntimeError, 'moving'):
+            controller.euler(0., 0., 0.)
+        sim.motion_speed = 0.
+        for angles in ((1., 0., 0.), (0., float('nan'), 0.),
+                       (0., math.radians(11), 0.)):
+            with self.assertRaises(ValueError):
+                controller.euler(*angles)
+        sim.place.assert_not_called()
+
+    def test_interrupted_pitch_can_return_to_neutral_without_budget(self):
+        from types import SimpleNamespace
+        sim = SimpleNamespace(pose=[0, 0, 0], body_pitch_deg=0., motion_speed=0., t=0.)
+        def place(pose, *, pitch_deg, update_viewer):
+            sim.body_pitch_deg = pitch_deg
+        sim.place = place
+        class Budget:
+            checks = 0
+            def check(self):
+                self.checks += 1
+                if self.checks == 2:
+                    raise SweepStopped('LADDER_DEADLINE')
+        config = SweepConfig()
+        controller = SimulatedPosture(sim, config, Budget())
+        with self.assertRaisesRegex(SweepStopped, 'LADDER_DEADLINE'):
+            controller.euler(0., math.radians(-9), 0.)
+        self.assertAlmostEqual(sim.body_pitch_deg, -3.)
+        controller.euler(0., 0., 0., cleanup=True)
+        self.assertEqual(sim.body_pitch_deg, 0.)
 
 
 class EvidenceSelectionTests(unittest.TestCase):
@@ -176,6 +236,33 @@ class EvidenceWriterTests(unittest.TestCase):
                      and importlib.util.find_spec('mujoco') and importlib.util.find_spec('zxingcpp'),
                      'Enable rendered tests with sim and barcode extras')
 class RenderedSweepTests(unittest.TestCase):
+    def test_euler_mock_moves_fixed_camera_up_down_and_back_to_neutral(self):
+        import numpy as np
+        from ultron.mujoco_sim import Simulation
+        from ultron.scene import scenarios
+        with tempfile.TemporaryDirectory() as directory:
+            sim = Simulation([scenarios()[2]], directory, clear_clutter=True)
+            try:
+                config = SweepConfig(pitch_limit_deg=10.)
+                controller = SimulatedPosture(sim, config, SweepBudget(config))
+                mount = sim.model.cam_quat[sim.camera_id].copy()
+                neutral = sim.data.cam_xmat[sim.camera_id].copy()
+                controller.euler(0., math.radians(-8), 0.)
+                up, up_image, _, _ = sim.capture(save=False)
+                up_rotation = sim.data.cam_xmat[sim.camera_id].copy()
+                controller.euler(0., math.radians(8), 0.)
+                down, down_image, _, _ = sim.capture(save=False)
+                down_rotation = sim.data.cam_xmat[sim.camera_id].copy()
+                self.assertAlmostEqual(up['body_rpy_deg'][1], -8.)
+                self.assertAlmostEqual(down['body_rpy_deg'][1], 8.)
+                self.assertFalse(np.allclose(up_rotation, down_rotation))
+                self.assertFalse(np.array_equal(up_image, down_image))
+                np.testing.assert_allclose(sim.model.cam_quat[sim.camera_id], mount)
+                controller.euler(0., 0., 0.)
+                np.testing.assert_allclose(sim.data.cam_xmat[sim.camera_id], neutral, atol=1e-12)
+            finally:
+                sim.close()
+
     def test_fixed_camera_body_pitch_changes_pose_not_camera_mount(self):
         import numpy as np
         from ultron.mujoco_sim import Simulation
@@ -225,11 +312,19 @@ class RenderedSweepTests(unittest.TestCase):
     def test_missing_barcode_recovery_is_bounded_and_fault_dominates(self):
         from ultron.evidence_sweep import run_sweep
         with tempfile.TemporaryDirectory() as directory:
-            missing = run_sweep(Path(directory) / 'missing', variant='no-barcode')
+            root = Path(directory) / 'missing'
+            missing = run_sweep(root, variant='no-barcode',
+                                config=SweepConfig(pitch_limit_deg=5.))
             self.assertNotEqual(missing['label']['status'], 'FOUND')
             self.assertIn('label:identity', missing['missing'])
             self.assertEqual(missing['recovery_count'], 1)
             self.assertTrue(missing['body_neutral'])
+            events = [json.loads(line) for line in (root / 'sweep-events.jsonl').read_text().splitlines()]
+            poses = [event for event in events if event['state'] in ('PITCH', 'NEUTRAL')]
+            self.assertTrue(poses)
+            self.assertTrue(all(abs(event['pitch_deg']) <= 5. for event in poses))
+            self.assertTrue(all(event['interface'] == 'IN_PROCESS_KINEMATIC_EULER_MOCK_NO_DDS'
+                                for event in poses))
             fault = run_sweep(Path(directory) / 'fault', variant='fault')
             self.assertEqual(fault['capture_stop'], 'SYNTHETIC_HARD_FAIL')
             self.assertEqual(fault['status'], 'FLAGGED_SYNTHETIC_FIXTURE')

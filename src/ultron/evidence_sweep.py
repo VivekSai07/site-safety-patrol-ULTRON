@@ -7,6 +7,7 @@ import time
 
 from .evidence_selection import select_evidence
 from .evidence_store import EvidenceWriter, atomic_json, package_bounded
+from .sim_posture import SimulatedPosture
 from .sweep_contract import SweepBudget, SweepConfig, SweepStopped, pitch_stations
 
 BANDS = {'lower': (0., .9), 'middle': (.9, 1.8), 'upper': (1.8, 2.75)}
@@ -144,6 +145,8 @@ def run_sweep(output, *, viewer=False, config=None, variant='normal', package=Fa
 
     def move(goal, yaw, purpose):
         budget.check()
+        if abs(sim.body_pitch_deg) > 1e-6:
+            raise SweepStopped('PITCH_NOT_NEUTRAL')
         path = grid.path(sim.pose[:2], goal)
         if not path:
             rejected.append({'purpose': purpose, 'goal': list(goal), 'reason': 'SIM_GRID_UNREACHABLE'})
@@ -162,16 +165,9 @@ def run_sweep(output, *, viewer=False, config=None, variant='normal', package=Fa
         return True
 
     def posture(pitch, *, cleanup=False):
-        original = sim.body_pitch_deg
-        steps = max(1, math.ceil(abs(pitch - original) / 3.))
-        for i in range(1, steps + 1):
-            if not cleanup:
-                budget.check()
-            sim.t += .1
-            sim.place(sim.pose, pitch_deg=original + (pitch - original) * i / steps,
-                      update_viewer=not cleanup)
+        posture_controller.euler(0., math.radians(pitch), 0., cleanup=cleanup)
         event('NEUTRAL' if pitch == 0 else 'PITCH', pitch_deg=pitch,
-              interface='SIMULATION_EULER_CONTRACT_NO_DDS')
+              interface='IN_PROCESS_KINEMATIC_EULER_MOCK_NO_DDS')
 
     def wait_saved(future):
         started = time.monotonic()
@@ -185,6 +181,8 @@ def run_sweep(output, *, viewer=False, config=None, variant='normal', package=Fa
         return future.result()
 
     def burst(purpose, sector, pitch):
+        if sim.motion_speed != 0:
+            raise SweepStopped('CAPTURE_WHILE_MOVING')
         budget.visit((purpose, sector, pitch))
         event('SETTLE', purpose=purpose, floor_s=config.settle_s)
         # This is simulated settle, not a real IMU stability measurement.
@@ -217,6 +215,7 @@ def run_sweep(output, *, viewer=False, config=None, variant='normal', package=Fa
 
     try:
         sim = Simulation([ladder], root, viewer=viewer, clear_clutter=True)
+        posture_controller = SimulatedPosture(sim, config, budget)
         if sim.viewer:
             sim.viewer.capture_preview_path=root/'live-preview.png'
         initial = sim.pose.copy()
@@ -277,7 +276,7 @@ def run_sweep(output, *, viewer=False, config=None, variant='normal', package=Fa
                 goal = (6. + 1.6 * math.cos(theta), 4.5 + 1.6 * math.sin(theta))
                 yaw = math.atan2(4.5 - goal[1], 6. - goal[0])
                 if move(goal, yaw, 'LABEL_RECOVERY'):
-                    posture(-15.)
+                    posture(max(-config.pitch_limit_deg, -15.))
                     burst('LABEL_RECOVERY', None, sim.body_pitch_deg)
                     posture(0.)
                     break
