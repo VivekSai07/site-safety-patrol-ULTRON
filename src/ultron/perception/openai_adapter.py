@@ -95,6 +95,8 @@ class AdapterLimits:
 
 @dataclass(frozen=True)
 class TransportResponse:
+    """Raw HTTP status and body returned by the adapter's transport."""
+
     status_code: int
     body: bytes
 

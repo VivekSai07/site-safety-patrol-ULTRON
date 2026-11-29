@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 class YoloLadderDetector:
+    """Optional local YOLO/YOLOE/YOLO-World ladder detector (perception-yolo extra); offline unless allowed."""
+
     def __init__(self, weights, *, family="yoloe", device="cpu", allow_download=False):
         if not allow_download and not Path(weights).is_file():
             raise RuntimeError("Provide a local YOLO checkpoint or explicitly enable --allow-download")
@@ -49,6 +51,8 @@ class YoloLadderDetector:
 
 
 class QwenInspector:
+    """Optional local Qwen3-VL model that proposes component findings (perception-vlm extra)."""
+
     def __init__(self, model_path, *, allow_download=False, device_map="auto"):
         try:
             from transformers import AutoProcessor, Qwen3VLForConditionalGeneration

@@ -6,6 +6,10 @@ from ..inspection import REQUIRED, fuse, verdict
 
 
 def validate_findings(document, required, view_id, threshold=0.85):
+    """Validate a vision model's component proposals for one view and keep the confident visible ones.
+
+    Raises ValueError on a malformed document. Proposals stay uncalibrated; the label status is not a verified date.
+    """
     if not isinstance(document, dict) or not isinstance(document.get("components"), list):
         raise ValueError("Expected a components list")
     checks = dict.fromkeys(required, "UNKNOWN")
@@ -56,6 +60,10 @@ def validate_findings(document, required, view_id, threshold=0.85):
 
 
 def evidence_gate(views, required):
+    """Fuse validated views into a verdict; an AUTOMATED_PASS is downgraded to MANUAL_REVIEW.
+
+    Model proposals are uncalibrated, so a human must confirm; this is never a safe-to-use certification.
+    """
     checks = {}
     label = "UNKNOWN"
     for view in views:

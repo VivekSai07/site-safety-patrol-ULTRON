@@ -21,6 +21,10 @@ def analyze(
     allow_download=False,
     device="cpu",
 ):
+    """Run the optional detector and VLM over existing images and write the gated result to a new `output` folder.
+
+    Detector boxes are not damage checks and do not associate views; the verdict is gated by `evidence_gate`.
+    """
     images = [Path(p) for p in images]
     if not images or any(not p.is_file() for p in images):
         raise ValueError("All source images must exist")
