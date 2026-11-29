@@ -23,14 +23,15 @@ def _request(site_object, view, side, reason, distance=None):
     return ViewRequest(site_object.id, view.name, side, round(x, 2), round(y, 2), round(yaw, 3), reason)
 
 
-def missing_views(site_object, keyframes, is_free=None, exclude=(), camera=None, part_views=True):
+def missing_views(site_object, keyframes, is_free=None, exclude=(), camera=None, part_views=False):
     """View requests for this object, most useful first. Empty when nothing is missing.
 
     `is_free(x, y)` filters out goals the map says the robot cannot stand on, and `exclude`
     holds (view, side) pairs already tried in vain, so the next best direction is offered.
-    Without a map position nothing can be requested. A ladder also gets close-ups of its parts
-    (feet, lower, middle, top band: `parts.part_requests`, at most MAX_PART_VIEWS) once it has been
-    seen from somewhere (unless `part_views` is False); `camera` is the `parts.Camera` that plans them
+    Without a map position nothing can be requested. With `part_views` a ladder also gets close-ups
+    of its parts (feet, lower, middle, top band: `parts.part_requests`, at most MAX_PART_VIEWS) once it
+    has been seen from somewhere. Off by default: `Inspection` turns it on (measured); the online
+    patrol's own calls have not been measured with it. `camera` is the `parts.Camera` that plans them
     (default: the sim B2 rig).
     """
     def placement(view, side):

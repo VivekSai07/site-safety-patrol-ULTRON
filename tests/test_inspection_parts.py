@@ -106,13 +106,14 @@ class PartViewTest(unittest.TestCase):
 
     def test_missing_views_adds_part_views_only_for_a_ladder_it_can_get_near(self):
         ladder = a_frame()
-        views = missing_views(ladder, [keyframe(2, 3.0)])
+        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)]) if r.view.startswith("part:")])
+        views = missing_views(ladder, [keyframe(2, 3.0)], part_views=True)
         self.assertTrue(any(r.view.startswith("part:") for r in views))
         self.assertLessEqual(sum(r.view.startswith("part:") for r in views), parts.MAX_PART_VIEWS)
         self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], part_views=False) if r.view.startswith("part:")])
         # nothing standable within close range on any side (behind a no-cross line): no close-ups
         far_only = lambda x, y: math.dist((x, y), ladder.position) > 3.0  # noqa: E731
-        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], far_only) if r.view.startswith("part:")])
+        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], far_only, part_views=True) if r.view.startswith("part:")])
 
 
 class FrameQualityTest(unittest.TestCase):

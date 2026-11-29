@@ -1161,7 +1161,6 @@ class KeyframeTest(Workspace):
 
 class CoverageTest(Workspace):
     def requests(self, object_id, **kwargs):
-        kwargs.setdefault("part_views", False)  # the catalog views; part views: test_inspection_parts
         return missing_views(self.objects.get(object_id), self.keyframes.for_object(object_id), **kwargs)
 
     def test_a_ladder_seen_once_needs_a_close_view_and_two_more_sides(self):
