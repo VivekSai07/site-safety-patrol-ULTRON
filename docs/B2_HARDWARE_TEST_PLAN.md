@@ -230,6 +230,44 @@ simulation tools. Physical command checks depend on a separately verified
 B2 transport and operator-approved control procedure. Keep control out of
 perception, VLM and inspection code.
 
+## Next session: mapping, then navigation and exploration from the dashboard
+
+Operator decision (2026-11-29): this session runs the steps below in order. It does not run P2, P3, K1,
+K2 or M1–M7 as separate verifications. **No rosbags are recorded in any step.** The evidence is the saved
+maps (`runs/maps/`), the process logs (`runs/robot/logs/`), the goal results on the dashboard and the
+team's own measurements and notes. Commands: [QUICK_COMMANDS.md](QUICK_COMMANDS.md).
+
+| # | Step | Command on the Jetson | On the dashboard | Robot moves |
+|---|---|---|---|---|
+| 0 | Image and code | Build on the Jetson: `docker-deploy` with `scripts/robot.sh build` and `check`; then switch to `sahil/sim-slam-nav2` (see "Robot container image on the Jetson") | – | No |
+| 1 | Offline review and read-only topics (P1, D1, D2) | `scripts/mapping.sh --name site1`, then `scripts/robot.sh status`, robot standing | Map, pose, camera and depth images appear | No |
+| 2 | Mapping (S2b) | Same `mapping.sh` session. The operator drives with the **Unitree remote**; our software only listens. Ctrl+C saves `runs/maps/site1` | The map builds live | By the operator, with the remote |
+| 3 | Navigation (S4, N1, N2, N3) | `scripts/navigation.sh --map site1 --motion --operator NAME --confirm-rc-priority --confirm-estop --confirm-clear-zone`, then `scripts/robot.sh motion enable` | Robot localised on the saved map. **Send the robot somewhere / Roboter irgendwo hinschicken**, one goal at a time inside the mapped area | **Yes** |
+| 4 | Exploration | `scripts/explore.sh --name site_explore --motion --operator NAME --confirm-rc-priority --confirm-estop --confirm-clear-zone`, then `scripts/robot.sh motion enable` | **Block an area / Bereich sperren** across every doorway first, then **Let it look around / Umschauen lassen** | **Yes** |
+
+Open the dashboard from the laptop over the Ethernet link: `http://<jetson-ip>:8000`, or
+`ssh -N -L 8000:localhost:8000 USER@JETSON` and then `http://localhost:8000`. It has no login, so keep it
+on that link.
+
+In steps 3 and 4:
+- `--motion` still requires the operator to confirm three things: the remote takes over on this robot, a
+  working E-stop is within reach, and the area is clear. The software cannot check them.
+- The motion bridge starts DISABLED, and the `motion enable` command turns it on. It drives only while
+  localisation is VALID, at most 0.3 m/s and 0.5 rad/s.
+- Touching the remote takes over at once.
+- `scripts/robot.sh motion disable` or Ctrl+C stops it.
+- The robot starts step 3 where the mapping run started (`--pose X,Y,YAW` otherwise). Check its position
+  on the dashboard before enabling.
+
+Without P2/P3, it has not been verified independently of ULTRON that the remote takes over from software
+commands on this robot, or that a watchdog stops it. The operator's confirmations above stand in for that.
+
+Expected from the replay on the recording `all_20261128_214907` and the stand-in, motion off:
+- localisation within 3–8 cm of the true pose;
+- goals on walls, unknown cells or off the map refused before Nav2;
+- no automatic recovery moves;
+- exploration finished with 94 % of the room mapped once the door line was drawn.
+
 ## Test sequence
 
 Each row is a separate approval, including the individual rows under
