@@ -5,7 +5,7 @@
 #           objects with its own lidar odometry and shows on the dashboard what to look at)
 #   map     manual + lidar odometry (odom -> base_link), pointcloud_to_laserscan, slam_toolbox: a live /map
 #           and the robot's pose on the dashboard; the pipeline places objects in that map
-#   auto    map + Nav2 + explore_lite (Start exploration on the dashboard); the pipeline sends view goals.
+#   auto    map + Nav2 + explore_lite (Let it look around on the dashboard); the pipeline sends view goals.
 #           Nav2's /cmd_vel moves the robot only through scripts/b2_motion_bridge.py, started only with
 #           ULTRON_MOTION=1 (otherwise nothing turns /cmd_vel into motion)
 #
