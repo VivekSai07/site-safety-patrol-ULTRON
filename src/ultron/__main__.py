@@ -1,3 +1,5 @@
+"""`python -m ultron` / `ultron` console script: simulation demo and evidence-memory CLI."""
+
 import argparse
 import json
 import os
