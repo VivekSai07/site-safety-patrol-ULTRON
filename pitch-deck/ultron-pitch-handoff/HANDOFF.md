@@ -17,7 +17,7 @@ Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 | `design-system/README.md` | Brand guide: voice, colour rules, type, pattern |
 | `design-system/cover.html` | The design system's cover card |
 
-## Slide order and timing (6:00 total with `ask` and `twin`; trim 1:00 elsewhere to keep 5:00)
+## Slide order and timing (6:20 total with `ask`, `recon` and `twin`; trim 1:20 elsewhere to keep 5:00)
 
 | # | id | Title | Time |
 | --- | --- | --- | --- |
@@ -29,10 +29,11 @@ Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 | 6 | `glance` | The site at a glance, and the paperwork done. | 0:40 |
 | 7 | `act` | Act from the same screen. (live demo) | 0:40 |
 | 8 | `ask` | Ask the site. Answers stay in-house. (Ask tab; local open-weight AI model: no API fees, data stays on the company network) | 0:30 |
-| 9 | `twin` | Built and tested on a digital twin. (30 s Isaac Sim clip: autonomous exploration, dashboard in sync) | 0:30 |
-| 10 | `proof` | Where it stands today. | 0:25 |
-| 11 | `pilot` | What we measure, and the ask. | 0:35 |
-| 12 | `close` | Watch it live. Act on it. File it. | 0:05 |
+| 9 | `recon` | One walk. The room in 3D. (20 s clip from a real B2 recording: the path walked and the room building up as a coloured 3D point cloud; leads into the twin) | 0:20 |
+| 10 | `twin` | Built and tested on a digital twin. (30 s Isaac Sim clip: autonomous exploration, dashboard in sync) | 0:30 |
+| 11 | `proof` | Where it stands today. | 0:25 |
+| 12 | `pilot` | What we measure, and the ask. | 0:35 |
+| 13 | `close` | Watch it live. Act on it. File it. | 0:05 |
 | A1 | `appendix-chat` | Appendix: Ask a question. Get the robot’s proof. (how the Ask tab answers from the site’s memory) | Q&A only |
 | A2 | `appendix-identity` | Appendix: One ladder, one record. (3D voxel fingerprint: no ladder counted twice, no two ladders counted as one; sim numbers vs ground truth) | Q&A only |
 
@@ -64,15 +65,21 @@ From the team's architecture page ("Checked today, 29 Nov"):
 - Simulation, demo dashboard: 2 patrols replayed; 6 ladder inspections, 3 flagged (1 on patrol 1, 2 on patrol 2); 92 checklist rows per patrol, 23 answerable by the robot; 718 tests passing.
 - Real B2 hall recording (team's record, not re-run): 267 frames; 9 objects found, 6 inspected; hall map loop closed at 0.4 m; the relay never sends commands; no Nav2 goal has moved the robot.
 
+From BG BAU (the `problem` slide; checked on 29 Nov 2026):
+
+- About 7,000 work accidents with portable ladders a year in construction and construction-related services, about half of them falls; in 2023 about 400 were so serious that the people can no longer work as before and draw a pension. Press release, Berlin, 20 Feb 2025 ("Wir haben was gegen Leitern"); the 7,000 and the half also in BG BAU aktuell 1/2025, "Leiterunfälle": https://bgbauaktuell.bgbau.de/bg-bau-aktuell-12025/leiterunfaelle
+- These are mostly falls and misuse, not damaged ladders. The slide and the note use the figure for how much harm ladders do, not as accidents ULTRON would prevent.
+
 ## Still open
 
 - Appendix A1 and A2 are in the .pptx as full-slide images rendered from the HTML slides (not editable there): edit the HTML and re-render.
 
-- `twin`: the clip is `ultron_isaac_explore_30s.mp4` (16:9, 1920x1080, 30 fps, simulation). It is embedded on slide 7 of `ULTRON Dashboard the 5-minute pitch.pptx` (click to play); the Claude deck shows a frame for it, since slides there cannot hold a video.
+- `recon`: the clip is `demo_reconstruction.mp4` (16:9, 1280x720, 30 fps, 20 s), made by `python -m ultron.recon3d.splat_video` on branch `om/room-recon3d` from a real B2 recording (lidar odometry, depth-camera surface, computed after the walk, no loop closure). It is embedded on slide 8 of the .pptx (click to play), re-encoded from 70 MB to 21 MB; the Claude deck shows a frame for it. Which recording it was made from is not noted here: add it before quoting a path length or room size. The slide does not claim the digital twin was built from this scan.
+
+- `twin`: the clip is `ultron_isaac_explore_30s.mp4` (16:9, 1920x1080, 30 fps, simulation). It is embedded on slide 9 of `ULTRON Dashboard the 5-minute pitch.pptx` (click to play); the Claude deck shows a frame for it, since slides there cannot hold a video.
 
 - `video`: the clip itself (about 30 s: robot walks the round, photographs a ladder, ladder turns red, "I took it away"). Slides can't hold a video element; drop it into the exported .pptx or play it separately.
 
-- `problem`: BG BAU ladder-accident figure and its source (placeholder `[__]`). Drop the panel if there's no sourced figure.
 - `pilot`: pilot length `[N] weeks`.
 - `cover`: confirm the team names (Vivek, Aravind, Kaan, Sahil, Om).
 - The escalation after 5 minutes was removed from slide 6 at the team's request. `PITCH.md` and its claims ledger still mention it.
