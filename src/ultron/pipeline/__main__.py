@@ -44,6 +44,9 @@ def build_detector(args, vlm):
     if kind == "replay":
         with open(option) as handle:
             return ReplayDetector(json.load(handle))
+    if kind == "om_ros":
+        from . import om_ros
+        return om_ros.build(option)
     raise ValueError(f"Unknown detector {args.detector!r}")
 
 
@@ -351,7 +354,7 @@ def main(argv=None):
     common.add_argument("--map", help="saved map folder (ultron.autonomy): its id keys the object map; "
                                       "--navigator contract navigates in it")
     common.add_argument("--mission", help="mission id; use the same one for survey and inspect")
-    common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE")
+    common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE | om_ros[:TOPIC][,oracle=1] (ros2_ws ladder_detector, om_ros.py)")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
