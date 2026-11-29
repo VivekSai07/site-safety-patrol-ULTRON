@@ -111,6 +111,11 @@ Photos or not (the three topic questions above, twice each, Qwen3-VL 8B): with t
 open); without them 3 to 4 of 6 did (FEX-001 "in order", "fall risks are not mitigated",
 "everything needed is present"). The photos stay.
 
+With all checks in place (after merging main, 2f65c07): the three topic questions six times each
+on HALL-1/2: 12 of 18 summaries by the model, read and correct; 6 dropped, each for calling FEX-001
+"in order" or "working" while its sticker row is open, and the template answered those. The
+reason and the dropped text are in the answer's `model_error`.
+
 Before the summary was restricted to the checked lines, Qwen3-VL 8B given the raw facts called
 HYD-001 "not found", invented a checklist row and mentioned an unconfirmed second alarm (2
 sightings): that design was dropped. With the restriction it still embellishes now and then

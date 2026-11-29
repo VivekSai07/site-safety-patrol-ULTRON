@@ -351,11 +351,11 @@ def ask(memory, question, site=None, vlm=None, lang=None):
     # facts are a short exact list: there the 8B model only added things (hall recording), so not asked.
     if vlm is not None and not query.changes:
         try:
-            summary = _model_answer(vlm, memory_map, question, found, lang, result, query.changes)
-            if summary:
+            summary, why = _model_answer(vlm, memory_map, question, found, lang, result, query.changes)
+            if why is None:
                 result["answer"], by = summary, getattr(vlm, "model", "model")
             else:
-                found["model_error"] = "summary named an object it was not given, or called the site safe"
+                found["model_error"] = f"summary not used ({why}): {summary}"
         except Exception as error:  # an unreachable or confused model: the template answers
             found["model_error"] = str(error)[:200]
     known = {o["id"] for o in found["objects"]}
@@ -372,8 +372,8 @@ def ask(memory, question, site=None, vlm=None, lang=None):
 
 
 def _model_answer(vlm, memory_map, question, found, lang, written, changes=False):
-    """The model's summary of the template's facts, or None if it names an object it was not
-    given or calls the site safe (the template's own summary is kept then)."""
+    """The model's summary of the template's facts and why it is not used (None: used): it names
+    an object it was not given, calls the site safe, or calls an object with an open item in order."""
     photos, labelled = [], []
     for site_object in sorted(found["objects"], key=lambda o: not o["deciding"]):
         for photo in site_object["photos"][:1]:
@@ -389,10 +389,14 @@ def _model_answer(vlm, memory_map, question, found, lang, written, changes=False
     text = (answer or {}).get("answer", "").strip() if isinstance(answer, dict) else ""
     if not text:
         raise ValueError("empty answer")
-    known = {o["id"] for o in found["objects"]}
-    if set(OBJECT_ID.findall(text)) - known or CERTIFIES.search(text) or praises_open(text, found):
-        return None
-    return text
+    unknown = set(OBJECT_ID.findall(text)) - {o["id"] for o in found["objects"]}
+    if unknown:
+        return text, f"names {', '.join(sorted(unknown))}"
+    if CERTIFIES.search(text):
+        return text, "calls the site safe"
+    if praises_open(text, found):
+        return text, "calls an object with an open item in order"
+    return text, None
 
 
 def praises_open(text, found):
