@@ -35,6 +35,8 @@ MOTION_ACTIONS = ("INSPECT", "RETURN_BASE", "RETURN_BASE_WITH_GAPS")
 
 @dataclass
 class NavigationGoal:
+    """Proposed navigation goal record: target pose, map identity, tolerances and timeout."""
+
     goal_id: str
     mission_id: str
     map_id: str
@@ -57,6 +59,8 @@ class NavigationGoal:
 
 @dataclass
 class NavigationResult:
+    """Proposed navigation result record: final status, reason and capture readiness."""
+
     goal_id: str
     status: str
     reason: str
@@ -85,6 +89,7 @@ def make_goal(
     timeout_s=None,
     frame_id="map",
 ):
+    """Build a NavigationGoal from a target pose and parameters; raises ValueError on invalid values."""
     values = (x, y, yaw, now, params["default_timeout_s"] if timeout_s is None else timeout_s)
     if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
         raise ValueError("Goal values must be finite numbers")
@@ -280,6 +285,8 @@ class GoalTracker:
 
 @dataclass
 class GateInputs:
+    """Latest localization and operator-enable inputs seen by the motion gate."""
+
     localization: LocalizationState | None = None
     operator_enabled: bool | None = None
     operator_stamp: float | None = None

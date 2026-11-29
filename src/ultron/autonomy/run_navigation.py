@@ -50,6 +50,8 @@ ALL_CASES = [
 
 
 class Runner:
+    """Drives the Nav2 test cases on a saved map and records their results (simulation only)."""
+
     def __init__(self, config, map_dir, out):
         import rclpy
         from geometry_msgs.msg import PoseStamped
@@ -348,6 +350,7 @@ class Runner:
 
 
 def main(argv=None):
+    """CLI: Nav2 bring-up and failure cases on a saved map (simulation only)."""
     parser = argparse.ArgumentParser(
         description="Nav2 bring-up and failure cases on a saved map (simulation)"
     )

@@ -35,6 +35,8 @@ TIME_SLICES = 10  # sweep divided into 36-degree slices; each can be cast from i
 
 @dataclass
 class LidarScan:
+    """One simulated lidar sweep: points, ring, per-point time and filtering counts."""
+
     stamp: float  # simulation time at the end of the sweep (s)
     points: np.ndarray  # (N, 3) float32, lidar_link frame, metres
     ring: np.ndarray  # (N,) uint16 channel index (0 = lowest beam)
@@ -89,6 +91,8 @@ def _rotation_rpy(roll, pitch, yaw):
 
 
 class SimLidar:
+    """Simulated spinning lidar casting rays into the MuJoCo scene, with noise, dropout and self-filter."""
+
     def __init__(self, sim, profile, self_filter, *, seed=0, threads=None):
         self.sim = sim
         self.profile = profile

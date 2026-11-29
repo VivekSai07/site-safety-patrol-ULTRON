@@ -39,6 +39,7 @@ BAG_TOPICS = [
 
 
 def sha256(path):
+    """Hex SHA-256 of a file's contents."""
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
@@ -104,10 +105,12 @@ def ensure_no_running_stack():
 
 
 def spawn(cmd, log):
+    """Start a command in its own process group with output redirected to `log`."""
     return subprocess.Popen(cmd, stdout=log.open("w"), stderr=subprocess.STDOUT, start_new_session=True)
 
 
 def stop(proc, timeout=15):
+    """Stop a spawned process group with SIGINT, then SIGKILL after `timeout`; return its exit code."""
     if proc.poll() is None:
         os.killpg(proc.pid, signal.SIGINT)
         try:
@@ -119,6 +122,7 @@ def stop(proc, timeout=15):
 
 
 def call_service(node, srv_type, name, request, timeout=60.0):
+    """Call a ROS 2 service and wait for the response; raises RuntimeError if unavailable or timed out."""
     import rclpy
 
     client = node.create_client(srv_type, name)
@@ -132,6 +136,7 @@ def call_service(node, srv_type, name, request, timeout=60.0):
 
 
 def save_outputs(out):
+    """Ask slam_toolbox to save the map and serialise the pose graph into `out`."""
     import rclpy
     from rclpy.node import Node
     from slam_toolbox.srv import SaveMap, SerializePoseGraph
@@ -171,6 +176,7 @@ def fix_free_threshold(yaml_path):
 
 
 def add_bridge_options(parser):
+    """Add the simulation bridge options (seed, people, distortion, odometry, lidar, rate) to a parser."""
     parser.add_argument("--seed", type=int, help="Override the simulation noise seed")
     parser.add_argument("--people", choices=["static", "walking", "none"], default="static")
     parser.add_argument("--motion-distortion", action="store_true")
@@ -180,6 +186,7 @@ def add_bridge_options(parser):
 
 
 def bridge_options(args):
+    """Turn parsed bridge options back into sim_bridge command-line arguments."""
     opts = ["--people", args.people, "--odom-scale", str(args.odom_scale)]
     if args.seed is not None:
         opts += ["--seed", str(args.seed)]
@@ -204,6 +211,7 @@ def run_bridge(cmd, log, sampler):
 
 
 def latency_summary(path):
+    """Median, p95 and max scan-to-TF latency from a latency CSV, or None if there is none."""
     import csv
 
     values = (
@@ -223,6 +231,7 @@ def latency_summary(path):
 
 
 def main(argv=None):
+    """CLI: run a simulated 2D lidar mapping run with slam_toolbox."""
     parser = argparse.ArgumentParser(description="Simulated 2D lidar mapping run with slam_toolbox")
     parser.add_argument("out", type=Path, help="New output folder")
     parser.add_argument("--route", type=Path, default=DEFAULT_ROUTE)

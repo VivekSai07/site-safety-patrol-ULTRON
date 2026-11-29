@@ -12,6 +12,8 @@ from dataclasses import dataclass
 
 @dataclass
 class DriverState:
+    """True kinematic state of the simulated base plus collision and stale-command counters."""
+
     x: float
     y: float
     yaw: float
@@ -27,6 +29,8 @@ def _approach(current, target, max_delta):
 
 
 class KinematicDriver:
+    """Simulation-only kinematic base: clamps velocity commands and refuses colliding steps."""
+
     def __init__(self, params, start, is_free):
         self.p = params
         self.is_free = is_free

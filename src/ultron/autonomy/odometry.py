@@ -13,6 +13,8 @@ import numpy as np
 
 
 class OdometrySimulator:
+    """Integrates true body velocity into drifting simulated odometry (see the module error model)."""
+
     def __init__(self, params, start=(0.0, 0.0, 0.0)):
         self.scale = params["linear_scale_error"]
         self.bias = params["yaw_rate_bias_rad_s"]

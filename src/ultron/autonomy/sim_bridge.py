@@ -66,6 +66,8 @@ def _quat(yaw):
 
 
 class SimBridge:
+    """ROS 2 bridge publishing the simulated lidar hall (clock, clouds, scan, odometry, TF)."""
+
     def __init__(
         self,
         config,
@@ -541,6 +543,7 @@ class SimBridge:
 
 
 def main(argv=None):
+    """CLI: run the lidar hall ROS 2 simulation bridge (simulation only)."""
     parser = argparse.ArgumentParser(
         description="ULTRON lidar hall ROS 2 simulation bridge (simulation only)"
     )

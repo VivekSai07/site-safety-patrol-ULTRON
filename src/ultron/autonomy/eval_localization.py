@@ -29,6 +29,7 @@ THRESHOLDS = {
 
 
 def load_run(run):
+    """Read a localization run folder: metadata, truth, estimates, states, transitions, scans and events."""
     run = Path(run)
     meta = json.loads((run / "run_meta.json").read_text())
     truth = read_csv(run / "sim" / "ground_truth.csv")
@@ -49,6 +50,7 @@ def load_run(run):
 
 
 def first_transition(transitions, after, predicate):
+    """First state transition at or after `after` whose target state matches `predicate`, or None."""
     for tr in transitions:
         if tr["t"] >= after - 1e-6 and predicate(tr["to"]):
             return tr
@@ -56,6 +58,7 @@ def first_transition(transitions, after, predicate):
 
 
 def evaluate(run):
+    """Score a simulated localization run against ground truth (evaluation only)."""
     meta, truth, estimate, states, transitions, scans, events = load_run(run)
     origin = tuple(meta["map_origin_world"])
     stamps = sorted(set(estimate) & set(truth))
@@ -172,6 +175,7 @@ def evaluate(run):
 
 
 def summary(result):
+    """The headline fields of an evaluation result, for printing."""
     keys = (
         "scenario",
         "verdict",
@@ -192,6 +196,7 @@ def summary(result):
 
 
 def main(argv=None):
+    """CLI: evaluate a localization run, write `eval.json` and print the summary."""
     parser = argparse.ArgumentParser(description="Evaluate a localization run (evaluation only)")
     parser.add_argument("run", type=Path)
     args = parser.parse_args(argv)

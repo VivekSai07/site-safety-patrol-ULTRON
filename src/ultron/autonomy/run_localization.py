@@ -32,12 +32,14 @@ LOC_PARAMS = CONFIG_DIR / "slam_toolbox_localization.yaml"
 
 
 def inverse(pose):
+    """Inverse of a planar pose (x, y, yaw)."""
     x, y, yaw = pose
     c, s = math.cos(yaw), math.sin(yaw)
     return -c * x - s * y, s * x - c * y, -yaw
 
 
 def main(argv=None):
+    """CLI: run simulated localization on a saved map for a scenario."""
     parser = argparse.ArgumentParser(description="Simulated localization on a saved map")
     parser.add_argument("out", type=Path)
     parser.add_argument(

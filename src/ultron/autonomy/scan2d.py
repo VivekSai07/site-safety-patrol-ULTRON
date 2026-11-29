@@ -14,6 +14,8 @@ import numpy as np
 
 @dataclass(frozen=True)
 class ScanGeometry:
+    """Geometry of the projected 2D LaserScan: angular sector, range limits and height band."""
+
     angle_min: float
     angle_max: float
     angle_increment: float
@@ -60,6 +62,7 @@ def open_sector(blind_columns, azimuth_deg, margin_deg=2.0):
 
 
 def geometry_from(config, blind_columns, azimuth_deg):
+    """ScanGeometry for the unblocked sector of the lidar, from the scan projection config."""
     projection = config.scan_projection
     low, high = open_sector(blind_columns, azimuth_deg)
     increment = math.radians(projection["angle_increment_deg"])

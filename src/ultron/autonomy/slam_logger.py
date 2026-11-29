@@ -11,10 +11,13 @@ from pathlib import Path
 
 
 def yaw_of(q):
+    """Yaw in radians of a quaternion message."""
     return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
 
 
 class SlamLogger:
+    """ROS 2 node writing the SLAM map->base_link pose at each odometry stamp to a CSV."""
+
     def __init__(self, out_csv, frames, odom_topic, max_wait=1.0):
         from nav_msgs.msg import Odometry
         from rclpy.node import Node
@@ -67,6 +70,7 @@ class SlamLogger:
 
 
 def main(argv=None):
+    """CLI: log SLAM map->base_link poses at odometry stamps."""
     parser = argparse.ArgumentParser(description="Log SLAM map->base_link at odometry stamps")
     parser.add_argument("out", type=Path)
     args = parser.parse_args(argv)

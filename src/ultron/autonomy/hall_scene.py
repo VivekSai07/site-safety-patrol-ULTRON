@@ -199,6 +199,7 @@ def leaning_ladder(world, name, position, yaw, length=3.0, angle_deg=75.0, rungs
 
 
 def trestle(world, name, position, yaw, height=0.8, length=0.9, spread=0.6):
+    """Add a trestle (top bar on four splayed legs) to the MJCF world and return its HallObject."""
     body = ET.SubElement(world, "body", name=name, pos=_fmt((*position, 0)), quat=_fmt(_yaw_quat(yaw)))
     _bar(body, f"{name}_top", (-length / 2, 0, height), (length / 2, 0, height), (0.04, 0.03))
     for sx in (-1, 1):

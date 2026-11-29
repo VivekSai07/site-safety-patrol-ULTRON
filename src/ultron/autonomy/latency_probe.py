@@ -90,6 +90,7 @@ class ResourceSampler(threading.Thread):
 
 
 def main(argv=None):
+    """CLI: log scan-to-map->odom update latency in simulation to `out` (evaluation only)."""
     parser = argparse.ArgumentParser(description="Log scan -> map->odom update latency (simulation)")
     parser.add_argument("out", type=Path)
     parser.add_argument("--slam-params", type=Path, required=True)

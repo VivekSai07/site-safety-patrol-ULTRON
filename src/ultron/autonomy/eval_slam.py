@@ -32,11 +32,13 @@ THRESHOLDS = {
 
 
 def read_csv(path):
+    """Read a t, x, y, yaw CSV into {t rounded to ms: (x, y, yaw)}."""
     rows = list(csv.DictReader(Path(path).open()))
     return {round(float(r["t"]), 3): (float(r["x"]), float(r["y"]), float(r["yaw"])) for r in rows}
 
 
 def compose(base, pose):
+    """Planar pose `base` (+) `pose`."""
     bx, by, byaw = base
     x, y, yaw = pose
     c, s = math.cos(byaw), math.sin(byaw)
@@ -44,10 +46,12 @@ def compose(base, pose):
 
 
 def wrap(angle):
+    """Angle wrapped to (-pi, pi]."""
     return math.atan2(math.sin(angle), math.cos(angle))
 
 
 def trajectory_errors(estimate, truth, start, align=False):
+    """Position and yaw errors of an estimate against ground truth, optionally after SE(2) alignment."""
     stamps = sorted(set(estimate) & set(truth))
     if not stamps:
         raise ValueError("No common timestamps between estimate and ground truth")
@@ -73,6 +77,7 @@ def trajectory_errors(estimate, truth, start, align=False):
 
 
 def load_map(yaml_path):
+    """Read a map_server YAML/image pair into occupied cell centres (world frame) and cell statistics."""
     import yaml
     from PIL import Image
 
@@ -176,6 +181,7 @@ def _near(query_cells, target_cells, radius_cells):
 
 
 def map_scores(map_xy_world, reference_xy, wall_mask, res=0.05, tolerance=0.10):
+    """Compare occupied map cells with the reference scene geometry within `tolerance` metres."""
     origin = np.array([-2.0, -2.0])
     occupied = _cells(map_xy_world, res, origin)
     reference = _cells(reference_xy, res, origin)
@@ -233,6 +239,7 @@ def overlay_png(run_dir, out_png, map_yaml=None, scale=60):
 
 
 def evaluate(run_dir, map_yaml=None):
+    """Score a simulated SLAM run: trajectory errors of SLAM and odometry, plus map scores if a map is given."""
     run_dir = Path(run_dir)
     meta = json.loads((run_dir / "sim" / "run_meta.json").read_text())
     start = tuple(meta["start_pose_world"])
@@ -280,6 +287,7 @@ def evaluate(run_dir, map_yaml=None):
 
 
 def main(argv=None):
+    """CLI: evaluate a simulated SLAM run (evaluation only)."""
     parser = argparse.ArgumentParser(description="Evaluate a simulated SLAM run (evaluation only)")
     parser.add_argument("run", type=Path)
     parser.add_argument("--map", type=Path)

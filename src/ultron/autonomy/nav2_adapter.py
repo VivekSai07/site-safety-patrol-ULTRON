@@ -16,6 +16,8 @@ ACTION = "/navigate_to_pose"
 
 
 class Nav2Adapter:
+    """Submits contract goals to Nav2 NavigateToPose with pre-checks, timeouts and settle detection."""
+
     def __init__(self, node, config, map_dir):
         from nav2_msgs.action import NavigateToPose
         from nav_msgs.msg import Odometry

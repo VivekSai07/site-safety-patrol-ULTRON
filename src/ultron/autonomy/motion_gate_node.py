@@ -16,12 +16,15 @@ GATE_RATE_HZ = 20.0
 
 
 def state_from_json(text):
+    """Parse a LocalizationState from JSON, ignoring unknown fields."""
     data = json.loads(text)
     fields = set(LocalizationState.__dataclass_fields__)
     return LocalizationState(**{k: v for k, v in data.items() if k in fields})
 
 
 class GateNode:
+    """ROS 2 node that forwards Nav2 velocity to `cmd_vel` only while the motion gate allows it."""
+
     def __init__(self, config, map_meta):
         from geometry_msgs.msg import Twist
         from rclpy.node import Node
@@ -95,6 +98,7 @@ class GateNode:
 
 
 def main(argv=None):
+    """CLI: run the motion gate node for a mapping run folder (simulation only)."""
     parser = argparse.ArgumentParser(description="Motion gate between Nav2 and the simulated robot")
     parser.add_argument("--map", type=Path, required=True, help="Mapping run folder (map_meta.json)")
     parser.add_argument("--log", type=Path)

@@ -20,11 +20,14 @@ STATES = ("INITIALIZING", "VALID", "DEGRADED", "LOST", "STALE")
 
 
 def wrap(angle):
+    """Angle wrapped to (-pi, pi]."""
     return math.atan2(math.sin(angle), math.cos(angle))
 
 
 @dataclass
 class LocalizationState:
+    """Published localization record: pose, map identity, validity state and the evidence behind it."""
+
     stamp: float  # time the pose refers to (scan stamp), s
     evaluated_at: float  # time the state was computed, s
     map_id: str
@@ -237,6 +240,8 @@ class LocalizationMonitor:
 
 
 class TransformRejected(ValueError):
+    """A time-correct pose lookup was refused (no samples, extrapolation, too old, gap or not valid)."""
+
     pass
 
 

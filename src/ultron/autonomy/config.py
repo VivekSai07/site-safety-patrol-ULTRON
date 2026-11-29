@@ -17,6 +17,8 @@ ALLOWED_TOPICS = {"/clock"}
 
 
 class ConfigError(ValueError):
+    """A simulation config file is missing keys, has the wrong schema or holds invalid values."""
+
     pass
 
 
@@ -60,6 +62,8 @@ def _vector(value, n, where):
 
 @dataclass(frozen=True)
 class LidarProfile:
+    """Validated lidar profile (Helios-32 by default) used by the simulated lidar."""
+
     name: str
     variant: str
     channels: int
@@ -105,6 +109,7 @@ LIDAR_KEYS = (
 
 
 def load_lidar_profile(path=CONFIG_DIR / "lidar_helios32.yaml"):
+    """Load and validate a lidar profile YAML (schema `ultron.lidar_profile/v1`)."""
     data, digest = _load_yaml(path)
     _keys(data, LIDAR_KEYS, str(path))
     if data["schema"] != "ultron.lidar_profile/v1":
@@ -220,6 +225,8 @@ SIM_KEYS = {
 
 @dataclass(frozen=True)
 class SimSlamConfig:
+    """Validated simulation SLAM config: ROS, frames, topics, scan projection, odometry and driver sections."""
+
     ros: dict
     frames: dict
     self_filter: dict
@@ -234,6 +241,7 @@ class SimSlamConfig:
 
 
 def load_sim_slam_config(path=CONFIG_DIR / "sim_slam.yaml"):
+    """Load and validate the simulation SLAM config YAML (schema `ultron.sim_slam/v1`)."""
     path = Path(path)
     data, digest = _load_yaml(path)
     _keys(data, ("schema", "lidar_profile", *SIM_KEYS), str(path))
@@ -318,6 +326,8 @@ def load_sim_slam_config(path=CONFIG_DIR / "sim_slam.yaml"):
 
 @dataclass(frozen=True)
 class Route:
+    """A scripted simulation route: scene, start pose, waypoints and final yaw."""
+
     name: str
     scene: str
     start_pose: tuple
@@ -327,6 +337,7 @@ class Route:
 
 
 def load_route(path):
+    """Load and validate a scripted route YAML (schema `ultron.sim_route/v1`)."""
     path = Path(path)
     data, digest = _load_yaml(path)
     _keys(data, ("schema", "scene", "start_pose", "final_yaw", "waypoints"), str(path))
@@ -359,6 +370,7 @@ FAULTS = {"lidar_blackout", "lidar_dropout"}
 
 
 def load_scenario(path):
+    """Load and validate a simulation scenario YAML (schema `ultron.sim_scenario/v1`)."""
     path = Path(path)
     data, digest = _load_yaml(path)
     _keys(data, ("schema", "scene", "start_pose", "steps"), str(path))

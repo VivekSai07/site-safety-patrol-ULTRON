@@ -8,6 +8,7 @@ import argparse
 
 
 def main(argv=None):
+    """CLI: relay replayed TF, dropping transforms whose parent is `--drop-parent` (map by default)."""
     parser = argparse.ArgumentParser(description="Relay replayed TF without map transforms")
     parser.add_argument("--input", default="/ultron/sim/replay/tf")
     parser.add_argument("--drop-parent", default="map")

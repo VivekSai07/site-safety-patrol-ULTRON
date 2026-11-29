@@ -30,6 +30,7 @@ def confirm_label(t, scored, now, max_wait):
 
 
 def scan_endpoints_base(msg, mount_xyz, mount_yaw):
+    """Valid LaserScan endpoints as (x, y) in base_link, given the lidar mount offset and yaw."""
     ranges = np.asarray(msg.ranges, dtype=float)
     angles = msg.angle_min + np.arange(len(ranges)) * msg.angle_increment
     ok = np.isfinite(ranges) & (ranges >= msg.range_min) & (ranges <= msg.range_max)
@@ -38,6 +39,8 @@ def scan_endpoints_base(msg, mount_xyz, mount_yaw):
 
 
 class MonitorNode:
+    """ROS 2 node publishing LocalizationState for a loaded map from scans and TF (simulation only)."""
+
     def __init__(self, config, map_dir, out_dir):
         from nav_msgs.msg import Odometry
         from rclpy.node import Node
@@ -175,6 +178,7 @@ class MonitorNode:
 
 
 def main(argv=None):
+    """CLI: run the localization monitor node for a mapping run folder."""
     parser = argparse.ArgumentParser(description="Publish LocalizationState for a loaded map (simulation)")
     parser.add_argument(
         "--map", type=Path, required=True, help="Mapping run folder (map.yaml, map_meta.json)"
