@@ -110,6 +110,7 @@ main { max-width: 1440px; margin: 0 auto; padding: 16px 20px 32px; display: flex
 .s-AUTOMATED_PASS, .r-OK, .acked { background: var(--pass-bg); color: var(--pass-fg); }
 .s-INSPECTING, .r-PENDING { background: var(--live-bg); color: var(--live-fg); }
 .r-NOT_CHECKED, .r-N_A, .s-WAIT { background: var(--mute-bg); color: var(--mute-fg); }
+.r-PARTIAL { background: var(--live-bg); color: var(--live-fg); }
 .edge-FLAGGED { border-top: 4px solid var(--flag-dot); } .edge-MANUAL_REVIEW { border-top: 4px solid var(--rev-dot); }
 .edge-AUTOMATED_PASS { border-top: 4px solid var(--pass-dot); } .edge-INSPECTING { border-top: 4px solid var(--live-dot); }
 

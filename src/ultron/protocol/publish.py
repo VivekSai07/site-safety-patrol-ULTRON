@@ -103,8 +103,7 @@ def inspection_payload(sheet, inspection, mission_id, mission_time):
         "status": status, "reason": ". ".join(r.rstrip(".") for r in reasons if r) + "." if any(reasons) else "Keine Bemerkung.",
         "time": round(mission_time, 1), "checklist": checklist, "photos": photos, "item_photos": item_photos,
         "missing": unknown, "label_status": sticker_status,
-        # Without localisation the position is unknown; the contract needs three numbers.
-        "position": [*(sheet.get("position") or [0.0, 0.0]), 0.0],
+        "position": [*sheet["position"], 0.0] if sheet.get("position") is not None else None,
         "ladder": {
             "inventory_no": master.get("inventar_nummer"), "ascent_type": master.get("aufstiegsart"),
             "material": master.get("werkstoff"),

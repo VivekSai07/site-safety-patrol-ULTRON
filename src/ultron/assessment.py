@@ -214,7 +214,7 @@ def dashboard_payload(proposal,manifest):
     validate_proposal(proposal,manifest)
     photo_ids={p['image_id']:p['photo_id'] for p in photo_upload_plan(manifest)}
     position=manifest.get('position')
-    if not isinstance(position,list) or len(position)!=3 or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in position):
+    if position is not None and (not isinstance(position,list) or len(position)!=3 or any(isinstance(v,bool) or not isinstance(v,(int,float)) or not math.isfinite(v) for v in position)):
         raise ValueError('Real map position required; never fabricate [0,0,0]')
     items={key:item['state'] for key,item in proposal['criteria'].items()}
     for key,c in _criteria(_pack(manifest)).items():

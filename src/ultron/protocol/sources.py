@@ -1,7 +1,8 @@
 """Where frames come from. Every source is an iterable of `Frame`.
 
     folder:PATH                    images in name order (recorded data, the nesseler photos)
-    bag:PATH[,rate=2][,pose=lidar] recorded ROS 2 bag from the B2: colour, registered depth, lidar odometry
+    bag:PATH[,rate=2][,pose=lidar][,pace=realtime][,speed=1] recorded ROS 2 bag from the B2: colour, registered
+                                  depth, lidar odometry; pace=realtime releases frames at recording speed
     relay[:PORT]                   live from the robot through scripts/ros_relay.py (default port 5600)
     cv:0 | cv:rtsp://... | cv:FILE OpenCV capture: webcam, network stream or video file
     ros2:/image[,pose=/odom][,cloud=/points]   ROS 2 topics (Image or CompressedImage)
@@ -225,6 +226,18 @@ def relay(port, host="0.0.0.0", log=print):
     return mailbox
 
 
+def paced(frames, speed=1.0, clock=time.monotonic, sleep=time.sleep):
+    """Release recorded frames when the wall clock reaches their recorded offset, as a live camera would."""
+    first = start = None
+    for frame in frames:
+        if first is None:
+            first, start = frame.stamp, clock()
+        wait = (frame.stamp - first) / speed - (clock() - start)
+        if wait > 0:
+            sleep(wait)
+        yield frame
+
+
 def open_source(spec, pace=0.0):
     """Frame iterable for a source spec such as "folder:photos" or "ros2:/camera/image_raw"."""
     kind, _, rest = spec.partition(":")
@@ -234,7 +247,11 @@ def open_source(spec, pace=0.0):
         from . import bag
         path, *options = rest.split(",")
         settings = dict(option.split("=", 1) for option in options)
-        return bag.frames(path, float(settings.get("rate", 2.0)), settings.get("pose", "lidar"))
+        timing = settings.get("pace")
+        if timing not in (None, "realtime"):
+            raise ValueError(f"Unknown pace {timing!r}: only pace=realtime")
+        frames = bag.frames(path, float(settings.get("rate", 2.0)), settings.get("pose", "lidar"))
+        return paced(frames, float(settings.get("speed", 1.0))) if timing else frames
     if kind == "sim":
         from . import sim
         path, *options = rest.split(",")

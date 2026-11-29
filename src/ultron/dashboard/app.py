@@ -114,6 +114,12 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
     async def ladder_page():
         return FileResponse(STATIC / 'ladder.html', headers=NO_CACHE)
 
+    @app.get('/api/notify/config')
+    async def notification_channels():
+        # API workers need the enabled transports, not private recipient settings.
+        return {'channels': ['dashboard', *(getattr(channel, 'name', type(channel).__name__)
+                                            for channel in notifier.channels)]}
+
     # Missions
     @app.post('/api/missions', status_code=201)
     async def start_mission(body: MissionStart):

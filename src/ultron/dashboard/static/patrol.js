@@ -55,7 +55,7 @@ function renderTiles() {
 function renderMap() {
   const map = $('map'), grid = P.route.grid, m = P.mission;
   const zone = (m.map && m.map.bounds) || null;
-  const pins = [...m.inspections.map(l => l.position), ...P.checks.map(c => c.position).filter(Boolean)];
+  const pins = [...m.inspections.map(l => l.position), ...P.checks.map(c => c.position)].filter(Boolean);
   const poses = P.route.poses;
   let b = grid ? [grid.origin[0], grid.origin[1], grid.origin[0] + grid.width * grid.resolution, grid.origin[1] + grid.height * grid.resolution] : zone;
   if (!b) {
@@ -77,7 +77,7 @@ function renderMap() {
     node.textContent = text;
     return node;
   };
-  for (const l of m.inspections) {
+  for (const l of m.inspections.filter(l => l.position)) {
     const cx = X(l.position[0]), cy = Y(l.position[1]);
     map.append(svg('circle', {cx, cy, r: 0.2, 'stroke-width': 0.05}, `fill: ${LADDER_DOT[l.status]}; stroke: var(--surface)`), label(cx, cy, l.asset_id));
   }
