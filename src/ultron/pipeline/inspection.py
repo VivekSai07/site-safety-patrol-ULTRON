@@ -56,11 +56,16 @@ class Inspection:
             self.inspect(site_object)
 
     def camera_model(self):
-        if self.optics is None:
-            calibration = self.survey.calibration if self.survey else None
-            self.optics = parts.Camera.from_env(getattr(calibration, "fy", None), getattr(calibration, "cy", None),
-                                                getattr(calibration, "height", None))
-        return self.optics
+        """The camera that plans part views: given, else from the survey's calibration once it has one
+        (a live source brings it with its first frame), else the sim B2 rig's defaults for now."""
+        if self.optics is not None:
+            return self.optics
+        calibration = self.survey.calibration if self.survey else None
+        camera = parts.Camera.from_env(getattr(calibration, "fy", None), getattr(calibration, "cy", None),
+                                       getattr(calibration, "height", None))
+        if calibration is not None:
+            self.optics = camera
+        return camera
 
     def collect_views(self, site_object, plan=None, budget=None, tried=None):
         """Ask the navigator for missing views until none is missing, none is reachable or the budget is spent.
