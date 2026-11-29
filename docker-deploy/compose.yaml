@@ -8,7 +8,7 @@ services:
   ultron:
     image: ${ULTRON_IMAGE:-ultron-robot:humble}
     build:
-      context: ../..
+      context: ..
       dockerfile: docker-deploy/Dockerfile
       args:
         BASE: ${ULTRON_BASE:-ros:humble-ros-base}
@@ -23,8 +23,8 @@ services:
     runtime: ${ULTRON_RUNTIME:-runc}          # nvidia when the host has it (scripts/robot.sh picks): GPU for YOLOE
     user: "${ULTRON_UID:-1000}:${ULTRON_GID:-1000}"
     volumes:
-      - ../..:/ultron
-      - ${ULTRON_RUNS_DIR:-../../runs}:/ultron/runs
+      - ..:/ultron
+      - ${ULTRON_RUNS_DIR:-../runs}:/ultron/runs
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
@@ -54,4 +54,6 @@ services:
       PIPELINE_EXTRA: ${PIPELINE_EXTRA:-}
       RELAY_EXTRA: ${RELAY_EXTRA:-}
       ULTRON_MOTION: ${ULTRON_MOTION:-0}
+      ULTRON_B2_INTERFACE: ${ULTRON_B2_INTERFACE:-}    # motion: network interface to the B2's SDK (e.g. eth0)
+      ULTRON_B2_DOMAIN: ${ULTRON_B2_DOMAIN:-0}
       ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}

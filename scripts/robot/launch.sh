@@ -70,7 +70,8 @@ fi
 # 3. motion: only in auto and only when asked for
 if [[ $MODE == auto && ${ULTRON_MOTION:-0} == 1 ]]; then
     if [[ -f scripts/b2_motion_bridge.py ]]; then
-        run motion python scripts/b2_motion_bridge.py
+        run motion python scripts/b2_motion_bridge.py --iface "${ULTRON_B2_INTERFACE:?set ULTRON_B2_INTERFACE}" \
+            --domain "${ULTRON_B2_DOMAIN:-0}" --dashboard "http://127.0.0.1:$PORT"
     else
         log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
     fi

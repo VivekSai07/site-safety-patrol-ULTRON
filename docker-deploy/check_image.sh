@@ -29,7 +29,7 @@ echo "== Python modules ($PY)"
 "$PY" - "${1:-}" <<'PY' || fail=1
 import importlib, os, sys
 mods = ["rclpy", "unitree_go.msg", "unitree_api.msg", "numpy", "cv2", "PIL", "torch", "torchvision", "ultralytics",
-        "clip", "lap", "fastapi", "uvicorn", "pydantic", "httpx", "pypdf", "reportlab", "rosbags", "kiss_icp",
+        "clip", "lap", "scipy", "fastapi", "uvicorn", "pydantic", "httpx", "pypdf", "reportlab", "rosbags", "kiss_icp",
         "cyclonedds", "unitree_sdk2py.core.channel", "unitree_sdk2py.b2.sport.sport_client",
         "unitree_sdk2py.b2.front_video.front_video_client"]
 if os.path.isdir("/ultron/src"):  # the repo is mounted at run time only, so not during the build

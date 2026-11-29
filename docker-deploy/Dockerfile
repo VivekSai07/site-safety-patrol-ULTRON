@@ -25,7 +25,7 @@ RUN if ! ls /etc/apt/sources.list.d/ | grep -q ros; then \
             > /etc/apt/sources.list.d/ros2.list; \
     fi && \
     apt-get update && apt-get install -y --no-install-recommends \
-        ros-humble-ros-base ros-humble-navigation2 ros-humble-slam-toolbox ros-humble-pointcloud-to-laserscan \
+        ros-humble-ros-base ros-humble-navigation2 ros-humble-nav2-bringup ros-humble-slam-toolbox ros-humble-pointcloud-to-laserscan \
         ros-humble-rmw-cyclonedds-cpp ros-humble-rmw-fastrtps-cpp ros-humble-tf2-ros-py ros-humble-tf2-tools \
         ros-humble-rosbag2-storage-default-plugins ros-humble-sensor-msgs-py \
         python3-pip python3-venv python3-colcon-common-extensions build-essential git curl procps tmux \
@@ -68,7 +68,7 @@ RUN if [ "${TORCH_INDEX}" != none ]; then \
 # The pipeline's own packages (pyproject.toml extras), from a copy of pyproject.toml: the code comes from the mount.
 COPY pyproject.toml /tmp/ultron/pyproject.toml
 RUN mkdir -p /tmp/ultron/src/ultron && touch /tmp/ultron/src/ultron/__init__.py && \
-    /venv/bin/pip install --no-cache-dir "/tmp/ultron[protocol,dashboard,bags,detector]" opencv-python-headless && \
+    /venv/bin/pip install --no-cache-dir "/tmp/ultron[protocol,dashboard,bags,detector]" opencv-python-headless scipy && \
     /venv/bin/pip uninstall -y ultron-site-safety-patrol && rm -rf /tmp/ultron && \
     echo /ultron/src > $(/venv/bin/python -c 'import site; print(site.getsitepackages()[0])')/ultron.pth
 # The mounted repo's code is importable through the .pth above: no PYTHONPATH anywhere.
