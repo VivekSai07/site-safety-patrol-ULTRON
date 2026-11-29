@@ -51,11 +51,17 @@ The pipeline keeps one `MISSION` for the container's lifetime, and a restart wit
 adds to the same history line. For a before/after story, give each patrol its own mission:
 
 ```bash
+export ULTRON_RUNS_DIR=$HOME/demo-runs-$(date +%m%d)   # a fresh folder: runs/ keeps every earlier test's objects
+mkdir -p $ULTRON_RUNS_DIR
 MISSION=DEMO-1 scripts/robot.sh up map     # patrol 1: the site as set up
 scripts/robot.sh down                      # (TERM: the live record becomes DEMO-1's line at the next start)
 # bring the hydrant and the first-aid box into the demo area
 MISSION=DEMO-2 scripts/robot.sh up map     # patrol 2
 ```
+
+`ULTRON_RUNS_DIR` is the host folder mounted as the container's runs/ (docker/robot/compose.yaml);
+it survives `down`/`up`. Left at its default, the Ask tab also answers from objects of earlier test
+runs in other map frames (they show as "not seen in the latest patrol", with pins).
 
 Then, on the dashboard's *Fragen / Ask* tab: "Ist die Baustelle gegen Feuer gesichert?" and "Gibt es
 Vorkehrungen für Verletzungen von Arbeitern?" (also chips under the box, and links such as
