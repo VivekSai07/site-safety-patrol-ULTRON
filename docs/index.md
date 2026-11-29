@@ -2,7 +2,7 @@
 
 <div class="hero" markdown>
 
-**A Unitree B2 that walks a construction site, finds ladders and safety equipment, reads their inspection forms with a vision model, and reports each finding with photo evidence on a live dashboard.**
+**ULTRON is a site-safety patrol prototype for a Unitree B2: it detects ladders and safety equipment, uses a vision model to help read inspection forms, and reports photo evidence on a dashboard.**
 
 ![Simulated ULTRON B2 patrolling a construction yard](images/ultron-patrol.gif)
 

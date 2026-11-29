@@ -1,9 +1,9 @@
 # ULTRON · Site Safety Patrol
 
-[![Python tests](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml) [![Lint](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml) ![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue) ![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-22314E)
+[![Python tests](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml/badge.svg)](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml) [![Lint](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml/badge.svg)](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml) ![Python 3.10 | 3.12](https://img.shields.io/badge/python-3.10%20%7C%203.12-blue) ![ROS 2 Humble](https://img.shields.io/badge/ROS%202-Humble-22314E)
 
-**A Unitree B2 that walks a construction site, finds ladders and safety equipment, reads their
-inspection forms with a vision model, and reports each finding with photo evidence on a live dashboard.**
+**ULTRON is a site-safety patrol prototype for a Unitree B2: it detects ladders and safety equipment,
+uses a vision model to help read inspection forms, and reports photo evidence on a dashboard.**
 
 **[Documentation](docs/index.md)** · **[Contributing](CONTRIBUTING.md)** · **[Pitch](docs/PITCH.md)** · **[Safety policy](docs/SIM_TO_HARDWARE.md)**
 
@@ -88,7 +88,7 @@ Not yet shown: the relay on the robot itself, a pose from running localisation, 
 ## Safety and honesty
 
 - **Not a safe-to-use certificate.** Every result is a proposal for a qualified inspector to countersign; function checks stay with a person.
-- **Simulation is not evidence.** Simulated detections are oracles, base motion is kinematic (not walking), and nothing here is hardware-ready.
+- **Simulation is not hardware evidence.** Simulated detections are oracles, base motion is kinematic (not walking), and nothing here is hardware-ready.
 - **Optional intelligence has no motion authority.** Model output is data and cannot grant motion.
 - **Simulation first.** Hardware needs the gates in [docs/SIM_TO_HARDWARE.md](docs/SIM_TO_HARDWARE.md) (RC priority, independent watchdog, E-stop, responsible operator). Do not connect to hardware or send commands without explicit authorisation.
 
