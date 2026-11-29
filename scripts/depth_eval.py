@@ -755,12 +755,14 @@ def classify(points, ladder, other, T_cam_lidar=None):
     return cls
 
 
-RAY_CELL = 8   # colour pixels: lidar points within a cell and its neighbours are on the same ray
+RAY_CELL = 4   # colour pixels (0.36 degrees): lidar points in the same cell are on the same ray
 
 
 def ray_errors(points, ladder, camera):
     """Per depth point, its range minus the nearest range of the ladder's lidar points along about
-    the same ray (RAY_CELL pixel cells, the cell and its 8 neighbours); NaN where no lidar point is."""
+    the same ray (in the same RAY_CELL pixel cell); NaN where no lidar point is. Larger cells or
+    taking in neighbouring cells reads the depth too long by up to 6 cm at 1-3 m (an inclined rail
+    is nearer a little further up)."""
     def cells(p):
         u = camera.fx * p[:, 0] / p[:, 2] + camera.cx
         v = camera.fy * p[:, 1] / p[:, 2] + camera.cy
@@ -772,10 +774,7 @@ def ray_errors(points, ladder, camera):
     lu, lv = cells(ladder)
     ok = (lu >= 0) & (lu < w - 2) & (lv >= 0) & (lv < h - 2)
     np.minimum.at(grid, (lv[ok] + 1, lu[ok] + 1), ladder[ok, 2])
-    near = grid.copy()
-    for dy in (-1, 0, 1):
-        for dx in (-1, 0, 1):
-            near = np.minimum(near, np.roll(np.roll(grid, dy, 0), dx, 1))
+    near = grid
     pu, pv = cells(points)
     out = np.full(len(points), np.nan)
     ok = (pu >= 0) & (pu < w - 2) & (pv >= 0) & (pv < h - 2)
@@ -786,13 +785,16 @@ def ray_errors(points, ladder, camera):
 
 def command_eval(args):
     import time as _time
+    from ultron.pipeline import depth_points
     from ultron.pipeline.depth_points import floor_plane
+    bias = depth_points.RANGE_BIAS if args.bias is None else args.bias
     rows_out = []
     for bag in args.bags:
         folder = Path(args.out) / "cache" / bag
         labels = json.loads((folder / "labels.json").read_text())
         meta = json.loads((folder / "frames.json").read_text())
         camera = Calibration(meta["intrinsics"], meta["image_size"])
+        camera.range_bias = bias
         frames = {f["key"]: f for f in meta["frames"]}
         T_cam_lidar = load_extrinsic(folder)
         by_key = {}
@@ -837,7 +839,7 @@ def command_eval(args):
                             row["completeness"] = round(float(VoxelSet(points).near(visible, NEAR).mean()), 4)
                     rows_out.append(row)
             print(bag, key, len(items), flush=True)
-    out = Path(args.out) / "results.json"
+    out = Path(args.out) / args.results
     out.write_text(json.dumps(rows_out, indent=0))
     print(len(rows_out), "rows ->", out)
 
@@ -894,6 +896,7 @@ def command_pictures(args):
     for bag in args.bags:
         folder = out / "cache" / bag
         camera = Calibration(*[json.loads((folder / "frames.json").read_text())[k] for k in ("intrinsics", "image_size")])
+        camera.range_bias = RANGE_BIAS_MEASURED
         labels = json.loads((folder / "labels.json").read_text())
         if args.labels:
             for n in range(0, len(labels), 12):
@@ -913,6 +916,7 @@ def command_pictures(args):
 # ---------------------------------------------------------------- camera mount: config and two-pass check
 
 MOUNT_FILE = ROOT / "config" / "robot" / "camera_mount.json"
+RANGE_BIAS_MEASURED = 0.00175  # 1/m^2: fitted on hall ladders, see depth_points.RANGE_BIAS
 # real.yaml (ros2_ws/src/ultron_b2_description/calibration, all TO_VERIFY): lidar_link at base
 # (0.342, 0, 0.10), cam_head_link at (0.45, 0, 0.13) pitched up 0.2219 rad (from the MuJoCo scene).
 NOMINAL_CAMERA_FROM_LIDAR = (0.108, 0.0, 0.03, -0.2219)
@@ -947,6 +951,10 @@ def write_mount(folder, alternative):
         "T_lidar_cam": fit["T_lidar_cam"], "T_base_lidar": fit["T_base_lidar"],
         "camera_height_m": fit["camera_height_m"], "lidar_height_m": fit["lidar_height_m"],
         "camera_in_lidar_m": fit["camera_in_lidar_m"],
+        "depth_range_bias": RANGE_BIAS_MEASURED,
+        "depth_range_bias_note": "object points are pulled in by depth_range_bias * z^3 (z in m): on ladders the D455 "
+                                 "read long against the lidar by 0 / +8 / +17 / +30 cm at 1-3 / 3-4 / 4-5 / 5-6 m "
+                                 "(scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
         "camera_rpy_deg": dict(zip(("roll", "pitch", "yaw"), fit["camera_rpy_deg_of_body"])),
         "uncertainty": {
             "bootstrap_sd_translation_m": fit["bootstrap_sd_translation_m"],
@@ -997,6 +1005,7 @@ def command_mount(args):
               "level_pose_nominal_mount": nominal_mount(config["lidar_height_m"]), "level_pose_no_mount": "legacy"}
     meta = json.loads((folder / "frames.json").read_text())
     camera = Calibration(meta["intrinsics"], meta["image_size"])
+    camera.range_bias = config["depth_range_bias"]
     frames = {f["key"]: f for f in meta["frames"]}
     labels = [l for l in json.loads((folder / "labels.json").read_text()) if l["ladder"] == args.ladder]
     t0 = meta["frames"][0]["stamp"]
@@ -1141,6 +1150,8 @@ def main():
     evaluate = sub.add_parser("eval")
     evaluate.add_argument("bags", nargs="+", help="bag folder names under cache/")
     evaluate.add_argument("--methods", nargs="+", default=list(METHODS))
+    evaluate.add_argument("--bias", type=float, help="depth_points.RANGE_BIAS for this run")
+    evaluate.add_argument("--results", default="results.json")
     pictures = sub.add_parser("pictures")
     pictures.add_argument("bags", nargs="+", help="bag folder names under cache/")
     pictures.add_argument("--methods", nargs="*", default=["object_points", "legacy_lift"])

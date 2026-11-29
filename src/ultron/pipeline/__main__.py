@@ -48,7 +48,16 @@ def build_detector(args, vlm):
 
 
 def load_calibration(args):
-    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording."""
+    """--calibration FILE, or `bag:PATH` / `sim:PATH` to take the colour camera from a recording;
+    --camera-mount FILE attaches the measured camera mount (lift places depth points through it)."""
+    calibration = _calibration(args)
+    if calibration is not None and getattr(args, "camera_mount", None):
+        from .depth_points import apply_camera_config
+        apply_camera_config(calibration, args.camera_mount)
+    return calibration
+
+
+def _calibration(args):
     if not args.calibration:
         return None
     if args.calibration.startswith("bag:"):
@@ -353,6 +362,9 @@ def main(argv=None):
     common.add_argument("--mission", help="mission id; use the same one for survey and inspect")
     common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
+    common.add_argument("--camera-mount", help="measured camera config (config/robot/camera_mount.json): depth "
+                                               "points are placed through its mount instead of a level camera at "
+                                               "the pose, and its depth range bias is corrected")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
     common.add_argument("--model")

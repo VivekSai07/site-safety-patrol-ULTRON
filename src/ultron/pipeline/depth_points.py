@@ -136,6 +136,13 @@ NOISE_A, NOISE_POWER = 0.008, 1.7   # depth noise (MAD, metres) = NOISE_A * z **
 NOISE_REF = 0.05     # metres: a point with this much depth noise gets weight 1/2
 EDGE_GAP = 0.05      # metres, and EDGE_SHARE of the range: depth steps between neighbours larger than
 EDGE_SHARE = 0.03    # this are edges: a pixel with a nearer AND a farther neighbour is a flying pixel
+# On ladders (thin, shiny aluminium) the D455 reads long, increasingly with range: against the
+# lidar, along the same ray, about 0 at 1-3 m, +8 cm at 3-4 m, +17 cm at 4-5 m and +30 cm at
+# 5-6 m on both real recordings (walls read far less long). Stereo matching on a rail one or two
+# pixels wide takes in the background behind it. Object points are pulled in by range_bias * z^3,
+# range_bias a property of the depth camera: the calibration's `range_bias` attribute (set from
+# config/robot/camera_mount.json by `apply_camera_config`), 0 when absent (simulated depth).
+RANGE_BIAS = 0.00175  # 1/m^2 on the robot's D455 (fitted on the hall recording; held-out ladderWithSticker: median 8.0 -> 4.6 cm)
 PLANE_RAY_WEIGHT = 0.3  # weight of a lying object's points taken from the floor plane, not measured
 # Choosing the object's depth peak: a thin ladder seen at range may be 5-15 % of its outline's
 # pixels, and a mask that spills past the object makes background reach wider than the object.
@@ -231,16 +238,17 @@ def floor_height(depth, calibration, plane, rows, columns):
 
 def _choose_peak(depths, rows, columns, share=OBJECT_SHARE, span=OBJECT_SPAN):
     """(range, low, high) of the nearest dense depth peak that reaches across the outline: the
-    rule of lift's outline range (NEAR_SHARE, SPAN) with the thresholds above."""
+    rule of lift's outline range (NEAR_SHARE, SPAN) with the thresholds above. Something in front
+    of the object that crosses its whole outline (a nearer ladder's leg) wins: see DEPTH_POINTS.md."""
     peaks = []
     all_rows, all_columns = len(np.unique(rows)), len(np.unique(columns))
     for low, high in _peaks(depths, share):
-        inside = (depths >= low) & (depths < high)
-        reach = min(len(np.unique(rows[inside])) / all_rows, len(np.unique(columns[inside])) / all_columns)
-        peaks.append((low, high, reach, depths[inside]))
+        here = (depths >= low) & (depths < high)
+        reach = min(len(np.unique(rows[here])) / all_rows, len(np.unique(columns[here])) / all_columns)
+        peaks.append((low, high, reach, depths[here]))
     widest = max(p[2] for p in peaks)
-    low, high, _, inside = min((p for p in peaks if p[2] >= span * widest), key=lambda p: p[0])
-    return float(np.median(inside)), low, high
+    low, high, _, here = min((p for p in peaks if p[2] >= span * widest), key=lambda p: p[0])
+    return float(np.median(here)), low, high
 
 
 def _joined_columns(columns, fronts, low, high, distance):
@@ -268,7 +276,7 @@ def _weights(z, agreeing):
     return (1.0 / (1.0 + (noise / NOISE_REF) ** 2)) * np.where(agreeing >= 2, 1.0, np.where(agreeing == 1, 0.75, 0.5))
 
 
-def object_points(depth, outline, calibration, kind="ladder", floor="auto"):
+def object_points(depth, outline, calibration, kind="ladder", floor="auto", range_bias=None):
     """The object's own points from the aligned depth image (see `DepthPoints`).
 
     depth: HxW metres registered to the colour camera (any resolution; 0, NaN or inf = unmeasured).
@@ -276,7 +284,8 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto"):
     [x0, y0, x1, y1] (then reason says "box only": more background gets in). calibration: the
     colour camera (`protocol.lidar.Calibration`). kind: catalog kind (its extent, whether it may lie).
     floor: the floor plane (a, b, c) of this depth image (`floor_plane`), None for none, or "auto"
-    to fit it here (a few ms; lift.py fits it once per frame and passes it).
+    to fit it here (a few ms; lift.py fits it once per frame and passes it). range_bias: the depth
+    camera's long reading on thin structures (see RANGE_BIAS), default calibration.range_bias or 0.
 
     Steps: unmeasured, too far (MAX_RANGE) and floor pixels (FLOOR_BAND over the plane) go; flying
     pixels between a nearer and a farther neighbour go; the object's range is the nearest dense
@@ -335,9 +344,13 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto"):
     rows, columns, depths = rows[near] + pr0, columns[near] + pc0, depths[near]
     if rows.size < MIN_POINTS:
         return DepthPoints(range=distance, reason="too few points")
-    distance = float(np.median(depths))  # the object's range: the middle of its own points
     x, y, zz = _camera_points(depth, calibration, rows, columns)
     weights = _weights(zz, agreeing[rows - pr0, columns - pc0])
+    if range_bias is None:
+        range_bias = getattr(calibration, "range_bias", 0.0) or 0.0
+    scale = 1.0 - range_bias * zz ** 2  # thin structures read long (RANGE_BIAS)
+    x, y, zz = x * scale, y * scale, zz * scale
+    distance = float(np.median(zz))  # the object's range: the middle of its own points
     reasons = []
     if is_box:
         reasons.append("box only")
@@ -411,6 +424,18 @@ def camera_to_base(points, mount=None):
         return np.stack([points[:, 2], -points[:, 0], -points[:, 1]], axis=1)
     mount = np.asarray(mount, dtype=float)
     return points @ mount[:3, :3].T + mount[:3, 3]
+
+
+def apply_camera_config(calibration, path):
+    """Attach the robot's measured camera config (config/robot/camera_mount.json) to a colour
+    camera `Calibration`: `mount` (T_base_cam, used by lift) and `range_bias` (used by
+    object_points). Returns the calibration."""
+    import json
+    with open(path) as handle:
+        config = json.load(handle)
+    calibration.mount = np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4)
+    calibration.range_bias = float(config.get("depth_range_bias", 0.0))
+    return calibration
 
 
 def load_camera_mount(path):

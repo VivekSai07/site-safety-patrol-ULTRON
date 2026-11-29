@@ -100,6 +100,17 @@ class CleanPointsTest(unittest.TestCase):
         self.assertAlmostEqual(found.range, 4.0, delta=0.05)
         self.assertGreater((np.abs(found.points[:, 2] - 4.0) < 0.05).mean(), 0.97)
 
+    def test_the_depth_cameras_range_bias_is_corrected_when_the_calibration_has_one(self):
+        import copy
+        depth = np.full((480, 640), 5.0, np.float32)
+        polygon = [[400, 300], [600, 300], [600, 700], [400, 700]]
+        plain = object_points(depth, polygon, CALIBRATION, floor=None)
+        biased = copy.copy(CALIBRATION)
+        biased.range_bias = 0.002
+        corrected = object_points(depth, polygon, biased, floor=None)
+        self.assertAlmostEqual(plain.range, 5.0, delta=1e-4)
+        self.assertAlmostEqual(corrected.range, 5.0 - 0.002 * 125, delta=1e-3)
+
     def test_a_lying_ladder_comes_from_the_floor_plane_with_low_weights(self):
         boxes = place(ladder_parts(3.0), 3.0, 0.0, math.pi / 2)
         depth = scene(boxes, seed=1)
@@ -132,6 +143,27 @@ class CleanPointsTest(unittest.TestCase):
 
 
 class MountTest(unittest.TestCase):
+    def test_lift_places_depth_points_through_the_mount(self):
+        import copy
+        from PIL import Image
+        from ultron.pipeline.lift import lift
+        from ultron.pipeline.types import Detection
+        from ultron.protocol.frames import Frame
+        depth = np.full((480, 640), 3.0, np.float32)
+        seen = Frame(Image.new("RGB", (640, 480)), name="a", pose=(1.0, 2.0, 0.0), depth=depth)
+        polygon = [[450, 300], [550, 300], [550, 700], [450, 700]]
+        level = lift(seen, Detection("ladder", box_of(polygon), outline=polygon), CALIBRATION)
+        mounted = copy.copy(CALIBRATION)
+        mount = np.eye(4)
+        mount[:3, :3] = [[0, 0, 1], [-1, 0, 0], [0, -1, 0]]  # optical -> base, level
+        mount[:3, 3] = [0.5, 0.2, 0.75]                      # 0.5 m ahead of and 0.2 m left of the pose
+        mounted.mount = mount
+        placed = lift(seen, Detection("ladder", box_of(polygon), outline=polygon), mounted)
+        self.assertAlmostEqual(placed.position[0] - level.position[0], 0.5, delta=0.01)
+        self.assertAlmostEqual(placed.position[1] - level.position[1], 0.2, delta=0.01)
+        self.assertAlmostEqual(level.position[0], 4.0, delta=0.05)
+
+
     def test_without_a_mount_the_camera_sits_level_at_the_base(self):
         base = camera_to_base(np.array([[0.5, -0.2, 3.0]]))
         np.testing.assert_allclose(base, [[3.0, -0.5, 0.2]])
