@@ -15,7 +15,7 @@
 #   manual  dashboard, camera relay, pipeline. The operator drives by remote; the dashboard shows objects,
 #           ladder sheets and what to look at next.
 #   map     manual + lidar odometry + SLAM: a live map and the robot's pose on the dashboard.
-#   auto    map + Nav2 + explore_lite: Start exploration on the dashboard. The robot moves only with
+#   auto    map + Nav2 + explore_lite: Let it look around on the dashboard. The robot moves only with
 #           ULTRON_MOTION=1 (the motion bridge); the remote controller always takes over.
 #
 # Environment: OPENAI_API_KEY (needed for the pipeline), ROS_DOMAIN_ID / RMW_IMPLEMENTATION (as the robot's

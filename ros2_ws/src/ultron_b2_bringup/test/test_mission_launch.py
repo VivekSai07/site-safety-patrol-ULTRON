@@ -9,7 +9,7 @@ from launch.actions import OpaqueFunction
 LAUNCH = Path(__file__).resolve().parents[1] / 'launch' / 'sub' / 'mission.launch.py'
 
 
-def _entities(mode, run_mode):
+def _entities(mode, run_mode, **overrides):
     spec = importlib.util.spec_from_file_location('mission_launch', LAUNCH)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -17,7 +17,7 @@ def _entities(mode, run_mode):
     ctx = LaunchContext()
     for arg in ld.get_launch_arguments():
         ctx.launch_configurations[arg.name] = ''.join(s.perform(ctx) for s in arg.default_value)
-    ctx.launch_configurations.update(mode=mode, run_mode=run_mode)
+    ctx.launch_configurations.update(mode=mode, run_mode=run_mode, **overrides)
     opaque = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
     assert len(opaque) == 1
     return opaque[0].execute(ctx)
@@ -77,6 +77,13 @@ def test_sim_mission_mode_starts_perception_and_mission_with_oracle():
     collision = yaml.safe_load(collision_path.read_text())['/**/collision_monitor']['ros__parameters']
     assert clearance > collision['FootprintApproach.radius']
     assert clearance >= NAV_DEFAULTS['target_clearance_m']
+
+
+@pytest.mark.parametrize('backend', ['objectmap', 'om_registry'])
+def test_mission_passes_identity_backend_to_tracker(backend):
+    nodes = _entities('mission', 'sim', identity_backend=backend)
+    tracker = next(node for node in nodes if node.node_executable == 'ladder_tracker')
+    assert f'identity_backend {backend}' in _flat(tracker)
 
 
 def test_sim_nav_and_mission_use_same_conservative_clearance(tmp_path, monkeypatch):

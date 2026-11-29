@@ -111,22 +111,13 @@ def create_app(db_path=':memory:', media_dir='runs/dashboard-media', notify_conf
             raise HTTPException(400, 'the JPEG could not be decoded')
         return data
 
-    # Pages
+    # Pages: one app shell. The path picks the opening view (Ladders, History, a round, a ladder).
     @app.get('/', include_in_schema=False)
-    async def live_page():
-        return FileResponse(STATIC / 'index.html', headers=NO_CACHE)
-
     @app.get('/history', include_in_schema=False)
-    async def history_page():
-        return FileResponse(STATIC / 'history.html', headers=NO_CACHE)
-
     @app.get('/patrol', include_in_schema=False)
-    async def patrol_page():
-        return FileResponse(STATIC / 'patrol.html', headers=NO_CACHE)
-
     @app.get('/ladder', include_in_schema=False)
-    async def ladder_page():
-        return FileResponse(STATIC / 'ladder.html', headers=NO_CACHE)
+    async def app_page():
+        return FileResponse(STATIC / 'app.html', headers=NO_CACHE)
 
     # Missions
     @app.post('/api/missions', status_code=201)

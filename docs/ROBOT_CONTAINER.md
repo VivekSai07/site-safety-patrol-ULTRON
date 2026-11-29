@@ -26,7 +26,11 @@ scripts/robot.sh down
 |---|---|---|
 | `manual` | dashboard + bridge, relay, pipeline (`--navigator operator`; its own lidar odometry for object positions) | remote controller |
 | `map` | manual + `lidar_odometry.py` (odom -> base_link), pointcloud_to_laserscan, slam_toolbox: live map and pose on the dashboard, objects placed in that map | remote controller |
-| `auto` | map + Nav2 + explore_lite (Start exploration on the dashboard), pipeline `--navigator dashboard` (view goals) | Nav2, only with `ULTRON_MOTION=1` (`scripts/b2_motion_bridge.py`); the remote always takes over |
+| `auto` | map + Nav2 + explore_lite (Let it look around on the dashboard's Robot tab), pipeline `--navigator dashboard` (view goals) | Nav2, only with `ULTRON_MOTION=1` (`scripts/b2_motion_bridge.py`); the remote always takes over |
+
+`map` and `auto` take odometry and the map from `ULTRON_LOCALIZATION`: `team_kiss` (default, as described
+below) or the ros2_ws stack (`om_mola`, `om_kiss`, `om_b2`). See
+[b2_ros_stack/INTEGRATION_ADAPTERS.md](b2_ros_stack/INTEGRATION_ADAPTERS.md).
 
 Without `ULTRON_MOTION=1`, `auto` plans and publishes `/cmd_vel`, but nothing turns it into motion. That is a
 dry run of the whole autonomy chain with the robot standing or driven by remote.

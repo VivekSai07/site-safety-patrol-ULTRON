@@ -55,6 +55,8 @@ def declare_arguments(run_mode):
                               description='MOLA only: sim:<source> or measured:<record-id>'),
         DeclareLaunchArgument('imu_timebase_verified', default_value='false', choices=['true', 'false'],
                               description='MOLA only: affirm LiDAR point and IMU stamps share an aligned timebase'),
+        DeclareLaunchArgument('identity_backend', default_value='objectmap', choices=['objectmap', 'om_registry'],
+                              description='Ladder identity: ObjectMap or standalone legacy registry'),
         DeclareLaunchArgument('tf_check', default_value='true', choices=['true', 'false'],
                               description='Run tf_authority_check; a violation shuts the launch down'),
     ]
@@ -70,6 +72,8 @@ def _include(name, run_mode):
                                                                  f'{name}.launch.py']))
     args = {k: LaunchConfiguration(k) for k in SUB_ARGS if k != 'run_mode'}
     args['run_mode'] = run_mode
+    if name == 'mission':
+        args['identity_backend'] = LaunchConfiguration('identity_backend')
     include = IncludeLaunchDescription(source, launch_arguments=list(args.items()))
     include.ultron_sub_launch = name
     return include

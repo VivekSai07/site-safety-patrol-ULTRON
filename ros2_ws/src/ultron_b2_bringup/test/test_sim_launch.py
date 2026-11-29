@@ -162,3 +162,35 @@ def test_full_sim_bringup_forwards_mola_imu_opt_in():
     assert 'mola_lidar_odometry' in _stack_nodes(nodes, '/ultron/sim'), (nodes, output)
     assert info.returncode == 0 and 'mola_lidar_odometry' in info.stdout, (info.stdout, output)
     assert odom.returncode == 0 and 'header:' in odom.stdout, (odom.stdout, odom.stderr, output)
+
+
+def test_team_adapter_kiss_publishes_the_team_contract():
+    """om_kiss behind team names (/odom, /scan, /map, TF odom->base_link); simulation only, not hardware evidence."""
+    env = ros_env(71)
+    bridge = start(['ros2', 'launch', 'ultron_b2_sim', 'sim_bridge.launch.py', 'odom_source:=kiss',
+                    'calibration_profile:=sim', 'scan_topic:=sim'], env)
+    adapter = start(['ros2', 'launch', 'ultron_b2_bringup', 'team_adapter.launch.py', 'backend:=om_kiss',
+                     'cloud:=/sensors/lidar/points', 'calibration_profile:=sim', 'use_sim_time:=true'], env)
+    odom = scan = None
+    topics = []
+    try:
+        deadline = time.monotonic() + 40
+        while time.monotonic() < deadline and bridge.poll() is None and adapter.poll() is None:
+            topics = subprocess.run(['ros2', 'topic', 'list'], env=env, capture_output=True, text=True,
+                                    timeout=8).stdout.split()
+            if {'/odom', '/scan', '/map'} <= set(topics):
+                break
+            time.sleep(0.5)
+        odom = subprocess.run(['ros2', 'topic', 'echo', '--once', '/odom'], env=env, capture_output=True,
+                              text=True, timeout=25)
+        scan = subprocess.run(['ros2', 'topic', 'echo', '--once', '--field', 'header.frame_id', '/scan'],
+                              env=env, capture_output=True, text=True, timeout=15)
+        alive = bridge.poll() is None and adapter.poll() is None
+    finally:
+        output = stop(adapter) + stop(bridge)
+    assert alive, output
+    assert {'/odom', '/scan', '/map'} <= set(topics), (topics, output)
+    assert odom.returncode == 0 and 'child_frame_id: base_link' in odom.stdout, (odom.stdout, output)
+    assert scan.returncode == 0 and scan.stdout.strip(), (scan.stdout, output)
+    assert 'team_adapter: backend om_kiss' in output, output
+    assert 'Traceback' not in output, output

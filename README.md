@@ -44,14 +44,14 @@ pip install -U pip && pip install -e '.[protocol,dashboard,bags,detector]'
        --navigator dashboard --dashboard http://ROBOT:8000 --candidates lidar \
        --mission DEMO-1 --site demo-site
    ```
-5. **On the dashboard** (Live tab, Site map):
-   - **No-cross line**: click across the door, overshooting into both walls; double-click to finish.
+5. **On the dashboard** (Robot tab, *Control the robot*; you draw on the site plan):
+   - **Block an area** (DE *Bereich sperren*), a no-cross line: click across the door, overshooting into both walls; double-click to finish.
      Also along any floor-to-ceiling glass. No orange ring at an end means it reaches a wall.
-   - **Start exploration**. The pipeline pauses the explorer at each object, collects its views and
+   - **Let it look around** (DE *Umschauen lassen*) starts exploration. The pipeline pauses the explorer at each object, collects its views and
      resumes it. Ladders, sheets and photos appear on the dashboard as they are read.
 
 **When something goes wrong:**
-- **Exploration fails:** press **Set goal** and click a pose on the map (Nav2 drives there; goals may cross a line).
+- **Exploration fails:** press **Send the robot somewhere** (DE *Roboter irgendwohin schicken*) and click a spot on the plan (Nav2 drives there; goals may cross a line).
   If Nav2 is down, drive by teleop: the pipeline still maps and reads whatever the camera sees.
 - **No internet for OpenAI:** add `--base-url http://localhost:11434/v1 --model qwen3-vl:8b-instruct --triage-model qwen3-vl:8b-instruct`
   to the pipeline (a local Ollama).

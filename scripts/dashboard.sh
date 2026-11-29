@@ -16,7 +16,7 @@
 #
 # Extra options go to `python -m ultron.dashboard`, e.g.: scripts/dashboard.sh live --port 8010 --lan
 # or --fence room.json. EXPLORE_COMMAND="ros2 run explore_lite explore --ros-args ..." sets the bridge's
-# explore_command (what Start exploration launches).
+# explore_command (what Let it look around on the Robot tab launches).
 # The pipeline then posts to the printed URL: python -m ultron.pipeline patrol ... --dashboard URL
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -112,7 +112,7 @@ if ((sim)); then
 fi
 
 echo
-echo "[$mode] Dashboard: $url   (live, /history, /ladder)"
+echo "[$mode] Dashboard: $url   (tabs: Ladders, Robot, History)"
 if [[ $mode == demo ]]; then
     echo "Two simulated patrols arrive over the next few minutes (site demo-site); discarded on exit."
 else

@@ -13,6 +13,7 @@ Only reading: nothing here publishes a topic or sends a command to the robot.
 The ROS 2 and Unitree sources could not be run without the robot; check topic names
 and message types against `ros2 topic list -t` on the first hardware session.
 """
+import atexit
 import math
 from pathlib import Path
 import threading
@@ -56,6 +57,24 @@ class Latest:
                     return
                 item, self._item = self._item, None
             yield item
+
+
+class _RosLatest(Latest):
+    def __init__(self, node, executor):
+        super().__init__()
+        self._node, self._executor, self._thread = node, executor, None
+        self._close_lock = threading.Lock()
+
+    def close(self):
+        with self._close_lock:
+            if self._closed:
+                return
+            super().close()
+            self._executor.shutdown(timeout_sec=2.0)
+            if self._thread is not None and self._thread is not threading.current_thread():
+                self._thread.join(timeout=2.0)
+            self._node.destroy_node()
+            atexit.unregister(self.close)
 
 
 def folder(path, pace=0.0):
@@ -118,19 +137,23 @@ def ros2(image_topic, pose=None, cloud=None):
     Pose may be nav_msgs/Odometry, geometry_msgs/PoseStamped or Unitree's SportModeState.
     """
     import rclpy
+    from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
     from rclpy.qos import qos_profile_sensor_data
     from rosidl_runtime_py.utilities import get_message
 
-    rclpy.init()
+    if not rclpy.ok():
+        rclpy.init()
     node = rclpy.create_node("ultron_protocol_reader")
-    mailbox, state, count = Latest(), {"pose": None, "points": None}, [0]
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    mailbox, state, count = _RosLatest(node, executor), {"pose": None, "points": None}, [0]
 
     def topic_type(topic):
         for _ in range(50):  # discovery takes a moment
             types = dict(node.get_topic_names_and_types()).get(topic)
             if types:
                 return get_message(types[0])
-            rclpy.spin_once(node, timeout_sec=0.1)
+            executor.spin_once(timeout_sec=0.1)
         raise ValueError(f"No publisher on {topic}")
 
     def on_image(message):
@@ -156,7 +179,15 @@ def ros2(image_topic, pose=None, cloud=None):
         node.create_subscription(topic_type(pose), pose, on_pose, qos_profile_sensor_data)
     if cloud:
         node.create_subscription(topic_type(cloud), cloud, on_cloud, qos_profile_sensor_data)
-    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    def spin():
+        try:
+            executor.spin()
+        except ExternalShutdownException:
+            pass
+
+    mailbox._thread = threading.Thread(target=spin, daemon=True)
+    mailbox._thread.start()
+    atexit.register(mailbox.close)
     return mailbox
 
 

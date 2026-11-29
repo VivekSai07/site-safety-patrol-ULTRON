@@ -17,7 +17,7 @@ import sys
 import uuid
 
 from . import calibrate
-from .detect import ReplayDetector, VlmDetector, YoloDetector, load_prompts
+from .detect import CombinedDetector, ReplayDetector, VlmDetector, YoloDetector, load_prompts
 from .inspection import Inspection
 from .keyframes import KeyframeStore
 from .navigate import ContractNavigator, DashboardNavigator, Exploration, Operator, Passive, free_space, http_json
@@ -38,12 +38,19 @@ def build_detector(args, vlm):
     kind, _, option = args.detector.partition(":")
     if kind == "vlm":
         return VlmDetector(vlm)
-    if kind == "yolo":
-        return YoloDetector(option or "yoloe-11l-seg.pt", prompts=load_prompts(args.data), imgsz=args.imgsz,
+    if kind in ("yolo", "yolo+om_ros"):
+        team = YoloDetector(option or "yoloe-11l-seg.pt", prompts=load_prompts(args.data), imgsz=args.imgsz,
                             guard=not args.no_glass_guard)
+        if kind == "yolo":
+            return team
+        from . import om_ros
+        return CombinedDetector(team, om_ros.build(args.om_ros_options))
     if kind == "replay":
         with open(option) as handle:
             return ReplayDetector(json.load(handle))
+    if kind == "om_ros":
+        from . import om_ros
+        return om_ros.build(option)
     raise ValueError(f"Unknown detector {args.detector!r}")
 
 
@@ -127,7 +134,7 @@ def command_survey(args):
 
 
 def build_navigator(args, mission):
-    """(navigator, is_free) for --navigator. Only "contract" knows the map, so only it filters goals."""
+    """(navigator, is_free) for --navigator, with a saved-map footprint for contract backends."""
     if args.navigator == "operator":
         return Operator(), None
     if args.navigator == "dashboard":
@@ -149,6 +156,27 @@ def build_navigator(args, mission):
         navigator = ContractNavigator(backend, config.navigation, mission, backend.map_id, backend.map_version,
                                       spin=lambda: rclpy.spin_once(node, timeout_sec=0.02))
         return navigator, free_space(backend.footprint, config.navigation.get("target_clearance_m", args.clearance))
+    if args.navigator == "om_view":
+        if not args.map:
+            sys.exit("--navigator om_view needs --map DIR (map_meta.json of the map the ROS stack localises in)")
+        from .om_view import NavigationSafetyError, OmViewNavigator, ros_sender, validate_sim_environment
+        try:
+            validate_sim_environment(args.om_view_action)
+        except NavigationSafetyError as error:
+            sys.exit(f"--navigator om_view: {error}")
+        import rclpy
+        from ..autonomy.config import load_sim_slam_config
+        from ..autonomy.navigation_contract import MapFootprint
+        meta = json.loads((Path(args.map) / "map_meta.json").read_text())
+        config = load_sim_slam_config()
+        footprint = MapFootprint(Path(args.map) / "map.yaml")
+        if not rclpy.ok():
+            rclpy.init()
+        node = rclpy.create_node("ultron_pipeline_om_view")
+        navigator = OmViewNavigator(ros_sender(node, args.om_view_action), config.navigation, mission,
+                                    meta["map_id"], int(meta["map_version"]),
+                                    clock=lambda: node.get_clock().now().nanoseconds * 1e-9)
+        return navigator, free_space(footprint, config.navigation.get("target_clearance_m", args.clearance))
     return Passive(), None
 
 
@@ -360,7 +388,11 @@ def main(argv=None):
     common.add_argument("--map", help="saved map folder (ultron.autonomy): its id keys the object map; "
                                       "--navigator contract navigates in it")
     common.add_argument("--mission", help="mission id; use the same one for survey and inspect")
-    common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE")
+    common.add_argument("--detector", default="vlm",
+                        help="vlm | yolo[:WEIGHTS] | replay:FILE | om_ros[:TOPIC][,oracle=1] | "
+                             "yolo+om_ros[:WEIGHTS] (team multi-kind detections plus ROS ladders)")
+    common.add_argument("--om-ros-options", default="",
+                        help="for yolo+om_ros: TOPIC[,oracle=1][,tolerance=S][,min_score=X]")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
     common.add_argument("--camera-mount", help="measured camera config (config/robot/camera_mount.json): depth "
                                                "points are placed through its mount instead of a level camera at "
@@ -390,9 +422,12 @@ def main(argv=None):
     survey.set_defaults(action=command_survey)
 
     moving = argparse.ArgumentParser(add_help=False)
-    moving.add_argument("--navigator", choices=["passive", "operator", "dashboard", "contract"], default="passive",
+    moving.add_argument("--navigator", choices=["passive", "operator", "dashboard", "contract", "om_view"], default="passive",
                         help="how missing views are reached: not at all, a person drives, goals through "
-                             "the dashboard bridge, or the ultron.autonomy navigation contract")
+                             "the dashboard bridge, the ultron.autonomy navigation contract, or the ros2_ws "
+                             "nav_contract_server (om_view)")
+    moving.add_argument("--om-view-action", default="/ultron/sim/nav/navigate_to_view",
+                        help="simulation-only NavigateToView action for --navigator om_view")
     moving.add_argument("--clearance", type=float, default=0.45, help="free radius a goal needs, metres")
     moving.add_argument("--no-map-check", action="store_true", help="send goals even before the dashboard has a map")
 
