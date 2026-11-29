@@ -98,7 +98,8 @@ def build_survey(args, store, vlm, sweep_workers=None):
         mount = load_camera_mount(args.camera_mount)
     return Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
                   load_calibration(args), args.interval, args.min_sharpness,
-                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep, mount=mount)
+                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep, mount=mount,
+                  voxels=not getattr(args, "objects_2d", False))
 
 
 def build_gate(args, survey, navigator, saved_map=None):
@@ -391,6 +392,8 @@ def main(argv=None):
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
+    common.add_argument("--objects-2d", action="store_true",
+                        help="match sightings to objects by floor footprints only (the pre-voxel behaviour)")
     common.add_argument("--camera-mount", metavar="JSON",
                         help="T_base_camera for sources whose pose is the robot base (relay, ros2): objects are placed "
                              "in 3D from the camera, not the base. Default: the pose is taken as the camera's")

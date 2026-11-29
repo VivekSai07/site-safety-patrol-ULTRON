@@ -144,7 +144,7 @@ def distinct(detections):
 
 class Survey:
     def __init__(self, detector, objects, keyframes, store, calibration=None, interval=1.0, min_sharpness=0.0,
-                 verifier=None, map_id=None, sweep=None, mount=None):
+                 verifier=None, map_id=None, sweep=None, mount=None, voxels=True):
         self.detector, self.objects, self.keyframes, self.store = detector, objects, keyframes, store
         self.verifier = verifier            # optional second opinion from the vision model, one call per object
         self.sweep = sweep                  # optional vision-model sweep for objects the detector misses
@@ -172,6 +172,7 @@ class Survey:
         self._dropped_seen = {}  # reason -> the detector's dropped count last announced
         # 3D: T_base_camera for sources whose pose is the robot's base (identity: the pose is the camera's)
         self.mount = load_camera_mount(None) if mount is None else mount
+        self.voxels = voxels    # False: objects matched by floor footprints only, as before the voxel map
         self._heights = []      # camera heights over the floor planes seen
         self.unseen = {}        # reason -> keyframes not kept because the photo does not show the object
         self._map_odom = None   # the localisation correction last applied to stored sightings
@@ -298,7 +299,7 @@ class Survey:
     def solid(self, frame, detection):
         """The detection's depth points as map voxels (voxels.Solid), or None without depth."""
         depth = getattr(frame, "depth", None)
-        if depth is None or frame.pose is None or self.calibration is None or not detection.outline:
+        if not self.voxels or depth is None or frame.pose is None or self.calibration is None or not detection.outline:
             return None
         if hasattr(_points, "remember_floor"):  # the floor plane lift.py fitted to this frame, not fitted again
             _points.remember_floor(depth, frame_floor(frame, np.asarray(depth, dtype=float), self.calibration))

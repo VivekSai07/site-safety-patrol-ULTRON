@@ -97,7 +97,7 @@ class Relay(Node):
         None while localisation is not publishing."""
         parent = parent or self.args.map_frame
         t = None
-        if stamp is not None:
+        if stamp is not None and self.args.pose_at_stamp:
             try:
                 t = self.tf.lookup_transform(parent, self.args.base_frame, Time(seconds=stamp), Duration(seconds=0.0)).transform
             except TransformException:
@@ -199,7 +199,12 @@ def main():
     parser.add_argument("--map-cloud-reach", type=float, default=8.0, help="metres around the lidar sent in them")
     parser.add_argument("--map-frame", default="map")
     parser.add_argument("--base-frame", default="base_link")
-    parser.add_argument("--odom-frame", default="odom", help="odometry frame sent beside the map pose; empty: none")
+    parser.add_argument("--odom-frame", default="",
+                        help="also send each frame's pose in this odometry frame (e.g. odom): the pipeline then "
+                             "re-places objects when SLAM corrects map <- odom. Off by default (not yet measured live)")
+    parser.add_argument("--pose-at-stamp", action="store_true",
+                        help="look the pose up at the image's stamp (newest as fallback) instead of the newest. "
+                             "Off by default (not yet measured live)")
     parser.add_argument("--record", metavar="DIR", default=None,
                         help="also record a ROS 2 bag into DIR/<time>/ (on this machine's disk)")
     add_record_arguments(parser, prefix="record-")
