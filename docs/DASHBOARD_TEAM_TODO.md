@@ -4,7 +4,7 @@ Owner of the dashboard and `scripts/dashboard_bridge.py`: Aravind. Each item say
 the dashboard side already does, and what is missing. Tick an item off when the answer or change is in.
 Launch: `scripts/dashboard.sh demo` (simulated demo-site) or `scripts/dashboard.sh live` (robot).
 
-## Exploration (Site map → Start exploration)
+## Exploration (Robot tab → Let it look around)
 
 Contract: [EXPLORATION_CONTRACT.md](EXPLORATION_CONTRACT.md) (its last section lists what was built and
 where it deviates). Done on the dashboard and bridge side, checked by unit tests and by
@@ -43,7 +43,7 @@ Still open:
 
 ## Map, pose and goals (live page)
 
-The bridge already uploads `/map`, sends the robot pose from TF and forwards Set goal to Nav2.
+The bridge already uploads `/map`, sends the robot pose from TF and forwards goals (Send the robot somewhere) to Nav2.
 Checked only against a stand-in action server on Jazzy.
 
 - [ ] **Topic and frame names** on the robot stack: map topic (`/map`), frames (`map` → `base_link`),

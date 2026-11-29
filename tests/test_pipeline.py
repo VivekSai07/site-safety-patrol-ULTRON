@@ -15,13 +15,13 @@ except ImportError:
 from ultron.pipeline import checklists
 from ultron.pipeline.catalog import KINDS
 from ultron.pipeline.coverage import missing_views
-from ultron.pipeline.detect import ReplayDetector, VlmDetector, YoloDetector
+from ultron.pipeline.detect import CombinedDetector, ReplayDetector, VlmDetector, YoloDetector
 from ultron.pipeline.inspection import Inspection
 from ultron.pipeline.keyframes import KeyframeStore, view_name
 from ultron.pipeline.lift import ASSUMED_RANGE, CELL, lift
 from ultron.pipeline.navigate import DashboardNavigator, Passive
 from ultron.pipeline.objects import ObjectMap
-from ultron.pipeline.survey import Survey
+from ultron.pipeline.survey import Survey, distinct
 from ultron.pipeline.types import Detection, Sighting, ViewRequest
 from ultron.protocol.frames import Frame
 from ultron.protocol.lidar import Calibration
@@ -1333,6 +1333,45 @@ class ChecklistRulesTest(unittest.TestCase):
 
 
 class DetectorTest(unittest.TestCase):
+    def test_combined_detector_retains_team_kinds_and_deduplicates_ladders(self):
+        team = ReplayDetector({"a": [
+            {"kind": "ladder", "box": CENTRE, "score": 0.8},
+            {"kind": "fire_extinguisher", "box": [100, 100, 200, 400], "score": 0.9},
+        ]})
+        om = ReplayDetector({"a": [
+            {"kind": "ladder", "box": CENTRE, "score": 0.9},
+            {"kind": "fire_alarm", "box": [300, 100, 400, 200], "score": 0.9},
+        ]})
+        found = distinct(CombinedDetector(team, om).detect(frame("a")))
+        self.assertCountEqual([d.kind for d in found], ["ladder", "fire_extinguisher"])
+
+    def test_combined_detector_preserves_team_results_when_om_is_unavailable(self):
+        team = ReplayDetector({"a": [{"kind": "ladder", "box": CENTRE}]})
+
+        class Unavailable:
+            dropped = {"oracle": 2}
+
+            def detect(self, frame):
+                raise RuntimeError("no matching image")
+
+        detector = CombinedDetector(team, Unavailable())
+        self.assertEqual(len(detector.detect(frame("a"))), 1)
+        self.assertEqual(detector.dropped, {"oracle": 2, "om_ros_unavailable": 1})
+
+    def test_combined_detector_factory_uses_yolo_and_requested_ros_topic(self):
+        from types import SimpleNamespace
+        from ultron.pipeline import __main__ as cli
+
+        args = SimpleNamespace(detector="yolo+om_ros:local.pt", data="unused", imgsz=640,
+                               no_glass_guard=False, om_ros_options="/ultron/sim/detections,oracle=1")
+        with unittest.mock.patch.object(cli, "YoloDetector") as yolo, \
+             unittest.mock.patch.object(cli, "load_prompts", return_value={}), \
+             unittest.mock.patch("ultron.pipeline.om_ros.build") as om:
+            detector = cli.build_detector(args, None)
+        self.assertIsInstance(detector, CombinedDetector)
+        self.assertEqual(yolo.call_args.args[0], "local.pt")
+        om.assert_called_once_with(args.om_ros_options)
+
     def test_vlm_detector_keeps_only_confident_catalogued_boxes(self):
         class Vlm:
             def ask(self, prompt, frames, name, schema, quick=True):

@@ -13,7 +13,7 @@ and the slowest one wins.
 | 2 | Dashboard bridge (`scripts/dashboard_bridge.py`) | ROS parameter `map_min_period_s` | `2.0` s | The bridge uploads at most one map every 2 s (0.5 Hz). |
 | 3 | Dashboard bridge | Fixed timer `self.create_timer(0.5, self.flush_map)` | 0.5 s | Hard limit of 2 Hz. It is in the code and has no parameter. |
 
-The browser has no limit of its own. `static/live.js` reloads `/api/map.png` whenever the map
+The browser has no limit of its own. The dashboard page (`static/app.js`) reloads `/api/map.png` whenever the map
 sequence number changes.
 
 With the current values the dashboard map updates **every 2 s** (limit 2). A 1 Hz update

@@ -227,7 +227,7 @@ class Gate:
         if fence and fence.distance(x, y) < self.clearance:
             return False, "on a no-cross line"
         grid = self.grid() if self.grid else None
-        if grid is None and self.require_map:
+        if grid is None and self.require_map and self.also is None:
             return False, "no map yet"
         if grid is not None:
             cut = grid.cut(fence.segments) if fence else grid

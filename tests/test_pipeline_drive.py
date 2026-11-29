@@ -65,6 +65,12 @@ class FakeDashboard:
 
 
 class GateTest(Workspace):
+    def test_saved_map_satisfies_required_map_but_unknown_space_is_refused(self):
+        self.assertEqual(Gate(require_map=True).check(1.0, 1.0), (False, "no map yet"))
+        gate = Gate(require_map=True, also=lambda x, y: x < 5.0)
+        self.assertEqual(gate.check(1.0, 1.0), (True, ""))
+        self.assertEqual(gate.check(6.0, 1.0), (False, "not free in the saved map"))
+
     def test_beyond_a_door_line_or_on_it_is_refused_on_this_side_free(self):
         gate = Gate(DOOR, grid=lambda: room_map(wall_x=6.0, door=(4.5, 5.5)), clearance=0.4)
         gate.robot = (2.0, 5.0, 0.0)

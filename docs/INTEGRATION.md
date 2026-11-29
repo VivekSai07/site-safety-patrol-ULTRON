@@ -1,5 +1,9 @@
 # B2, DimOS and visualization integration
 
+The B2 ROS 2 stack (`ros2_ws/`) plugs into the robot container and `ultron.pipeline` through switchable
+adapters (`ULTRON_LOCALIZATION`, `identity_backend`, `--detector om_ros`, `--navigator om_view`,
+`ultron.labels --objectmap`); see [b2_ros_stack/INTEGRATION_ADAPTERS.md](b2_ros_stack/INTEGRATION_ADAPTERS.md).
+
 ## Current next baseline: label-first, operator-positioned simulation
 
 The prioritized next workflow is a simulated operator selecting/positioning

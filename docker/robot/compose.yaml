@@ -54,3 +54,4 @@ services:
       RELAY_EXTRA: ${RELAY_EXTRA:-}
       ULTRON_MOTION: ${ULTRON_MOTION:-0}
       ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}
+      ULTRON_LOCALIZATION: ${ULTRON_LOCALIZATION:-team_kiss}   # team_kiss | om_mola | om_kiss | om_b2
