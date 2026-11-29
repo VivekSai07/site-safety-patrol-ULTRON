@@ -348,8 +348,33 @@ x-shape { display:block; border-radius:50%; }
 </div>
 <p class="notes"><b>act</b> · 0:40. Back to the dashboard. Seeing a red ladder isn’t enough, so the site manager acts from the same screen. The crew takes the ladder out of use and taps “I took it away”: the alert closes and the time is on record. The same alert reaches the site manager’s phone as a push message, so they don’t need to stand at a screen. And they direct the robot on the plan: send it somewhere, block an area with a line across a doorway or a glass wall, or let it look around on its own. Draw the no-go line across a door now.</p>
 <div class="frame">
+<section id="ask" class="light">
+<div class="eyebrow"><p class="tag">07</p><p class="label">Ask the site</p></div>
+<h2 class="rise">Ask the site. Answers stay in-house.</h2>
+<div class="row" style="flex:1;gap:64px">
+<div class="rise d1" style="width:820px;display:flex;flex-direction:column;gap:16px">
+<div style="background:#ffffff;border-top:8px solid #3e5c76;padding:28px 32px;display:flex;flex-direction:column;gap:18px">
+<p style="font-size:32px;font-weight:600;line-height:1.2">“Ist die Baustelle gegen Feuer gesichert?”</p>
+<div class="chips"><div class="chip" style="background:#f2f0eb;border:1px solid #d9d5cc"><x-shape kind="ellipse" class="dot" style="background:#e0700f"></x-shape><p>Partly found</p></div></div>
+<p style="font-size:24px;line-height:1.35">Hose cabinet and two extinguishers, each with the robot’s photos and its place on the plan. Inspection dates: still open. No fire alarm seen in 33.9&nbsp;m walked.</p>
+<p style="font-size:24px;line-height:1.35;color:#585c62">Every line comes from the patrol records. It never says “safe”: a qualified person decides.</p>
+</div>
+<p style="font-size:24px;color:#585c62">German or English. Fire, first aid, ladders, or “what changed since the last round?”</p>
+</div>
+<div class="rise d2" style="flex:1;display:flex;flex-direction:column;gap:16px">
+<div class="stat" style="padding:16px 28px"><p class="stat-n" style="font-size:72px">0 €</p><p class="stat-l">API fees per question: the AI model runs on our own GPU</p></div>
+<div class="stat" style="padding:16px 28px"><p class="stat-n" style="font-size:72px">In-house</p><p class="stat-l">Site photos, plans and answers never leave your network</p></div>
+<div class="stat dk" style="padding:16px 28px"><p class="stat-n" style="font-size:72px">~1 s</p><p class="stat-l">per answer, open-weight model, running today</p></div>
+</div>
+</div>
+<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">08</p></div>
+<aside>0:30. The robot remembers every round, so the site manager can simply ask: “Ist die Baustelle gegen Feuer gesichert?” The answer comes back in about a second: here, the hose cabinet and two extinguishers, each with the robot’s own photos and its place on the plan, the inspection dates still open, and no fire alarm seen. Every line comes from the patrol records, and it never says “safe”: a qualified person decides. And the business side: this runs on an open-weight AI model on our own GPU server, and it is running there today. No API fees per question, and no site photo, plan or answer ever leaves the company’s network. Data sovereignty, without a cloud contract.</aside>
+</section>
+</div>
+<p class="notes"><b>ask</b> · 0:30. The robot remembers every round, so the site manager can simply ask: “Ist die Baustelle gegen Feuer gesichert?” The answer comes back in about a second: here, the hose cabinet and two extinguishers, each with the robot’s own photos and its place on the plan, the inspection dates still open, and no fire alarm seen. Every line comes from the patrol records, and it never says “safe”: a qualified person decides. And the business side: this runs on an open-weight AI model on our own GPU server, and it is running there today. No API fees per question, and no site photo, plan or answer ever leaves the company’s network. Data sovereignty, without a cloud contract.</p>
+<div class="frame">
 <section id="twin" class="dark">
-<div class="eyebrow"><p class="tag">07</p><p class="label">Digital twin · simulation</p></div>
+<div class="eyebrow"><p class="tag">08</p><p class="label">Digital twin · simulation</p></div>
 <h2 class="rise">Built and tested on a digital twin.</h2>
 <div class="row" style="flex:1;gap:64px;align-items:flex-start">
 <div class="fadein d1" style="width:976px;display:flex;flex-direction:column">
@@ -369,14 +394,14 @@ x-shape { display:block; border-radius:50%; }
 <div style="display:flex;gap:20px;align-items:baseline;border-top:1px solid #272a2f;padding-top:20px"><p class="mono" style="font-size:24px;color:#a3a7ad">04</p><p style="font-size:26px;line-height:1.3">Room fully mapped in <b>2:50</b>: 10 s in real time, then 8×. No collisions, no falls.</p></div>
 </div>
 </div>
-<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">08</p></div>
+<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">09</p></div>
 <aside>0:30. Everything you just saw, we built and tested first on a digital twin: the demo room rebuilt in Isaac Sim, with a simulated B2 that carries the real robot’s camera and lidar, running our real software: mapping, exploration, the inspection pipeline and the dashboard. The clip is one full round on its own: the first ten seconds in real time, then eight times faster. Watch the dashboard on the right: the site plan grows as the robot walks, and it stops at the hose cabinet, the extinguishers and the first-aid kit to inspect them. The room was fully mapped in under three minutes, with no collisions and no falls. That is where we test changes before they go on the real robot. (The clip is embedded on this slide in the .pptx; the Claude deck shows the frame only.)</aside>
 </section>
 </div>
 <p class="notes"><b>twin</b> · 0:30. Everything you just saw, we built and tested first on a digital twin: the demo room rebuilt in Isaac Sim, with a simulated B2 that carries the real robot’s camera and lidar, running our real software: mapping, exploration, the inspection pipeline and the dashboard. The clip is one full round on its own: the first ten seconds in real time, then eight times faster. Watch the dashboard on the right: the site plan grows as the robot walks, and it stops at the hose cabinet, the extinguishers and the first-aid kit to inspect them. The room was fully mapped in under three minutes, with no collisions and no falls. That is where we test changes before they go on the real robot. (The clip is embedded on this slide in the .pptx; the Claude deck shows the frame only.)</p>
 <div class="frame">
 <section id="proof" class="light">
-<div class="eyebrow"><p class="tag">08</p><p class="label">Tested so far</p></div>
+<div class="eyebrow"><p class="tag">09</p><p class="label">Tested so far</p></div>
 <h2 class="rise">Where it stands today.</h2>
 <div style="flex:1;display:flex;flex-direction:column;gap:32px">
 <div class="rise d1" style="display:flex;flex-direction:column;gap:16px">
@@ -396,14 +421,14 @@ x-shape { display:block; border-radius:50%; }
 </div>
 </div>
 </div>
-<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">09</p></div>
+<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">10</p></div>
 <aside>0:25. Proof, not promises. On a simulated site today: two full site rounds, six ladder checks with three marked Do not use, and 92 BG BAU checklist points scored per round. The robot answers 23 of them; the other 69 are paperwork or process that only a person can check, and the dashboard says so instead of guessing. On a recording from the real B2 in an indoor hall, it found 9 site objects and inspected 6, and drew the site plan from the robot’s own walk. Nothing we built has sent the robot a command: it only watches.</aside>
 </section>
 </div>
 <p class="notes"><b>proof</b> · 0:25. Proof, not promises. On a simulated site today: two full site rounds, six ladder checks with three marked Do not use, and 92 BG BAU checklist points scored per round. The robot answers 23 of them; the other 69 are paperwork or process that only a person can check, and the dashboard says so instead of guessing. On a recording from the real B2 in an indoor hall, it found 9 site objects and inspected 6, and drew the site plan from the robot’s own walk. Nothing we built has sent the robot a command: it only watches.</p>
 <div class="frame">
 <section id="pilot" class="light">
-<div class="eyebrow"><p class="tag">09</p><p class="label">Pilot</p></div>
+<div class="eyebrow"><p class="tag">10</p><p class="label">Pilot</p></div>
 <h2 class="rise">What we measure, and the ask.</h2>
 <div class="row" style="flex:1;gap:64px;align-items:flex-start">
 <div class="rise d1" style="flex:1;display:flex;flex-direction:column;gap:32px">
@@ -424,7 +449,7 @@ x-shape { display:block; border-radius:50%; }
 <div style="display:flex;gap:20px;align-items:baseline"><p class="mono" style="font-size:24px;color:#a3a7ad">03</p><p style="font-size:32px;line-height:1.25;color:#ffffff">Today’s paper Kontrollblätter as the baseline</p></div>
 </div>
 </div>
-<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">10</p></div>
+<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">11</p></div>
 <aside>0:35. A pilot answers five site questions, and the dashboard measures each one: minutes per ladder against today’s check; how fast a Do not use ladder is gone, from the alert to “I took it away”; whether every ladder on the site’s list was found; how much of the Kontrollblatt is backed by a photo; and how many ladders still need a person to look. Honest status: tested on a simulated site and on recordings from a real B2; a supervised site pilot is next. The robot only looks; a qualified person still releases every ladder. Our ask: one site for [N] weeks, a site manager as pilot user, and today’s paper Kontrollblätter as the baseline.</aside>
 </section>
 </div>
