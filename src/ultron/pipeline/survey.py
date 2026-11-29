@@ -295,8 +295,10 @@ class Survey:
         depth = getattr(frame, "depth", None)
         if not self.voxels or depth is None or frame.pose is None or self.calibration is None or not detection.outline:
             return None
-        plane = frame_floor(frame, np.asarray(depth, dtype=np.float32), self.calibration)  # fitted once per frame
-        found = object_points(depth, detection.outline, self.calibration, detection.kind, floor=plane)
+        found = getattr(detection, "depth_points", None)  # lift's points for this detection, if it made them
+        if found is None:
+            plane = frame_floor(frame, np.asarray(depth, dtype=np.float32), self.calibration)  # fitted once per frame
+            found = object_points(depth, detection.outline, self.calibration, detection.kind, floor=plane)
         if found.points is None or len(found.points) < 5:
             return None
         return v3.solid(found.points, found.weights, self.camera(frame), frame.pose, frame.stamp,

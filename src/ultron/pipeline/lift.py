@@ -193,6 +193,7 @@ def _lift(frame, detection, calibration):
         if detection.outline:
             plane = frame_floor(frame, depth, calibration)
             found = object_points(depth, detection.outline, calibration, detection.kind, floor=plane)
+            detection.depth_points = found  # the survey's object voxels use the same points
             if found.lying:
                 # No height: a lying ladder's box height is its length foreshortened, not its size.
                 cells, centre = _cells(found.points, calibration, frame.pose)

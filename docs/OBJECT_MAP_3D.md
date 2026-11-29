@@ -53,16 +53,15 @@ by the detector's track id: `observe()` believes the tracker unless the object j
 **Placement through the full camera pose.** `voxels.camera_matrix` builds T_map_optical:
 - a source that knows the 6-DoF camera pose hands it as `frame.camera_matrix` (the sim source now
   does, from the body's roll/pitch and the head mount);
-- otherwise T_map_base(frame.pose) @ T_base_camera (`--camera-mount JSON`, loaded by
-  `load_camera_mount`; identity keeps the old assumption that the pose is the camera's), with tilt
-  and height taken from the frame's floor plane (`lift.floor_plane`, fitted once per frame) when
-  one is seen, else from the mount, else the median camera height seen so far.
-Voxel z is height above the floor. Depth points come from `object_points(depth, outline,
-calibration, kind) -> DepthPoints` (`points` Nx3 camera optical frame, `weights`, `range`,
-`reason`): `depth_points.py` when it lands (other branch), until then `points_adapter.py`, which
-reuses lift.py's logic unchanged (floor removal, nearest dense peak, per-column band, and for
-lying kinds the ray cut at a plane 5 cm over the floor). The adapter also has `load_camera_mount`
-with the same signature.
+- otherwise T_map_base(planar frame.pose) @ T_base_camera, the mount that real sources attach as
+  `calibration.mount` (`depth_points.robot_camera`, from `config/robot/camera_mount.json` by default,
+  or `--camera-mount FILE|none`; the sim source never sets one);
+- otherwise the pose is taken as the camera's (the old assumption), with tilt and height from the
+  frame's floor plane (`lift.frame_floor`, fitted once per frame and shared with lift) when one is
+  seen, else the median camera height seen so far.
+Voxel z is height above the floor. Depth points come from `depth_points.object_points(depth,
+outline, calibration, kind, floor=plane)`, the same module lift.py is built on, so the object
+voxels and the 2D footprint use one set of points per detection.
 
 **Per object** (`voxels.VoxelMap`, sidecar `voxels.npz` beside `objects.json`, written every 5 s and
 on merges; `objects.json` keeps its schema): voxel counts (sightings covering each voxel, capped at
@@ -104,9 +103,10 @@ within two voxels): a second box on part of one ladder.
 
 **Pose correction.** `ObjectMap.correct_poses(lookup)` re-places every chunk whose pose
 `lookup(stamp, chunk)` corrects and rebuilds voxels, footprint and position; `voxels.PoseTable`
-serves any stamped corrected trajectory. Live source of corrections: the relay now sends, per frame,
-the pose at the image stamp (TF lookup at the image time, newest as fallback; before, the newest
-pose was sent with every image) and the same moment's `odom <- base_link` pose. The survey watches
+serves any stamped corrected trajectory. Live source of corrections (both off by default, unmeasured
+live): `scripts/ros_relay.py --pose-at-stamp` sends, per frame, the pose at the image stamp (TF lookup
+at the image time, newest as fallback; by default the newest pose goes with every image), and
+`--odom-frame odom` adds the same moment's `odom <- base_link` pose. The survey watches
 `map <- odom`; when it jumps (> 5 cm or 1 deg: slam_toolbox corrected its map, a loop closed) it
 re-places every stored sighting with the newest correction. That is exact for sightings since the
 last jump and approximate for older ones; slam_toolbox (Humble) does not publish stamped corrected
