@@ -88,6 +88,48 @@ class LiveTest(Patrols):
         self.assertEqual(["P1", "P2", "P3"], [r["patrol"] for r in history.read(self.root, live=True)])
 
 
+class StatesTest(Patrols):
+    def test_an_object_gone_from_its_place_is_not_counted_as_found(self):
+        ObjectMap(self.root).update("FEX-001", status="MOVED")
+        answer = recall.ask(recall.Memory([self.root]), FIRE)
+        self.assertEqual("not_covered", answer["coverage"])
+        self.assertIn("fire_extinguisher", answer["not_found"])
+        self.assertTrue(any("Gone from its place" in p["text"] for p in answer["points"] if p["objects"] == ["FEX-001"]))
+        self.assertIn("FEX-001", answer["answer"])
+
+    def test_found_with_an_open_checklist_row_is_open_not_covered(self):
+        answer = recall.ask(self.memory, INJURY)    # the kit was found and nothing about it is open
+        self.assertEqual("covered", answer["coverage"])
+        ObjectMap(self.root).update("AID-001", result={"sheet": "objects/AID-001/checklist.json", "status": "OFFEN",
+                                                       "open": ["EH-1"]})
+        answer = recall.ask(recall.Memory([self.root]), INJURY)
+        self.assertEqual("open", answer["coverage"])
+        self.assertIn("open", answer["answer"])
+
+    def test_weak_or_rejected_sightings_are_said_as_candidates(self):
+        objects = ObjectMap(self.root)
+        objects.update("AID-001", status="REJECTED")
+        answer = recall.ask(recall.Memory([self.root]), INJURY)
+        self.assertEqual(["first_aid_kit"], answer["not_found"])
+        self.assertTrue(any("rejected by the vision check" in p["text"] for p in answer["points"]), answer["points"])
+
+    def test_a_patrol_killed_before_close_is_recovered_by_the_next(self):
+        store = Store(self.root)
+        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
+        for side in (0, 1, 2, 3):
+            survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
+        # killed here: no close(). The next patrol starts:
+        nxt = Store(self.root)
+        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), nxt, CALIBRATION, interval=0)
+        PatrolHistory(nxt, survey.objects, survey.keyframes, "P4", site="yard", survey=survey).close()
+        rows = history.read(self.root)
+        self.assertEqual(["P1", "P2", "P3", "P4"], [r["patrol"] for r in rows])
+        self.assertTrue(rows[2]["recovered"])
+        self.assertEqual("new", {o["kind"]: o for o in rows[2]["objects"]}["fire_hydrant"]["state"])
+        self.assertEqual("not_seen", {o["kind"]: o for o in rows[3]["objects"]}["fire_hydrant"]["state"])
+
+
 class RecallTest(Patrols):
     def test_questions_pick_their_kinds(self):
         self.assertEqual(["fire_extinguisher", "fire_hydrant", "fire_alarm"], recall.plan(FIRE).kinds)

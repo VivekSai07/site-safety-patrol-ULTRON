@@ -9,7 +9,7 @@ const ASK_SUGGEST = {
   de: ['Ist die Baustelle gegen Feuer gesichert?', 'Gibt es Vorkehrungen für Verletzungen von Arbeitern?', 'Was hat sich seit der letzten Runde geändert?'],
   en: ['Is the site safe against fire?', 'Are there safety measures for worker injuries?', 'What changed since the last patrol?'],
 };
-const COVER_ICON = {covered: 'check', partly: 'alert', not_covered: 'x', unknown: 'minus'};
+const COVER_ICON = {covered: 'check', open: 'alert', partly: 'alert', not_covered: 'x', unknown: 'minus'};
 
 async function loadMemory() {
   try { A.ask.memory = await getJSON('/api/memory'); } catch (e) { A.ask.memory = null; }
@@ -42,7 +42,7 @@ function askPins() {
   const last = [...A.ask.thread].reverse().find(e => e.a);
   if (!last) return [];
   return last.a.evidence.filter(o => o.position).map(o => ({id: o.id, kind: o.kind, pos: o.position, deciding: o.deciding,
-    open: !!(o.checklist && o.checklist.open && o.checklist.open.length), state: o.latest_patrol_state}));
+    open: !o.present || !!(o.checklist && o.checklist.open && o.checklist.open.length), state: o.latest_patrol_state}));
 }
 function askPath() {
   const last = [...A.ask.thread].reverse().find(e => e.a);
@@ -110,7 +110,7 @@ function evidenceCard(o) {
   const seen = o.first_patrol ? t('ask.seen', {f: o.first_patrol.patrol, l: (o.last_patrol || o.first_patrol).patrol}) : '';
   const open = o.checklist && o.checklist.open && o.checklist.open.length ? o.checklist.open : [];
   const openRows = open.map(code => (o.checklist.rows || []).find(r => r.code === code) || {code});
-  const state = o.latest_patrol_state && o.latest_patrol_state !== 'seen' ? t(`ask.state.${o.latest_patrol_state}`) : '';
+  const state = !o.present ? t('ask.state.moved') : o.latest_patrol_state && o.latest_patrol_state !== 'seen' ? t(`ask.state.${o.latest_patrol_state}`) : '';
   return h('div', {class: `obj ask-obj${A.ask.focus === o.id ? ' focus' : ''}${o.deciding ? '' : ' context'}`, 'data-id': o.id},
     photo ? h('button', {type: 'button', class: 'photo', 'aria-label': `${title}: ${t('photo.big')}`,
       onclick: () => view(title, [where(o.position), seen].filter(Boolean).join(' · '), photo.url)},

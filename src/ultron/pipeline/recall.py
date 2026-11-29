@@ -212,12 +212,18 @@ def facts(memory_map, query, lang="en"):
         for entry in patrol["objects"]:
             by_object.setdefault(entry["id"], []).append((patrol, entry))
     wanted = list(query.kinds) + list(query.context)
-    objects = []
+    objects, candidates = [], []
     for site_object in memory_map.objects:
-        if site_object["kind"] not in wanted or site_object.get("status") == "REJECTED":
+        if site_object["kind"] not in wanted:
             continue
-        if not site_object.get("verified") and site_object.get("sightings", 0) < MIN_SIGHTINGS:
-            continue  # a stray box the patrol never announced
+        if site_object.get("status") == "REJECTED" or (
+                not site_object.get("verified") and site_object.get("sightings", 0) < MIN_SIGHTINGS):
+            # never announced: said as a candidate, so "none seen" is not said where the robot saw something
+            candidates.append({"id": site_object["id"], "kind": site_object["kind"],
+                               "position": _round(site_object.get("position")),
+                               "sightings": site_object.get("sightings", 0),
+                               "rejected": site_object.get("status") == "REJECTED"})
+            continue
         timeline = by_object.get(site_object["id"], [])
         seen_in = [p for p, e in timeline if e["seen"] or e["state"] in ("new", "seen", "back")]
         last_entry = timeline[-1][1] if timeline and timeline[-1][0] is latest else None
@@ -243,7 +249,9 @@ def facts(memory_map, query, lang="en"):
             "photos": [{"id": k["id"], "file": k["file"], "box": k["box"], "patrol_of_photo": _photo_patrol(k["id"], timeline)}
                        for k in photos],
         })
-    missing = [kind for kind in query.kinds if not any(o["kind"] == kind for o in objects)]
+    for o in objects:  # gone from its place: on the map, but not found
+        o["present"] = o["status"] != "MOVED"
+    missing = [kind for kind in query.kinds if not any(o["kind"] == kind and o["present"] for o in objects)]
     covered = {"patrols": len(patrols), "frames": sum(p.get("frames", 0) for p in patrols),
                "path_m": round(sum(_length(p.get("path", [])) for p in patrols), 1)}
     changes = []
@@ -259,6 +267,7 @@ def facts(memory_map, query, lang="en"):
             "latest_patrol": _patrol_ref(latest) if latest else None,
             "kinds": {kind: LABELS[lang][kind] for kind in wanted},
             "objects": objects, "not_found": missing, "coverage": covered,
+            "candidates": [c for c in candidates if c["kind"] in query.kinds],
             "changes_in_latest_patrol": changes}
 
 
@@ -308,13 +317,19 @@ class Photo:
 
 
 def coverage(found):
-    """covered: every kind the question is about was found; partly: some; not_covered: none."""
-    kinds = {o["kind"] for o in found["objects"] if o["deciding"]}
+    """covered: every kind the question is about was found, with nothing open; open: all found,
+    but a checklist row is open or an object is gone from its place; partly: some kinds not found;
+    not_covered: none found. (Unverified is no reason: without a vision check nothing is.)"""
+    deciding = [o for o in found["objects"] if o["deciding"]]
+    kinds = {o["kind"] for o in deciding if o["present"]}
     if not found["patrols"] and not kinds:
         return "unknown"
     if not kinds:
         return "not_covered"
-    return "covered" if not found["not_found"] else "partly"
+    if found["not_found"]:
+        return "partly"
+    doubtful = any(not o["present"] or (o["checklist"] and o["checklist"]["open"]) for o in deciding)
+    return "open" if doubtful else "covered"
 
 
 def ask(memory, question, site=None, vlm=None, lang=None):
@@ -411,6 +426,10 @@ def template(found, lang, query):
                      "de": {"new": " (neu in der letzten Patrouille)", "moved": " (in der letzten Patrouille nicht mehr an seinem Platz)",
                             "back": " (wieder an seinem Platz)", "not_seen": " (in der letzten Patrouille nicht gesehen)",
                             "seen": ""}}[lang][state]
+        if not o["present"]:
+            text += (" Nicht mehr an seinem Platz" if de else " Gone from its place") + (
+                (f", gesehen bei {_where(o['moved'][-1]['to'])}" if de else f", seen at {_where(o['moved'][-1]['to'])}")
+                if o["moved"] and o["moved"][-1].get("to") else "")
         sheet = o["checklist"]
         if sheet and sheet["open"]:
             rows = {r["code"]: r for r in sheet["rows"]}
@@ -423,6 +442,15 @@ def template(found, lang, query):
             text += (" (Bezug: Absturzgefahr)" if de and o["kind"] == "ladder" else " (Bezug)" if de
                      else " (related: fall risk)" if o["kind"] == "ladder" else " (related)")
         points.append({"text": text + ".", "objects": [o["id"]]})
+    for c in found.get("candidates", []):
+        label = found["kinds"][c["kind"]]
+        if de:
+            text = (f"Ein {label}-Kandidat bei {_where(c['position'])} wurde von der Bildprüfung abgelehnt." if c["rejected"]
+                    else f"Unbestätigter {label}-Kandidat bei {_where(c['position'])} ({c['sightings']}x gesehen).")
+        else:
+            text = (f"A {label} candidate at {_where(c['position'])} was rejected by the vision check." if c["rejected"]
+                    else f"Unconfirmed {label} candidate at {_where(c['position'])} (seen {c['sightings']}x).")
+        points.append({"text": text, "objects": []})
     cover = found["coverage"]
     for kind in found["not_found"]:
         label = found["kinds"][kind]
@@ -436,10 +464,14 @@ def template(found, lang, query):
     deciding = [o for o in found["objects"] if o["deciding"]]
     if query.changes:
         return _changes(found, lang, points)
-    labels = ", ".join(sorted({o["label"] for o in deciding}))
+    labels = ", ".join(sorted({o["label"] for o in deciding if o["present"]}))
+    gone = [o for o in deciding if not o["present"]]
+    deciding = [o for o in deciding if o["present"]]
     missing = ", ".join(found["kinds"][k] for k in found["not_found"])
     if de:
         answer = (f"Gefunden: {labels}." if deciding else "Der Roboter hat dazu nichts gefunden.")
+        if gone:
+            answer += f" Nicht mehr an seinem Platz: {', '.join(o['id'] for o in gone)}."
         if missing:
             answer += f" Nicht gesehen: {missing}."
         if any(o["checklist"] and o["checklist"]["open"] for o in deciding):
@@ -447,6 +479,8 @@ def template(found, lang, query):
         answer += " Ob das ausreicht, entscheidet eine befähigte Person."
     else:
         answer = (f"Found: {labels}." if deciding else "The robot found nothing for this.")
+        if gone:
+            answer += f" Gone from its place: {', '.join(o['id'] for o in gone)}."
         if missing:
             answer += f" Not seen: {missing}."
         if any(o["checklist"] and o["checklist"]["open"] for o in deciding):

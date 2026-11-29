@@ -74,6 +74,7 @@ class PatrolHistory:
         self.path, self.frames, self.events = [], 0, []
         self.closed = False
         self._written = 0.0
+        recover(self.folder)
         store.subscribe(self.on_event)
 
     def _keyframes(self):
@@ -129,8 +130,8 @@ class PatrolHistory:
             entry = {"id": site_object.id, "kind": site_object.kind, "position": site_object.position,
                      "state": state, "seen": seen, "status": site_object.status,
                      "verified": site_object.verified, "keyframes": added.get(site_object.id, [])}
-            if site_object.id in moved and moved[site_object.id].get("moved_to"):
-                entry["moved_to"] = moved[site_object.id]["moved_to"]
+            if site_object.id in moved and moved[site_object.id].get("seen_at"):
+                entry["moved_to"] = moved[site_object.id]["seen_at"]  # where it was seen instead
             result = site_object.result or {}
             if self.mission and result.get("mission") == self.mission:
                 entry["checklist"] = {k: result[k] for k in ("form", "status", "open", "sheet") if k in result}
@@ -160,15 +161,40 @@ class PatrolHistory:
         return record
 
 
+def recover(folder):
+    """A patrol whose process ended without close() (TERM, a kill, out of memory) left its live
+    record: it becomes its history line, so the next patrol does not take its objects for old."""
+    running = Path(folder) / "history-live.json"
+    if not running.is_file():
+        return None
+    try:
+        record = json.loads(running.read_text())
+    except ValueError:
+        running.unlink(missing_ok=True)
+        return None
+    rows = read(folder)
+    if rows and rows[-1].get("patrol") == record.get("patrol"):
+        record = merge(rows.pop(), record)
+    else:
+        record["seq"] = len(rows) + 1
+    record["recovered"] = True
+    rows.append(record)
+    temporary = Path(folder) / "history.tmp"
+    temporary.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows))
+    temporary.replace(Path(folder) / "history.jsonl")
+    running.unlink(missing_ok=True)
+    return record
+
+
 def merge(first, second):
-    """One patrol recorded twice: the second's objects, keeping what the first saw of each."""
+    """One patrol recorded twice (two processes, or a restart): the second's objects, keeping what
+    the first made of each (an object the first process found is new to the patrol)."""
     before = {o["id"]: o for o in first["objects"]}
     for entry in second["objects"]:
         old = before.get(entry["id"])
-        if old and entry["state"] == "not_seen":
-            entry["state"], entry["seen"] = old["state"], old["seen"]
-        elif old and entry["state"] == "new" and old["state"] != "new":
+        if old and (old["state"] == "new" or entry["state"] == "not_seen"):
             entry["state"] = old["state"]
+            entry["seen"] = old["seen"] + entry["seen"]
         if old:
             entry["keyframes"] = old["keyframes"] + [k for k in entry["keyframes"] if k not in old["keyframes"]]
             if "checklist" in old and "checklist" not in entry:

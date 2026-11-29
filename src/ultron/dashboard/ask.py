@@ -35,7 +35,7 @@ def default_vlm():
     load_env()
     if not os.environ.get('OPENAI_API_KEY') and not os.environ.get('OPENAI_BASE_URL'):
         return None
-    return OpenAIVlm(timeout=60, retries=1)
+    return OpenAIVlm(timeout=15, retries=0)  # a person is waiting: the template answers if the model is slow
 
 
 def register(app, roots, checked_id, vlm_factory=default_vlm):
