@@ -38,7 +38,10 @@ function planModel() {
 
 function freeArea() {
   const r = $('map').getBoundingClientRect();
-  const L = narrow() || fullMap() ? 20 : $('side').getBoundingClientRect().right + 32;
+  // Layout edge of the sidebar, not its on-screen box: right after "restore" the sidebar is still sliding
+  // back in (CSS transform), and getBoundingClientRect() would report it off screen.
+  const side = $('side');
+  const L = narrow() || fullMap() ? 20 : side.offsetLeft + side.offsetWidth + 32;
   return {r, L, R: narrow() ? 64 : 76, T: narrow() ? 56 : 80, B: 40};
 }
 function fit() {
