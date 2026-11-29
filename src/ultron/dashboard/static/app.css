@@ -240,6 +240,30 @@ details.fold ul.rows { background: var(--sheet-solid); }
 .viewer-img { flex: 1; min-height: 0; padding: 0 16px 16px; display: flex; }
 .viewer-img img { width: 100%; height: 100%; object-fit: contain; }
 
+/* Full inspection sheet: the old ladder page's table, in a full-width panel over the plan */
+.sheet-ov { position: fixed; inset: 0; z-index: 10; background: oklch(0.12 0.005 250 / 0.55); display: flex; padding: 16px; animation: fade 200ms var(--ease); }
+.sheet-ov[hidden] { display: none; }
+.sheet-box { margin: auto; width: min(1100px, 100%); max-height: 100%; display: flex; flex-direction: column; background: var(--sheet-solid); color: var(--text); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; }
+.sheet-top { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.sheet-top b { font-size: 16px; }
+.sheet-top .done { margin-left: auto; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--tile); font-weight: 600; flex: none; }
+.sheet-top .done:hover { background: var(--tile-hover); }
+.sheet-body { overflow: auto; padding: 12px 16px 16px; }
+.sheet-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13.5px; color: var(--text-2); margin-bottom: 10px; }
+.sheet-meta a { color: var(--blue-text); display: inline-flex; gap: 6px; align-items: center; font-weight: 600; }
+.sheet-pick { display: inline-flex; gap: 4px; }
+.sheet-pick button { height: 28px; min-width: 28px; padding: 0 10px; border-radius: 14px; background: var(--tile); font-size: 13px; }
+.sheet-pick button[aria-pressed="true"] { background: var(--blue-soft); color: var(--blue-text); font-weight: 600; }
+table.nsheet { border-collapse: collapse; min-width: 720px; width: 100%; font-size: 13.5px; }
+table.nsheet th, table.nsheet td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: center; }
+table.nsheet thead th { position: sticky; top: -12px; background: var(--sheet-solid); font-weight: 600; vertical-align: bottom; }
+table.nsheet thead th .sub { display: block; font-weight: 400; color: var(--text-2); font-size: 12px; white-space: nowrap; }
+table.nsheet tbody th { text-align: left; font-weight: 400; }
+table.nsheet tbody th.sheet-item { padding-left: 22px; }
+table.nsheet tr.grp th, table.nsheet tr.grp td { background: var(--tile); font-weight: 600; }
+table.nsheet .r { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--text-2); }
+table.nsheet td.na { color: var(--text-2); }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* Phone: plan on top, the sidebar becomes a sheet underneath */

@@ -281,6 +281,7 @@ function ladderView(asset) {
   }
   tiles.push(h('button', {type: 'button', class: 'tile', onclick: () => showOnPlan(asset)}, icon('pin'), t('act.show')));
   if (status !== 'INSPECTING' && A.site) tiles.push(h('a', {class: 'tile', href: reportUrl(A.site, rec), target: '_blank', rel: 'noopener'}, icon('file'), t('act.report')));
+  if (A.site) tiles.push(h('button', {type: 'button', class: 'tile', onclick: () => openSheet(asset)}, icon('search'), t('act.sheet')));
 
   const items = rec.checklist || {};
   const groups = (A.checklist.length ? A.checklist.map(g => g.key) : GROUPS).filter(k => status === 'INSPECTING' || (items[k] && items[k] !== 'N_A'));
@@ -301,6 +302,55 @@ function ladderView(asset) {
 
   return [back, h('div', {class: 'detail'}, head, verdict, photo, h('div', {class: 'tiles'}, tiles), over,
     rows.length ? h('div', {class: 'block'}, h('h3', {}, t('looked')), h('ul', {class: 'rows'}, rows)) : null)];
+}
+// Full inspection sheet, as on the old ladder page: every checklist group and item, one column per round,
+// five rounds per sheet (the paper form's columns), and the take-out proposal when a round flagged the ladder.
+const SHEET_COLS = 5;
+const SHEET = {asset: null, detail: null, n: null};
+function sheetCell(rec, key) {
+  if (!rec) return h('td', {});
+  const r = (rec.checklist || {})[key];
+  if (!r) return h('td', {class: 'na'}, '–');
+  if (r === 'N_A') return h('td', {class: 'na'}, t('res.N_A'));
+  const known = RES_ICON[r];
+  return h('td', {}, h('span', {class: `r r-${known ? r : 'UNKNOWN'}`}, icon(known ? RES_ICON[r] : 'alert'), t(known ? `res.${r}` : 'res.UNKNOWN')));
+}
+async function openSheet(asset) {
+  lastFocus = document.activeElement;
+  Object.assign(SHEET, {asset, detail: null, n: null});
+  $('s-title').textContent = `${ladderName(asset)} · ${t('sheet.title')}`;
+  $('sheet').hidden = false; $('s-done').focus();
+  renderSheet();
+  const detail = await getJSON(`/api/sites/${enc(A.site)}/ladders/${enc(asset)}`).catch(() => false);
+  if (SHEET.asset === asset) { SHEET.detail = detail; renderSheet(); }
+}
+function closeSheet() { $('sheet').hidden = true; SHEET.asset = null; if (lastFocus) lastFocus.focus(); }
+function renderSheet() {
+  const body = $('s-body'), d = SHEET.detail;
+  if (d === null) { body.replaceChildren(h('p', {class: 'muted'}, t('mode.loading'))); return; }
+  if (!d || !d.sheets.length) { body.replaceChildren(h('p', {class: 'muted'}, t('err.ladder'))); return; }
+  const n = SHEET.n && SHEET.n <= d.sheets.length ? SHEET.n : d.sheets.length, sheet = d.sheets[n - 1];
+  const cols = d.inspections.slice(sheet.first - 1, sheet.last);
+  const padded = [...cols, ...Array(SHEET_COLS - cols.length).fill(null)];
+  const de = LANG === 'de';
+  const colHead = (r, i) => {
+    const rm = r && A.rounds.find(x => x.id === r.mission_id);
+    return h('th', {scope: 'col'}, String(sheet.first + i),
+      r ? h('span', {class: 'sub'}, rm ? `${dayLabel(startOf(rm))}, ${clock(startOf(rm))}` : r.mission_id) : null);
+  };
+  const rows = [];
+  for (const g of A.checklist) {
+    rows.push(h('tr', {class: 'grp'}, h('th', {scope: 'row'}, de ? g.de : `${g.de.split('.')[0]}. ${g.en}`), padded.map(r => sheetCell(r, g.key))));
+    for (const it of g.items) rows.push(h('tr', {}, h('th', {scope: 'row', class: 'sheet-item'}, de ? it.de : it.en), padded.map(r => sheetCell(r, it.key))));
+  }
+  rows.push(h('tr', {class: 'grp'}, h('th', {scope: 'row'}, t('sheet.result')), padded.map(r => h('td', {},
+    r && r.status === 'FLAGGED' ? h('span', {class: 'r r-DEFECT'}, icon('ban'), t('sheet.proposal')) : null))));
+  const pick = d.sheets.length > 1 ? h('span', {class: 'sheet-pick'}, d.sheets.map(s => h('button', {type: 'button', 'aria-pressed': String(s.sheet === n),
+    onclick: () => { SHEET.n = s.sheet; renderSheet(); }}, String(s.sheet)))) : null;
+  body.replaceChildren(
+    h('div', {class: 'sheet-meta'}, h('span', {}, t('sheet.of', {n, a: sheet.first, b: sheet.first + SHEET_COLS - 1})), pick,
+      h('span', {}, t('sheet.release')), h('a', {href: sheet.url, target: '_blank', rel: 'noopener'}, icon('file'), t('sheet.pdf'))),
+    h('table', {class: 'nsheet'}, h('thead', {}, h('tr', {}, h('th', {scope: 'col'}, t('sheet.item')), padded.map(colHead))), h('tbody', {}, rows)));
 }
 async function loadLadderDetail(asset) {
   if (!A.site) return;

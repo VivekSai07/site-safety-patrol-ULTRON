@@ -194,6 +194,8 @@ function initChrome() {
   $('z-out').addEventListener('click', () => zoomBy(1 / 1.3));
   $('z-fit').addEventListener('click', () => { Z.key = ''; draw(); });
   $('v-done').addEventListener('click', closeView);
+  $('s-done').addEventListener('click', closeSheet);
+  $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
   addEventListener('keydown', e => {
     if (e.target.closest && e.target.closest('input, select, textarea')) return;
     if (A.tool === 'line' && A.drawing) {
@@ -201,7 +203,8 @@ function initChrome() {
       if (e.key === 'Backspace') { e.preventDefault(); A.drawing.pop(); draw(); return; }
     }
     if (e.key !== 'Escape') return;
-    if (!$('viewer').hidden) closeView();
+    if (!$('sheet').hidden) closeSheet();
+    else if (!$('viewer').hidden) closeView();
     else if (A.tool) setTool(null);
     else if (fullMap()) { document.body.classList.remove('full-map'); Z.key = ''; render(); }
     else if (A.view.ladder) nav({ladder: null});
