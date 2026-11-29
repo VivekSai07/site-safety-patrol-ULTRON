@@ -198,7 +198,6 @@ def overlay_png(run_dir, out_png, map_yaml=None, scale=60):
     trajectories: truth (blue), SLAM (orange), odometry only (red)."""
     from PIL import Image, ImageDraw
 
-
     run_dir = Path(run_dir)
     start = tuple(json.loads((run_dir / "sim" / "run_meta.json").read_text())["start_pose_world"])
     truth = read_csv(run_dir / "sim" / "ground_truth.csv")

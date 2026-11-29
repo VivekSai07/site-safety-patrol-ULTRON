@@ -16,8 +16,8 @@
 
 ```bash
 pip install -e '.[sim,dashboard,autonomy,protocol]'
-uvx ruff check src scripts tests adapters ros2_ws     # lint (config in pyproject.toml)
-uvx ruff format src scripts tests adapters ros2_ws    # format
+uvx ruff check .                                       # lint (config in pyproject.toml)
+uvx ruff format .                                      # format
 PYTHONPATH=src python3 -m unittest discover -s tests  # tests
 ```
 

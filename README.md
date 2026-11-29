@@ -187,7 +187,7 @@ Documents: [pipeline](docs/PIPELINE.md) · [hardware readiness](docs/HARDWARE_RE
 ```bash
 pip install -e '.[sim,dashboard,autonomy,protocol]'
 python -m unittest discover -s tests
-uvx ruff check src scripts tests adapters ros2_ws && uvx ruff format --check src scripts tests adapters ros2_ws
+uvx ruff check . && uvx ruff format --check .
 ```
 
 767 tests; CI runs them on Python 3.10 and 3.12. They need no GPU, no ROS and no network: detectors, vision models and Nav2 are replaced by stand-ins, so passing tests say the logic holds, not that a model sees correctly. `MUJOCO_GL=egl ULTRON_RENDER_TESTS=1` adds the camera-rendered simulation tests.
