@@ -1,0 +1,436 @@
+#!/usr/bin/env bash
+# Drive the patrol on the B2's computer from this laptop.
+#
+#   scripts/robot                 the control panel: state of the robot and every action on one screen
+#
+#   scripts/robot key             install this laptop's SSH key on the robot (asks its password once)
+#   scripts/robot connect         open the shared SSH connection (kept 8 h, reused by every command)
+#   scripts/robot doctor          this laptop: route to the robot, internet, key, ports
+#   scripts/robot up [patrol|online] [--detector yolo|vlm] [--cpu] [--rebuild] [--no-open]
+#                                 copy this working tree, start dashboard + pipeline + relay in
+#                                 containers on the robot, tunnel the dashboard to this laptop
+#   scripts/robot status | brief  what is running (brief: one screen, no logs)
+#   scripts/robot logs [-f] [dashboard|pipeline|relay]
+#   scripts/robot finish          end the survey: the pipeline inspects what it found, then exits
+#   scripts/robot down            stop and remove our containers
+#   scripts/robot check           are camera frames reaching the relay container? (per DDS setting)
+#   scripts/robot survey          read-only report of the robot's computer: memory, containers, processes
+#   scripts/robot kill [--force] PID...       stop host processes there (refuses drivers/system)
+#   scripts/robot stop-container NAME...      docker stop other containers there
+#   scripts/robot fetch           copy missions, object maps and the dashboard database to runs/robot/
+#   scripts/robot open | sync | disconnect
+#   scripts/robot ssh [COMMAND...]            a shell (or one command) on the robot, same connection
+#
+# Settings and the OpenAI key: deploy/robot/robot.env (git-ignored; start from robot.env.example).
+# The key is sent over SSH at every start and is never written to the robot's disk.
+# Several people (and Claude Code) can run this at the same time: every command is its own short
+# SSH session over the shared connection, the state lives on the robot, and starts/stops take a lock.
+# Perception only: nothing this starts can send a goal or a velocity to the robot (compose.yaml).
+set -eo pipefail
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONF="$REPO/deploy/robot/robot.env"
+TUNNEL_FILE="$REPO/deploy/robot/.tunnel"   # "LOCAL_PORT REMOTE_PORT" of the forward we set up
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+    BOLD=$'\033[1m'; DIM=$'\033[2m'; RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'; BLUE=$'\033[36m'; OFF=$'\033[0m'
+else
+    BOLD=''; DIM=''; RED=''; GREEN=''; YELLOW=''; BLUE=''; OFF=''
+fi
+die()  { printf '%sERROR:%s %s\n' "$RED" "$OFF" "$*" >&2; exit 1; }
+say()  { printf '%s\n' "$*"; }
+note() { printf '%s%s%s\n' "$DIM" "$*" "$OFF"; }
+
+conf() {  # conf NAME [DEFAULT]: the last NAME=value line of robot.env, quotes stripped
+    local value
+    value=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | tail -1)
+    value="${value%\"}"; value="${value#\"}"; value="${value%\'}"; value="${value#\'}"
+    printf '%s' "${value:-${2:-}}"
+}
+
+case "${1:-}" in -h|--help|help) sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;; esac
+
+if [ ! -f "$CONF" ]; then
+    cp "$REPO/deploy/robot/robot.env.example" "$CONF"
+    die "created $CONF from the example: set OPENAI_API_KEY in it (and ROBOT_SSH if not 'b2'), then run this again"
+fi
+ROBOT_SSH="$(conf ROBOT_SSH b2)"
+ROBOT_DIR="$(conf ROBOT_DIR ultron-robot)"
+case "$ROBOT_DIR" in *[!A-Za-z0-9_./-]*|/|'') die "ROBOT_DIR may only contain letters, digits, . _ - /" ;; esac
+WANT_LOCAL_PORT="$(conf LOCAL_PORT 8010)"
+ACTOR="${ROBOT_ACTOR:-$(id -un)}"   # who shows up in the robot-side journal
+REMOTE_SH="$ROBOT_DIR/app/deploy/robot/remote.sh"
+KEY="$HOME/.ssh/ultron_b2"
+
+mkdir -p "$HOME/.ssh"
+SSH=(ssh -o ControlMaster=auto -o "ControlPath=$HOME/.ssh/ultron-robot-%C" -o ControlPersist=8h
+     -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -o ConnectTimeout=10)
+# shellcheck disable=SC2206
+EXTRA=($(conf ROBOT_SSH_OPTIONS))   # e.g. -p 2222 -i /Users/me/.ssh/robot_key
+[ ${#EXTRA[@]} -gt 0 ] && SSH+=("${EXTRA[@]}")
+
+connected() { "${SSH[@]}" -O check "$ROBOT_SSH" >/dev/null 2>&1; }
+
+port_free() {  # a local TCP port nobody listens on
+    python3 -c 'import socket, sys
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try: s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError: sys.exit(1)' "$1"
+}
+
+connect() {
+    connected && return 0
+    local batch=()
+    [ -t 0 ] || batch=(-o BatchMode=yes)   # no terminal: fail instead of waiting for a password
+    say "Connecting to $ROBOT_SSH ..."
+    if ! "${SSH[@]}" ${batch[@]+"${batch[@]}"} -fN "$ROBOT_SSH" </dev/null; then
+        say "Could not connect. Check with: scripts/robot doctor"
+        [ -t 0 ] || say "No terminal here to ask for a password: run  scripts/robot key  once in your own terminal (installs the SSH key), then every command works without one."
+        exit 1
+    fi
+    connected || die "SSH connected but the shared connection is not there (ControlMaster unsupported?)"
+    rm -f "$TUNNEL_FILE"   # a new connection has no forwards yet
+}
+
+rsh() { "${SSH[@]}" "$ROBOT_SSH" "$@"; }
+
+remote() {  # remote ARGS...: run deploy/robot/remote.sh on the robot, with a terminal when we have one
+    local quoted="" arg tty=()
+    for arg in "$@"; do quoted="$quoted $(printf '%q' "$arg")"; done
+    [ -t 0 ] && [ -t 1 ] && tty=(-t)
+    "${SSH[@]}" ${tty[@]+"${tty[@]}"} "$ROBOT_SSH" "ULTRON_ACTOR=$(printf '%q' "$ACTOR") bash $REMOTE_SH$quoted"
+}
+
+brief() { rsh "bash $REMOTE_SH brief" 2>/dev/null </dev/null; }
+
+tunnel() {  # forward a free local port to the dashboard's port on the robot; prints nothing, sets URL
+    local remote_port local_port old_local old_remote
+    remote_port=$(brief | sed -n 's/^dash_port=//p')
+    [ -n "$remote_port" ] || die "the robot does not report a dashboard port (scripts/robot status)"
+    if [ -f "$TUNNEL_FILE" ]; then
+        read -r old_local old_remote < "$TUNNEL_FILE" || true
+        if [ "$old_remote" = "$remote_port" ] && curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$old_local/api/sites"; then
+            URL="http://127.0.0.1:$old_local"; return 0   # still good
+        fi
+        [ -n "$old_local" ] && "${SSH[@]}" -O cancel -L "$old_local:127.0.0.1:$old_remote" "$ROBOT_SSH" >/dev/null 2>&1 || true
+        rm -f "$TUNNEL_FILE"
+    fi
+    local_port="$WANT_LOCAL_PORT"
+    while ! port_free "$local_port"; do   # something stale of ours or theirs holds it: take the next one
+        local_port=$((local_port + 1))
+        [ "$local_port" -le $((WANT_LOCAL_PORT + 20)) ] || die "no free local port between $WANT_LOCAL_PORT and $((WANT_LOCAL_PORT + 20))"
+    done
+    [ "$local_port" = "$WANT_LOCAL_PORT" ] || note "local port $WANT_LOCAL_PORT is in use on this laptop; using $local_port"
+    "${SSH[@]}" -O forward -L "$local_port:127.0.0.1:$remote_port" "$ROBOT_SSH" >/dev/null \
+        || die "could not forward local port $local_port to the robot's $remote_port"
+    echo "$local_port $remote_port" > "$TUNNEL_FILE"
+    URL="http://127.0.0.1:$local_port"
+}
+
+sync_code() {
+    local version
+    version="$(git -C "$REPO" describe --always --dirty 2>/dev/null || echo unknown) $(git -C "$REPO" branch --show-current 2>/dev/null) $(date '+%Y-%m-%d %H:%M:%S') by $ACTOR"
+    say "Copying the working tree to $ROBOT_SSH:$ROBOT_DIR/app ..."
+    # tracked and new files of the folders the robot needs; deleted-but-tracked files are skipped
+    (cd "$REPO" && git ls-files -z -co --exclude-standard -- src scripts config deploy pyproject.toml \
+        | while IFS= read -r -d '' file; do [ -f "$file" ] && printf '%s\0' "$file"; done \
+        | COPYFILE_DISABLE=1 tar --no-xattrs -czf - --null -T -) \
+    | rsh "set -e; d=$ROBOT_DIR; mkdir -p \$d/app; rm -rf \$d/app.new; mkdir \$d/app.new
+           tar -xzf - -C \$d/app.new
+           printf '%s\n' '$version' > \$d/app.new/DEPLOYED
+           # in place: running containers have this folder mounted, so it must not be replaced
+           if command -v rsync >/dev/null; then rsync -a --delete \$d/app.new/ \$d/app/
+           else find \$d/app -mindepth 1 -delete; cp -a \$d/app.new/. \$d/app/; fi
+           rm -rf \$d/app.new; test -f \$d/app/deploy/robot/remote.sh"
+}
+
+settings_lines() {  # what a start sends to the robot on stdin: robot.env minus laptop-only lines, plus the key
+    local key
+    key="$(conf OPENAI_API_KEY)"
+    [ -n "$key" ] || key="${OPENAI_API_KEY:-}"
+    if [ -z "$key" ] && [ -f "$REPO/.env" ]; then
+        key=$(sed -n -e 's/^\(export \)\{0,1\}OPENAI_API_KEY=//p' -e 's/^\(export \)\{0,1\}OpenAI_API=//p' "$REPO/.env" | head -1)
+        key="${key%\"}"; key="${key#\"}"; key="${key%\'}"; key="${key#\'}"
+    fi
+    [ -n "$key" ] || die "no OpenAI key: set OPENAI_API_KEY in $CONF"
+    grep -vE '^(ROBOT_SSH|ROBOT_SSH_OPTIONS|ROBOT_DIR|LOCAL_PORT|OPENAI_API_KEY)=|^[[:space:]]*(#|$)' "$CONF" || true
+    printf 'OPENAI_API_KEY=%s\n' "$key"
+    local line
+    for line in "$@"; do printf '%s\n' "$line"; done   # overrides from the command line come last
+}
+
+ready() {  # copy the code if the robot has none yet
+    connect
+    rsh "test -f $REMOTE_SH" 2>/dev/null </dev/null || sync_code
+}
+
+wait_dashboard() {
+    local i
+    for i in $(seq 30); do
+        curl -fs -o /dev/null --max-time 3 "$URL/api/sites" && return 0
+        sleep 1
+    done
+    return 1
+}
+
+open_dashboard() {
+    tunnel
+    wait_dashboard || die "the dashboard does not answer at $URL through the tunnel (scripts/robot status)"
+    say "Dashboard: ${BOLD}$URL${OFF}"
+    [ "${NO_OPEN:-0}" = 1 ] && return 0
+    if command -v open >/dev/null; then open "$URL"; elif command -v xdg-open >/dev/null; then xdg-open "$URL" >/dev/null 2>&1 || true; fi
+}
+
+cmd_up() {
+    local pass=() over=() detector=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            patrol|online) over+=("ULTRON_MODE=$1") ;;
+            --detector) detector="${2:?--detector needs yolo or vlm}"; over+=("ULTRON_DETECTOR=$detector"); shift ;;
+            --no-open) NO_OPEN=1 ;;
+            --cpu|--gpu|--rebuild) pass+=("$1") ;;
+            *) die "up: unknown option '$1' (scripts/robot help)" ;;
+        esac
+        shift
+    done
+    local lines
+    lines="$(settings_lines ${over[@]+"${over[@]}"})"   # fails here, before anything is touched, without a key
+    connect; sync_code
+    local quoted="" arg
+    for arg in ${pass[@]+"${pass[@]}"}; do quoted="$quoted $(printf '%q' "$arg")"; done
+    printf '%s\n' "$lines" | "${SSH[@]}" "$ROBOT_SSH" "ULTRON_ACTOR=$(printf '%q' "$ACTOR") bash $REMOTE_SH up$quoted"
+    open_dashboard
+    say
+    say "${GREEN}Running.${OFF} The robot is driven by its operator; this only watches."
+    note "  scripts/robot                     the control panel"
+    note "  scripts/robot logs -f pipeline    what the patrol sees"
+    note "  scripts/robot finish              end the survey and inspect what was found"
+}
+
+cmd_key() {
+    [ -f "$KEY.pub" ] || ssh-keygen -q -t ed25519 -N "" -C "ultron-b2-control" -f "$KEY"
+    say "Installing $KEY.pub on $ROBOT_SSH (asks for the robot account's password once) ..."
+    ssh-copy-id -i "$KEY.pub" ${EXTRA[@]+"${EXTRA[@]}"} "$ROBOT_SSH"
+    "${SSH[@]}" -o BatchMode=yes "$ROBOT_SSH" true </dev/null && say "${GREEN}Key works:${OFF} no password needed from now on."
+}
+
+cmd_doctor() {
+    local host port ok=0
+    host=$(ssh -G ${EXTRA[@]+"${EXTRA[@]}"} "$ROBOT_SSH" 2>/dev/null | sed -n 's/^hostname //p')
+    port=$(ssh -G ${EXTRA[@]+"${EXTRA[@]}"} "$ROBOT_SSH" 2>/dev/null | sed -n 's/^port //p')
+    say "${BOLD}Robot${OFF}  $ROBOT_SSH -> $host port $port"
+    if command -v route >/dev/null && [ "$(uname)" = Darwin ]; then
+        say "  route to it:   $(route -n get "$host" 2>/dev/null | sed -n 's/^ *interface: //p') (gateway $(route -n get "$host" 2>/dev/null | sed -n 's/^ *gateway: //p'))"
+        say "  default route: $(route -n get default 2>/dev/null | sed -n 's/^ *interface: //p')"
+    fi
+    if python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=4)' "$host" "$port" 2>/dev/null; then
+        say "  SSH port:      ${GREEN}reachable${OFF}"
+    else
+        say "  SSH port:      ${RED}not reachable${OFF} (not on the robot's network / WiFi?)"; ok=1
+    fi
+    if connected; then say "  connection:    ${GREEN}open${OFF} (shared, reused by every command)"
+    else say "  connection:    ${YELLOW}not open${OFF} (scripts/robot connect)"; fi
+    if [ -f "$KEY" ]; then say "  key:           $KEY"; else say "  key:           ${YELLOW}none${OFF} (scripts/robot key)"; fi
+    say "${BOLD}This laptop${OFF}"
+    if curl -fs -o /dev/null --max-time 6 https://api.anthropic.com/ 2>/dev/null || [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 6 https://api.anthropic.com/ 2>/dev/null)" != 000 ]; then
+        say "  internet:      ${GREEN}yes${OFF} (Claude Code keeps working)"
+    else
+        say "  internet:      ${RED}no${OFF}: on the robot's WiFi without another uplink Claude Code cannot help"; ok=1
+    fi
+    if port_free "$WANT_LOCAL_PORT"; then say "  port $WANT_LOCAL_PORT:     free"
+    elif [ -f "$TUNNEL_FILE" ]; then say "  port $WANT_LOCAL_PORT:     ours (dashboard tunnel)"
+    else say "  port $WANT_LOCAL_PORT:     ${YELLOW}in use${OFF} by something else; the tunnel will take the next free one"; fi
+    grep -q '^OPENAI_API_KEY=..*' "$CONF" && say "  OpenAI key:    set in robot.env" || say "  OpenAI key:    ${YELLOW}empty${OFF} in $CONF"
+    return $ok
+}
+
+# ---------------------------------------------------------------- control panel
+robot_address() { ssh -G ${EXTRA[@]+"${EXTRA[@]}"} "$ROBOT_SSH" 2>/dev/null | awk '$1 == "hostname" {h = $2} $1 == "port" {p = $2} END {print h, p}'; }
+
+reachable() {  # does the robot's SSH port answer? (2 s at most: it is on the local network or not there)
+    # shellcheck disable=SC2046
+    python3 -c 'import socket, sys; socket.create_connection((sys.argv[1], int(sys.argv[2])), timeout=2)' $(robot_address) 2>/dev/null
+}
+
+quiet_connect() {  # open the shared connection if the key already works; never asks for anything
+    "${SSH[@]}" -o BatchMode=yes -fN "$ROBOT_SSH" </dev/null >/dev/null 2>&1 && connected && rm -f "$TUNNEL_FILE"
+}
+
+have_key() { grep -q '^OPENAI_API_KEY=..*' "$CONF" || [ -n "${OPENAI_API_KEY:-}" ]; }
+
+field() { printf '%s\n' "$STATE_TEXT" | sed -n "s/^$1=//p" | head -1; }
+
+dot() {  # dot STATE: a coloured word for a container state
+    case "$1" in
+        running) printf '%s● running%s ' "$GREEN" "$OFF" ;;
+        exited)  printf '%s● finished%s' "$YELLOW" "$OFF" ;;
+        absent|'') printf '%s○ off%s     ' "$DIM" "$OFF" ;;
+        *) printf '%s● %s%s' "$RED" "$1" "$OFF" ;;
+    esac
+}
+
+gather() {  # everything slow (network) happens here, before the screen is touched
+    STATE_TEXT=""
+    if connected; then LINK=connected
+    elif ! reachable; then LINK=away
+    elif quiet_connect; then LINK=connected
+    else LINK=locked; fi
+    [ "$LINK" = connected ] && STATE_TEXT="$(brief || true)"
+    # the one thing to do now: colour and text
+    if ! have_key; then
+        NEXT_COLOR="$RED"; NEXT_TEXT="Put the OpenAI key into deploy/robot/robot.env"
+    elif [ "$LINK" = away ]; then
+        NEXT_COLOR="$YELLOW"; NEXT_TEXT="Join the robot's WiFi. This screen notices by itself."
+    elif [ "$LINK" = locked ]; then
+        NEXT_COLOR="$YELLOW"; NEXT_TEXT="Press  k  and type the robot's password (only once, ever)."
+    elif [ -n "$(field busy)" ]; then
+        NEXT_COLOR="$YELLOW"; NEXT_TEXT="Wait: $(field busy)"
+    elif [ "$(field pipeline)" = running ] && [ "$(field relay)" = running ]; then
+        case "$(field relay_line)" in
+            *"sent "[1-9]*) NEXT_COLOR="$GREEN"; NEXT_TEXT="Running. Press  b  for the dashboard. Walk over? Press  f" ;;
+            *"no camera frames"*) NEXT_COLOR="$RED"; NEXT_TEXT="No camera: ask the operator to start the sensor drivers ( c  shows them)" ;;
+            *) NEXT_COLOR="$YELLOW"; NEXT_TEXT="Starting up: waiting for the first camera frames." ;;
+        esac
+    elif [ "$(field pipeline)" = running ]; then
+        NEXT_COLOR="$YELLOW"; NEXT_TEXT="Inspecting what was found. Wait ( l  shows the progress)."
+    elif [ "$(field pipeline)" = exited ]; then
+        NEXT_COLOR="$GREEN"; NEXT_TEXT="Mission done. Press  g  for the results,  p  or  o  for the next one."
+    else
+        NEXT_COLOR="$GREEN"; NEXT_TEXT="Press  p  to start a patrol (the very first start downloads ~20 min)."
+    fi
+}
+
+row() {  # row KEY NAME DESCRIPTION [on|off]: one action line
+    local key="$BOLD$BLUE" text=""
+    [ "${4:-on}" = off ] && { key="$DIM"; text="$DIM"; }
+    printf '     %s%s%s    %s%-17s %s%s\n' "$key" "$1" "$OFF" "$text" "$2" "$3" "$OFF"
+}
+
+render() {  # prints from what gather() found: no network, so the screen changes at once
+    local on=on link mission
+    [ "$LINK" = connected ] || on=off
+    clear
+    printf '\n  %sULTRON · B2 CONTROL PANEL%s                              %s%s · you are %s%s\n\n' "$BOLD" "$OFF" "$DIM" "$(date +%H:%M:%S)" "$ACTOR" "$OFF"
+    printf '  %s%s\033[7m  NEXT ▶  %-70s%s\n\n' "$BOLD" "$NEXT_COLOR" "$NEXT_TEXT" "$OFF"
+
+    case "$LINK" in
+        connected) printf '  ROBOT        %s%s · connected%s\n' "$GREEN" "$ROBOT_SSH" "$OFF" ;;
+        locked)    printf '  ROBOT        %s%s · reachable, no access yet%s\n' "$YELLOW" "$ROBOT_SSH" "$OFF" ;;
+        checking)  printf '  ROBOT        %s%s · checking ...%s\n' "$DIM" "$ROBOT_SSH" "$OFF" ;;
+        *)         printf '  ROBOT        %s%s · not reachable%s\n' "$RED" "$ROBOT_SSH" "$OFF" ;;
+    esac
+    if have_key; then printf '  OPENAI KEY   %sset%s\n' "$GREEN" "$OFF"; else printf '  OPENAI KEY   %smissing%s\n' "$RED" "$OFF"; fi
+    if [ -n "$STATE_TEXT" ]; then
+        mission="$(field mission)"
+        link="${DIM}press b${OFF}"
+        [ -f "$TUNNEL_FILE" ] && link="http://127.0.0.1:$(cut -d' ' -f1 "$TUNNEL_FILE")"
+        printf '  MISSION      %s%s%s   ·   mode %s%s%s   ·   detector %s   ·   %s image\n' "$BOLD" "${mission:-none}" "$OFF" "$BOLD" "$(field mode)" "$OFF" "$(field detector)" "$(field variant)"
+        printf '  CONTAINERS   dashboard %s   pipeline %s   relay %s\n' "$(dot "$(field dashboard)")" "$(dot "$(field pipeline)")" "$(dot "$(field relay)")"
+        printf '  RELAY SAYS   %s%s%s\n' "$DIM" "$(field relay_line | sed 's/^\[[A-Z]*\] \[[0-9.]*\] \[[a-z_]*\]: //')" "$OFF"
+        printf '  DASHBOARD    %s\n' "$link"
+        printf '  LAST ACTION  %s%s%s\n' "$DIM" "$(field journal)" "$OFF"
+    fi
+
+    printf '\n  %sSTART / STOP%s   %sthe operator drives the robot; this only watches%s\n' "$BOLD" "$OFF" "$DIM" "$OFF"
+    row p "start PATROL"   "survey while walking, inspect afterwards" $on
+    row o "start ONLINE"   "read each object while still walking" $on
+    row f "finish survey"  "walk is over: inspect what was found" $on
+    row x "STOP"           "stop everything of ours on the robot" $on
+
+    printf '\n  %sLOOK%s\n' "$BOLD" "$OFF"
+    row b "dashboard"      "open it in the browser" $on
+    row s "status"         "containers and their last log lines" $on
+    row l "pipeline log"   "what the patrol sees, live   (r relay log, d dashboard log)" $on
+    row c "sensor check"   "is the camera reaching us?" $on
+    row m "machine survey" "who uses memory and CPU on the robot" $on
+    row g "get results"    "copy missions and reports to this Mac" $on
+
+    printf '\n  %sSETUP%s\n' "$BOLD" "$OFF"
+    row k "SSH key"        "install it on the robot (once; asks the robot's password)"
+    row D "doctor"         "network, key and ports of this Mac"
+
+    printf '\n  %sLOCKED%s\n' "$BOLD" "$OFF"
+    row e "explore"        "robot drives itself: simulation only, not on this robot" off
+
+    printf '\n     %sq%s    quit              %snothing on the robot stops · screen refreshes by itself%s\n' "$BOLD$BLUE" "$OFF" "$DIM" "$OFF"
+}
+
+confirm() {  # confirm QUESTION: y continues
+    local answer
+    printf '\n  %s%s%s [y/N] ' "$YELLOW" "$1" "$OFF"
+    read -rsn1 answer || true; printf '%s\n' "$answer"
+    [ "$answer" = y ] || [ "$answer" = Y ]
+}
+
+run() {  # run COMMAND...: one action of the panel, as its own process; its failure does not end the panel
+    printf '\n%s$ scripts/robot %s%s\n' "$DIM" "$*" "$OFF"
+    ( trap 'exit 130' INT; "$0" "$@" ) || true
+    printf '\n%s— press any key to return to the panel —%s' "$DIM" "$OFF"
+    read -rsn1 _ || true
+}
+
+need_robot() {  # keys that act on the robot do nothing while it is away
+    [ "$LINK" = connected ] && return 0
+    printf '\n  %sNot connected to the robot yet: see NEXT at the top.%s\n' "$YELLOW" "$OFF"; sleep 1; return 1
+}
+
+panel() {
+    [ -t 0 ] && [ -t 1 ] || die "the control panel needs a terminal; use the subcommands (scripts/robot help)"
+    local key busy mode
+    trap 'printf "\n"; exit 0' INT
+    LINK=checking; STATE_TEXT=""; NEXT_COLOR="$DIM"; NEXT_TEXT="Checking the robot ..."
+    render   # the whole screen at once, before the first network check
+    while :; do
+        gather
+        render
+        key=""; read -rsn1 -t 5 key || true
+        [ -n "$key" ] || continue
+        busy=""; [ "$(field pipeline)" = running ] && busy=1
+        trap '' INT   # Ctrl-C inside an action ends the action, not the panel
+        case "$key" in
+            p|o) mode=patrol; [ "$key" = o ] && mode=online
+                 if need_robot && { [ -z "$busy" ] || confirm "Mission $(field mission) is running. Restart as $mode? Its survey ends here."; }; then run up "$mode"; fi ;;
+            f) if need_robot && confirm "End the survey of $(field mission) and inspect what was found?"; then run finish; fi ;;
+            x) if need_robot && confirm "Stop the dashboard, pipeline and relay on the robot?"; then run down; fi ;;
+            s) need_robot && run status ;;
+            l) need_robot && run logs -f --tail 40 pipeline ;;
+            r) need_robot && run logs -f --tail 40 relay ;;
+            d) need_robot && run logs -f --tail 40 dashboard ;;
+            c) need_robot && run check ;;
+            m) need_robot && run survey ;;
+            b) need_robot && run open ;;
+            g) need_robot && run fetch ;;
+            D) run doctor ;;
+            t) run connect ;;
+            k) run key ;;
+            e) printf '\n  %sExplore is simulation only.%s Team decision (2026-11-29): the robot does not drive by itself at this\n  event, because there was not enough time with it to pass the supervised checklist in\n  docs/FIRST_MOTION.md (which proves that the controller takes over). Use p or o while the operator drives.\n' "$YELLOW" "$OFF"
+               printf '\n%s— press any key —%s' "$DIM" "$OFF"; read -rsn1 _ || true ;;
+            q) printf '\n'; exit 0 ;;
+        esac
+        trap 'printf "\n"; exit 0' INT
+    done
+}
+
+command="${1:-panel}"; [ $# -gt 0 ] && shift
+case "$command" in
+    panel)      panel ;;
+    key)        cmd_key ;;
+    doctor)     cmd_doctor ;;
+    connect)    connect; say "${GREEN}Connected${OFF} to $ROBOT_SSH." ;;
+    disconnect) "${SSH[@]}" -O exit "$ROBOT_SSH" 2>/dev/null || true; rm -f "$TUNNEL_FILE"
+                say "Disconnected (containers on the robot keep running; scripts/robot down stops them)." ;;
+    sync)       connect; sync_code; say "Copied. A running pipeline picks it up at the next: scripts/robot up" ;;
+    up)         cmd_up "$@" ;;
+    open)       connect; open_dashboard ;;
+    brief)      ready; brief ;;
+    status|finish|down|check|survey|kill|stop-container|logs)
+        ready; remote "$command" "$@" ;;
+    fetch)
+        connect
+        target="$REPO/runs/robot/$(date +%Y%m%d-%H%M%S)"; mkdir -p "$target"
+        rsh "cd $ROBOT_DIR/data && tar -czf - \$(ls -d missions sites dashboard.sqlite dashboard-media 2>/dev/null)" | tar -xzf - -C "$target"
+        say "Copied to $target"; ls "$target" ;;
+    ssh)
+        connect
+        if [ $# -eq 0 ]; then exec "${SSH[@]}" -t "$ROBOT_SSH"; else rsh "$@"; fi ;;
+    *) die "unknown command '$command' (scripts/robot help)" ;;
+esac

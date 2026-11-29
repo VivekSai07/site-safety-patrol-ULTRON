@@ -39,3 +39,6 @@ mobileclip*.ts
 .ua/
 # Recorded B2 rosbags and their downloads stay local (gigabytes)
 /rosbags/
+# scripts/robot settings: robot address and the OpenAI key
+/deploy/robot/robot.env
+/deploy/robot/.tunnel

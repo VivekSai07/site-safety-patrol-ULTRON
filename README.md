@@ -1,6 +1,8 @@
 # ULTRON · Site Safety Patrol
 
 > **Recording data on the real B2?** Follow [RECORD_ON_B2.md](RECORD_ON_B2.md).
+>
+> **Running the patrol on the B2 from a laptop?** `scripts/robot up`: see [docs/ROBOT_BRINGUP.md](docs/ROBOT_BRINGUP.md) (containers, perception only).
 
 ## Quick launch (demo)
 

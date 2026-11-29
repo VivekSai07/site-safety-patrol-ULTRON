@@ -1,0 +1,97 @@
+# The patrol on the B2's computer as three containers. Started by deploy/robot/remote.sh, which
+# scripts/robot runs over SSH; it exports every variable used here.
+#
+#   relay ──TCP 127.0.0.1:RELAY_PORT──▶ pipeline ──HTTP 127.0.0.1:DASH_PORT──▶ dashboard
+#
+# Perception only. The relay subscribes; the pipeline runs with --navigator passive, the dashboard
+# without --goals and without its ROS bridge, and scripts/b2_motion_bridge.py is not started:
+# nothing here can send a goal or a velocity to the robot.
+# Host networking: the relay needs the host's DDS traffic, and the dashboard stays on the host's
+# 127.0.0.1 (reached from the laptop through the SSH tunnel, not from the network).
+name: ultron
+
+x-app: &app
+  image: ${APP_IMAGE}
+  build:
+    context: ../..
+    dockerfile: deploy/robot/Dockerfile.app
+    network: host
+    args:
+      BASE_IMAGE: ${APP_BASE_IMAGE}
+      TORCH_SOURCE: ${APP_TORCH_SOURCE}
+    labels:
+      ultron.inputs: ${APP_INPUTS}
+  network_mode: host
+  init: true
+  working_dir: /data   # detector weights download here once and stay
+  volumes:
+    - ${APP_DIR}:/app:ro
+    - ${DATA_DIR}:/data
+  environment:
+    - HOME=/data/home
+    - YOLO_CONFIG_DIR=/data/home/ultralytics
+
+services:
+  dashboard:
+    <<: *app
+    command: >
+      python3 -m ultron.dashboard --port ${DASH_PORT}
+      --db /data/dashboard.sqlite --media /data/dashboard-media
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${DASH_PORT}/api/sites', timeout=3)"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 5s
+
+  pipeline:
+    <<: *app
+    runtime: ${APP_RUNTIME}
+    depends_on:
+      dashboard:
+        condition: service_healthy
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    environment:
+      - HOME=/data/home
+      - YOLO_CONFIG_DIR=/data/home/ultralytics
+      - ULTRON_ENV_FILE=/dev/null   # no .env in the container: what is not passed below comes from /app/config/vlm.env
+      # Passed through from the shell that runs `docker compose up`, only if set there. The key is
+      # never written to the robot's disk: scripts/robot sends it over SSH at every start.
+      - OPENAI_API_KEY
+      - OPENAI_BASE_URL
+      - ULTRON_VLM_MODEL
+      - ULTRON_TRIAGE_MODEL
+      - ULTRON_VLM_REASONING
+      - ULTRON_TRIAGE_REASONING
+      - ULTRON_TRIAGE_DETAIL
+      - ULTRON_DETECTOR_IMGSZ
+    command: >
+      python3 -m ultron.pipeline ${ULTRON_MODE} --source relay:${RELAY_PORT}
+      --detector ${ULTRON_DETECTOR} --interval 0 --navigator passive
+      --mission ${ULTRON_MISSION} --site ${ULTRON_SITE}
+      --dashboard http://127.0.0.1:${DASH_PORT}
+      --data /data/missions/${ULTRON_MISSION} --sites /data/sites
+      ${PIPELINE_ARGS}
+
+  relay:
+    image: ${RELAY_IMAGE}
+    build:
+      context: ../..
+      dockerfile: deploy/robot/Dockerfile.relay
+      network: host
+      labels:
+        ultron.inputs: ${RELAY_INPUTS}
+    network_mode: host
+    ipc: host    # Fast DDS shared memory with the drivers on the host
+    user: ${HOST_UID}:${HOST_GID}
+    init: true
+    depends_on:
+      - pipeline
+    volumes:
+      - ${APP_DIR}:/app:ro
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID}
+      RELAY_PORT: ${RELAY_PORT}
+      RELAY_ARGS: ${RELAY_ARGS}
+      ULTRON_DDS: ${ULTRON_DDS}

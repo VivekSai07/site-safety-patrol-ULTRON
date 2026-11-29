@@ -1,0 +1,15 @@
+# Relay image: ROS 2 Humble with what scripts/ros_relay.py and scripts/b2_check.py import
+# (rclpy, tf2_ros, sensor_msgs, numpy). Both RMW implementations are installed because the relay
+# picks at start whichever one actually receives camera frames from the host's drivers.
+# The code is bind-mounted at /app. Subscribes only: nothing in this image publishes or commands.
+FROM ros:humble-ros-base
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ros-humble-rmw-fastrtps-cpp ros-humble-rmw-cyclonedds-cpp \
+        ros-humble-tf2-ros ros-humble-sensor-msgs python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN bash -c "source /opt/ros/humble/setup.bash && python3 -c 'import rclpy, tf2_ros, sensor_msgs.msg, numpy; print(\"relay imports ok\")'"
+
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 HOME=/tmp ROS_LOG_DIR=/tmp/roslog
+ENTRYPOINT ["bash", "/app/deploy/robot/relay-entry.sh"]
