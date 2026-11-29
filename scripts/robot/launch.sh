@@ -60,11 +60,30 @@ EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_t
 run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \
     -p explore_command:="$EXPLORE"
 
-# 2. localisation and the map (map, auto)
+# 2. localisation and the map (map, auto). ULTRON_LOCALIZATION picks who publishes /odom, /scan, /map and
+#    TF map -> odom -> base_link: team_kiss (default: lidar_odometry.py + slam_toolbox below) or Om's ros2_ws
+#    stack through ultron_b2_bringup team_adapter.launch.py: om_mola | om_kiss | om_b2 (needs ros2_ws built;
+#    docs/b2_ros_stack/INTEGRATION_ADAPTERS.md). Exactly one backend runs.
 if [[ $MODE != manual ]]; then
-    run odometry python scripts/robot/lidar_odometry.py --cloud "${CLOUD_TOPIC:-/scan_cloud}"
-    run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$([[ $MODE == auto ]] && echo true || echo false)" \
-        cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL
+    LOCALIZATION=${ULTRON_LOCALIZATION:-team_kiss}
+    NAV=$([[ $MODE == auto ]] && echo true || echo false)
+    case $LOCALIZATION in
+    team_kiss)
+        run odometry python scripts/robot/lidar_odometry.py --cloud "${CLOUD_TOPIC:-/scan_cloud}"
+        run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$NAV" \
+            cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL
+        ;;
+    om_mola|om_kiss|om_b2)
+        if [[ -f $REPO/ros2_ws/install/setup.bash ]]; then
+            run odometry bash -c "source '$REPO/ros2_ws/install/setup.bash' && exec ros2 launch ultron_b2_bringup \
+                team_adapter.launch.py backend:=$LOCALIZATION cloud:=${CLOUD_TOPIC:-/scan_cloud} use_sim_time:=$SIMBOOL"
+            run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$NAV" slam:=false use_sim_time:=$SIMBOOL
+        else
+            log "ULTRON_LOCALIZATION=$LOCALIZATION needs $REPO/ros2_ws/install (colcon build): no localization, no map"
+        fi
+        ;;
+    *) log "ULTRON_LOCALIZATION must be team_kiss | om_mola | om_kiss | om_b2, not '$LOCALIZATION': no localization" ;;
+    esac
 fi
 
 # 3. motion: only in auto and only when asked for
