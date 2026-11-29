@@ -139,9 +139,7 @@ class LadderTracker:
             )
             near = [(d, c) for d, c in near if d <= self.radius]
             target = None
-            if len(near) == 1:
-                target = near[0][1]
-            elif len(near) >= 2 and near[0][0] <= self.ambiguity_ratio * near[1][0]:
+            if len(near) == 1 or (len(near) >= 2 and near[0][0] <= self.ambiguity_ratio * near[1][0]):
                 target = near[0][1]
             elif len(near) >= 2:
                 for _, c in near:

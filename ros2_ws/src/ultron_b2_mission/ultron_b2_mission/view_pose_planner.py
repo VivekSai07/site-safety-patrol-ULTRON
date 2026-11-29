@@ -54,10 +54,7 @@ class ViewPlannerConfig:
 def _angles(ladder_type, yaw, cfg):
     if yaw is None or not math.isfinite(yaw):
         return [math.radians(a) for a in cfg.unknown_yaw_angles], cfg.unknown_yaw_angles
-    if ladder_type in LEANING:
-        rel = (-90, -40, -140)
-    else:
-        rel = (-90, 90, 0, 180)
+    rel = (-90, -40, -140) if ladder_type in LEANING else (-90, 90, 0, 180)
     return [yaw + math.radians(a) for a in rel], rel
 
 
