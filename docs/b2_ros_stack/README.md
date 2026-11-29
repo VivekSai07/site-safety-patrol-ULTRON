@@ -6,6 +6,7 @@ with Foxglove / laptop RViz). **Plan only — no evidence, no hardware authority
 
 | File | Purpose |
 |---|---|
+| [INTEGRATION_ADAPTERS.md](INTEGRATION_ADAPTERS.md) | Selectors and contracts that plug this stack into the team runtime (localization, identity, detector, views, labels) |
 | [PLAN.md](PLAN.md) | Current state, architecture, frames/topics/domains, packages, OSS references, milestones, unknowns |
 | [FLEET_COMMON.md](FLEET_COMMON.md) | Rules every agent follows (branching, isolation, evidence) |
 | [AGENT_A.md](AGENT_A.md) | Foundation: workspace, interfaces, description, bringup, containers, CI |
