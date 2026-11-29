@@ -192,7 +192,7 @@ class DriveTest(Workspace):
             self.now[0] += 1.0
         self.assertEqual(dashboard.actions[:1], ["pause"])
         self.assertTrue(dashboard.posted, "view goals go out once the explorer is paused")
-        for stamp in range(4, 30):                # the views come in; the object is read; exploring again
+        for stamp in range(4, 60):                # the views (part close-ups too) come in; the object is read; exploring again
             self.step(online, stamp=float(stamp))
             self.now[0] += 1.0
             if "resume" in dashboard.actions:

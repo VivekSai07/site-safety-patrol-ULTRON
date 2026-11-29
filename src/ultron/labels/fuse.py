@@ -5,6 +5,8 @@ VALID, EXPIRED, MISSING, ILLEGIBLE = "VALID", "EXPIRED", "MISSING", "ILLEGIBLE"
 MIN_CONFIDENCE = 0.5
 FIELDS = ("inventar_nr", "hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen", "leiterlaenge_m")
 BARCODE_FIELDS = ("inventar_nr", "artikel_typ_nr")
+# Read as text off the label: kept only with the image and the box the reading call read them from.
+TEXT_FIELDS = ("artikel_typ_nr", "leiterlaenge_m", "inventar_nr")
 
 # Flags a reviewer sees; none of them ever makes the ladder "OK".
 FLAG_UNMARKED = "PLAKETTE_UNMARKED"          # sticker present, no month/year punched
@@ -14,6 +16,7 @@ FLAG_NO_LABEL = "LABEL_NOT_IN_VIEW"          # take another photo before calling
 FLAG_ENDKONTROLLE = "ENDKONTROLLE_IGNORED"   # factory QA sticker seen and not used as a date
 FLAG_BARCODE_CORRECTED = "BARCODE_CORRECTED"
 FLAG_BAD_DATE = "IMPLAUSIBLE_DATE"
+FLAG_NO_BOX = "NOT_LOCATED"                  # a value the model could not point at: dropped
 
 
 def _alnum(text):
@@ -58,6 +61,18 @@ def plakette_status(plakette, label_seen, today):
     return status, f"{month:02d}/{year}", flags
 
 
+def cited(item, sources):
+    """Whether a reading cites one of the images it was given and a box with an area in it."""
+    image, box = item.get("image"), item.get("box")
+    if not isinstance(image, int) or isinstance(image, bool) or not 0 <= image < len(sources):
+        return False
+    try:
+        x0, y0, x1, y1 = (float(v) for v in box)
+    except (TypeError, ValueError):
+        return False
+    return 0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000 and x1 - x0 >= 2 and y1 - y0 >= 2
+
+
 def cross_check(value, barcodes):
     """(value, method, flag): barcode text confirms or corrects a near-identical model reading."""
     if value is None:
@@ -88,6 +103,10 @@ def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
         if value is not None and (not isinstance(confidence, (int, float)) or confidence < MIN_CONFIDENCE):
             evidence[name] = {"dropped": value, "reason": "low confidence", "confidence": confidence}
             value = None
+        if value is not None and name in TEXT_FIELDS and not cited(item, sources):
+            evidence[name] = {"dropped": value, "reason": "no image and box", "confidence": confidence}
+            flags.append(f"{FLAG_NO_BOX}:{name}")
+            value = None
         method = "vlm"
         if name in BARCODE_FIELDS:
             value, method, flag = cross_check(value, barcodes)
@@ -95,10 +114,13 @@ def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
                 flags.append(f"{flag}:{name}")
         out[name] = value
         if value is not None:
-            evidence[name] = {"method": method, "confidence": confidence, **(source(item.get("image")) or {})}
+            evidence[name] = {"method": method, "confidence": confidence, **(source(item.get("image")) or {}),
+                              **({"text_box": item["box"]} if item.get("box") else {})}
 
     plakette = reading.get("plakette") if isinstance(reading.get("plakette"), dict) else {}
     status, due, plakette_flags = plakette_status(plakette, label_seen, today)
+    if due and not cited(plakette, sources):
+        status, due, plakette_flags = ILLEGIBLE, None, plakette_flags + [f"{FLAG_NO_BOX}:plakette"]
     flags += plakette_flags
     if reading.get("endkontrolle_seen"):
         flags.append(FLAG_ENDKONTROLLE)

@@ -20,8 +20,8 @@ class PromptJsonVlm(OpenAIVlm):
     """For servers whose grammar-constrained decoding breaks (Ollama 0.40 + Qwen2.5-VL raises
     "Unexpected empty grammar stack"): use compact examples, not response_format."""
 
-    def _ask(self, model, prompt, frames, name, schema, detail):
-        return super()._ask(model, prompt + "\nReturn compact JSON only.", frames, name, schema, detail)
+    def _ask(self, model, prompt, frames, name, schema, detail, effort=""):
+        return super()._ask(model, prompt + "\nReturn compact JSON only.", frames, name, schema, detail, effort)
 
     def _post(self, body):
         name = body.pop("response_format")["json_schema"]["name"]
@@ -75,6 +75,62 @@ def annotate(image, detections, view_crops):
     return image
 
 
+def select(all_crops, max_images):
+    """Crops for the reading, None marking where the overview goes: the best label, sticker and
+    hand-written ID first, then the overview, then the runners-up, at most `max_images` in all."""
+    ranked = sorted(all_crops, key=lambda c: c["score"], reverse=True)
+    groups = [
+        [c for c in ranked if c["cls"] == "type_instruction_label"][:MAX_LABEL_CROPS],
+        [c for c in ranked if c["cls"].startswith("pruefplakette")][:MAX_STICKER_CROPS],
+        [c for c in ranked if c["cls"] == "handwritten_id"][:MAX_ID_CROPS],
+    ]
+    selected = [group.pop(0) for group in groups if group]
+    selected.append(None)  # overview after the best available crop of each kind
+    while any(groups):
+        selected.extend(group.pop(0) for group in groups if group)
+    return selected[:max_images]
+
+
+def spread(ranked, side_of):
+    """`ranked` (best first) reordered so the best of each side comes first, then the rest in rank order:
+    a label is on one face of a ladder, so a few photos from different sides beat several of one side."""
+    sides, rest = {}, []
+    for item in ranked:
+        side = side_of(item)
+        (rest if side in sides else sides.setdefault(side, [])).append(item)
+    return [group[0] for group in sides.values()] + rest
+
+
+def read_located(vlm, all_crops, overview, max_side, max_images, today, errors, code_images=()):
+    """The stages after locate/zoom, shared by the offline reader (`run_ladder`, `--photos`/`--objectmap`)
+    and the one inside the patrol (`inline.read_labels`): select the crops, read barcodes, one reading
+    call, fuse. `overview` is {image, photo, ...} for the overview slot (its other keys go into its
+    source); `errors` collects model failures (any error marks page 1 for manual review).
+    Returns (page1, sources, reading)."""
+    label_seen = any(c["cls"] != "handwritten_id" for c in all_crops)
+    read_images, sources = [], []
+    for crop in select(all_crops, max_images):
+        if crop is None:
+            read_images.append(overview["image"])
+            sources.append({"cls": "overview", "box": None, **{k: v for k, v in overview.items() if k != "image"}})
+        else:
+            read_images.append(crop["image"])
+            sources.append({"photo": crop["photo"], "cls": crop["cls"], "box": crop["box"],
+                            **({"crop": crop["file"]} if "file" in crop else {})})
+    label_images = [img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])]
+    codes = barcode.read(label_images + list(code_images))
+    try:
+        reading = read(vlm, read_images, max_side)
+    except VlmError as error:
+        errors.append(f"read: {error}")
+        reading = {"fields": {}, "plakette": {"kind": "none_seen"}, "notes": "model call failed"}
+    page1 = fuse.fuse(reading, codes, sources, label_seen, today)
+    if errors:
+        page1["flags"].append("MODEL_ERROR")
+        page1["needs_manual_review"] = True
+    return page1, sources, reading
+
+
 def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False, max_images=6):
     """Process one ladder's photos; write crops/annotated images; return the full record."""
     if max_images < 1:
@@ -107,40 +163,10 @@ def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False, m
                       "sharpness": round(zoom.sharpness(frame.image.resize((frame.image.width // 4, frame.image.height // 4))), 1),
                       "best_score": max((c["score"] for c in view_crops), default=0.0), "detections": detections})
 
-    label_seen = any(c["cls"] != "handwritten_id" for c in all_crops)
-    ranked = sorted(all_crops, key=lambda c: c["score"], reverse=True)
-    groups = [
-        [c for c in ranked if c["cls"] == "type_instruction_label"][:MAX_LABEL_CROPS],
-        [c for c in ranked if c["cls"].startswith("pruefplakette")][:MAX_STICKER_CROPS],
-        [c for c in ranked if c["cls"] == "handwritten_id"][:MAX_ID_CROPS],
-    ]
     best_view = max(views, key=lambda v: (v["best_score"], v["sharpness"]))
-    selected = [group.pop(0) for group in groups if group]
-    selected.append(None)  # overview after the best available crop of each kind
-    while any(groups):
-        selected.extend(group.pop(0) for group in groups if group)
-    selected = selected[:max_images]
-    read_images, sources = [], []
-    for crop in selected:
-        if crop is None:
-            read_images.append(images[best_view["photo"]])
-            sources.append({"photo": best_view["photo"], "cls": "overview", "box": None,
-                            "crop": best_view["annotated"]})
-        else:
-            read_images.append(crop["image"])
-            sources.append({"photo": crop["photo"], "cls": crop["cls"], "box": crop["box"], "crop": crop["file"]})
-
-    label_images = [img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])]
-    codes = barcode.read(label_images + list(images.values()))
-    try:
-        reading = read(vlm, read_images, max_side)
-    except VlmError as error:
-        errors.append(f"read: {error}")
-        reading = {"fields": {}, "plakette": {"kind": "none_seen"}, "notes": "model call failed"}
-    page1 = fuse.fuse(reading, codes, sources, label_seen, today)
-    if errors:
-        page1["flags"].append("MODEL_ERROR")
-        page1["needs_manual_review"] = True
+    overview = {"image": images[best_view["photo"]], "photo": best_view["photo"], "crop": best_view["annotated"]}
+    page1, sources, reading = read_located(vlm, all_crops, overview, max_side, max_images, today, errors,
+                                           images.values())
     for crop in all_crops:
         crop.pop("raw"), crop.pop("image")
     return {"ladder": ladder, "page1": page1, "master_data": fuse.to_master_data(page1), "views": views,

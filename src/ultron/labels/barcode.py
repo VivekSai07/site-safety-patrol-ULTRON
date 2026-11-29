@@ -3,8 +3,12 @@ import numpy as np
 
 
 def read(images):
-    """Unique barcodes [{text, format}] found in any of the PIL images at 0/90/180/270 degrees."""
-    import zxingcpp
+    """Unique barcodes [{text, format}] found in any of the PIL images at 0/90/180/270 degrees.
+    Without zxing-cpp installed there are none: the reading then rests on the vision model alone."""
+    try:
+        import zxingcpp
+    except ImportError:
+        return []
 
     found = {}
     for image in images:

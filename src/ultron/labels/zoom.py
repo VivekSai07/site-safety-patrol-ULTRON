@@ -25,12 +25,16 @@ def embedded_box(box):
 
 
 def enhance(image):
-    """Lanczos upscale to MIN_SIDE and CLAHE on lightness. Never shrinks."""
-    import cv2
-
+    """Lanczos upscale to MIN_SIDE and CLAHE on lightness. Never shrinks. Without OpenCV (the robot's
+    and the test suite's plain Python), an automatic contrast stretch stands in for CLAHE."""
     scale = MIN_SIDE / max(image.size)
     if scale > 1:
         image = image.resize((round(image.width * scale), round(image.height * scale)), Image.LANCZOS)
+    try:
+        import cv2
+    except ImportError:
+        from PIL import ImageOps
+        return ImageOps.autocontrast(image.convert("RGB"), cutoff=1)
     lab = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2LAB)
     lab[..., 0] = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(lab[..., 0])
     return Image.fromarray(cv2.cvtColor(lab, cv2.COLOR_LAB2RGB))
@@ -38,9 +42,14 @@ def enhance(image):
 
 def sharpness(image):
     """Variance of the Laplacian on a grey copy: low means blur. Same measure as Frame.sharpness."""
-    import cv2
-
     grey = np.asarray(image.convert("L"))
+    try:
+        import cv2
+    except ImportError:
+        g = grey.astype(np.float64)
+        if g.shape[0] < 3 or g.shape[1] < 3:
+            return 0.0
+        return float((g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4 * g[1:-1, 1:-1]).var())
     return float(cv2.Laplacian(grey, cv2.CV_64F).var())
 
 

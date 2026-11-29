@@ -1216,8 +1216,10 @@ class InspectionTest(Workspace):
             pose = navigator.pose
             return frame(f"{kind}-view-{next(counter)}", pose, 100.0, depth=math.dist(pose[:2], target), seed=7)
 
+        # The catalog-view drive as it was (part views and crops have tests of their own, test_inspection_parts).
         return Inspection(self.objects, self.keyframes, vlm, self.store, self.survey, navigator, camera,
-                          min_sightings=1, mission="PATROL-1", by_section=False)
+                          min_sightings=1, mission="PATROL-1", by_section=False, max_extra_views=4, max_attempts=8,
+                          part_views=False, crops=False)
 
     def test_rarely_seen_objects_are_not_inspected_by_default(self):
         for stamp in range(2):

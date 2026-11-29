@@ -24,7 +24,7 @@ TODAY = (2026, 11)
 
 def sticker(**kw):
     base = {"kind": "round_sticker", "marked": True, "month": 3, "year": 2027, "legible": True,
-            "damaged": False, "confidence": 0.9, "literal_text": "", "image": 0}
+            "damaged": False, "confidence": 0.9, "literal_text": "", "image": 0, "box": [100, 100, 600, 600]}
     base.update(kw)
     return base
 
@@ -68,7 +68,8 @@ class StatusTest(unittest.TestCase):
 
 class FuseTest(unittest.TestCase):
     def reading(self, **fields):
-        return {"fields": {k: {"value": v, "confidence": 0.9, "image": 0} for k, v in fields.items()},
+        return {"fields": {k: {"value": v, "confidence": 0.9, "image": 0, "box": [100, 100, 900, 300]}
+                           for k, v in fields.items()},
                 "plakette": sticker(), "endkontrolle_seen": True, "notes": ""}
 
     def test_barcode_corrects_near_miss_and_confirms_exact(self):
@@ -90,14 +91,14 @@ class FuseTest(unittest.TestCase):
         self.assertEqual(page["evidence"]["hersteller"]["dropped"], "HACA")
 
     def test_master_data_keys(self):
-        page = fuse.fuse(self.reading(hersteller="HACA", anzahl_stufen=8), [], [], True, TODAY)
+        page = fuse.fuse(self.reading(hersteller="HACA", anzahl_stufen=8), [], [{"photo": "a.jpg"}], True, TODAY)
         master = fuse.to_master_data(page)
         self.assertEqual((master["hersteller"], master["anzahl_sprossen"], master["naechste_pruefung"]),
                          ("HACA", 8, "03/2027"))
 
     def test_valid_date_still_requires_human_review(self):
         page = fuse.fuse({"fields": {}, "plakette": sticker(), "endkontrolle_seen": False},
-                         [], [], True, TODAY)
+                         [], [{"photo": "a.jpg"}], True, TODAY)
         self.assertEqual(page["plakette_status"], fuse.VALID)
         self.assertTrue(page["needs_manual_review"])
 
@@ -132,7 +133,8 @@ class FakeVlm:
                 {"cls": "pruefplakette", "box": [400, 700, 600, 850], "confidence": 0.8, "note": ""},
                 {"cls": "pruefplakette", "box": [5000, 1, 2, 3], "confidence": 0.8, "note": "bad box"}]}
         return {"fields": {"hersteller": {"value": "HACA", "confidence": 0.95, "image": 0},
-                           "artikel_typ_nr": {"value": "8275050006", "confidence": 0.9, "image": 0}},
+                           "artikel_typ_nr": {"value": "8275050006", "confidence": 0.9, "image": 0,
+                                              "box": [100, 400, 900, 500]}},
                 "plakette": sticker(month=6, year=2027, image=2), "endkontrolle_seen": False, "notes": ""}
 
 
@@ -175,7 +177,8 @@ class OfflineRunTest(unittest.TestCase):
                             ("handwritten_id", [600, 100, 900, 250]),
                         )]}
                 self.calls.append((name, len(frames)))
-                return {"fields": {"inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 2}},
+                return {"fields": {"inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 2,
+                                                   "box": [100, 100, 900, 900]}},
                         "plakette": sticker(image=1)}
 
         with tempfile.TemporaryDirectory() as tmp:
