@@ -409,7 +409,9 @@ function controlsView() {
     return h('p', {class: 'note'}, t(rec ? 'robot.off.rec' : 'robot.off'));
   }
   const out = [];
-  if (goals) {
+  if (goals && L.grid && L.grid.source === 'live_slam') {  // a map still being built: no goals on it
+    out.push(h('p', {class: 'note'}, t('c.goal.livemap')));
+  } else if (goals) {
     const g = L.goal;
     out.push(h('button', {type: 'button', class: 'ctrl', 'aria-pressed': String(A.tool === 'goal'), onclick: () => setTool(A.tool === 'goal' ? null : 'goal')},
       icon('send'), h('div', {}, t('c.goal'), h('span', {}, t('c.goal.sub')))));

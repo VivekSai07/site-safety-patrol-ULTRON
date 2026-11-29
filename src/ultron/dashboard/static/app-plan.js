@@ -176,8 +176,9 @@ function draw() {
     g.append(bot);
     out.push(g);
   }
-  const done = M.goal && ['SUCCEEDED', 'FAILED', 'CANCELED'].includes(M.goal.status);
-  if (M.goal && !done) { const [x, y] = P(M.goal.x, M.goal.y); out.push(goalMark(x, y, M.goal.yaw, at, '1')); }
+  const done = M.goal && ['SUCCEEDED', 'REJECTED', 'FAILED', 'CANCELED'].includes(M.goal.status);
+  const preview = A.live && A.live.grid && A.live.grid.source === 'live_slam';  // goals are refused on it
+  if (M.goal && !done && !preview) { const [x, y] = P(M.goal.x, M.goal.y); out.push(goalMark(x, y, M.goal.yaw, at, '1')); }
   if (A.drag) { const [x, y] = P(A.drag.x, A.drag.y); out.push(goalMark(x, y, A.drag.yaw, at, '.6')); }
   svg.replaceChildren(...out);
   svg.classList.toggle('tool', !!A.tool);
@@ -270,7 +271,13 @@ function initTools() {
     if (!A.tool || !A.live) return;
     e.preventDefault();
     const p = planPoint(e);
-    if (A.tool === 'goal') { try { map.setPointerCapture(e.pointerId); } catch (err) { /* drag still works without capture */ } A.drag = {x: p[0], y: p[1], yaw: 0}; draw(); return; }
+    if (A.tool === 'goal') {
+      try { map.setPointerCapture(e.pointerId); } catch (err) { /* drag still works without capture */ }
+      // the map revision on screen now: the server checks the goal against this one, not a newer one
+      const g = A.live.grid || {};
+      A.drag = {x: p[0], y: p[1], yaw: 0, map_id: g.map_id, map_version: g.map_version, grid_stamp_ns: g.grid_stamp_ns};
+      draw(); return;
+    }
     if (A.tool === 'delete') {
       const i = lineAt(p);
       if (i === null || !confirm(t('c.unblock.confirm', {n: i + 1}))) return;
@@ -298,13 +305,15 @@ function initTools() {
   });
   map.addEventListener('pointerup', async () => {
     if (A.tool !== 'goal' || !A.drag) return;
-    const d = A.drag, goal = {x: d.x, y: d.y, yaw: d.yaw, frame_id: 'map'};
+    const d = A.drag, goal = {x: d.x, y: d.y, yaw: d.yaw, frame_id: 'map', map_id: d.map_id, map_version: d.map_version,
+      grid_stamp_ns: d.grid_stamp_ns};
     setTool(null);
     const response = await fetch('/api/goal', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(goal)}).catch(() => null);
     if (response && response.ok) A.live.goal = await response.json();
     else {  // 409 exploring / pausing: say why, the operator can pause the explorer first
       const detail = response ? (await response.json().catch(() => ({}))).detail : '';
-      toast(detail === 'exploring' || detail === 'pausing' ? t(`c.refused.${detail}`) : t('c.goal.failed'));
+      const known = detail === 'exploring' || detail === 'pausing';
+      toast(known ? t(`c.refused.${detail}`) : String(detail || '').startsWith('LIVE_MAP_PREVIEW') ? t('c.goal.livemap') : t('c.goal.failed'));
     }
     scheduleRender();
   });

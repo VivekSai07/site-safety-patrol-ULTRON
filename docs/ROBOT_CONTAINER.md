@@ -29,7 +29,7 @@ waits for the dashboard, prints its address and follows the log. Ctrl+C stops ev
 |---|---|---|
 | `scripts/mapping.sh [--name NAME]` | live map and pose on the dashboard while the operator drives by remote (never moves the robot) | saves the map to `runs/maps/NAME`, stops |
 | `scripts/navigation.sh [--map NAME] [--pose X,Y,YAW]` | localisation on a saved map (default `runs/maps/latest`) + Nav2; goals from the dashboard | stops |
-| `scripts/explore.sh [--name NAME]` | mapping + Nav2 + explore_lite; press Start exploration on the dashboard | saves the map, stops |
+| `scripts/explore.sh [--name NAME]` | mapping + Nav2 + explore_lite; press Let it look around on the dashboard (Robot tab) | saves the map, stops |
 
 `navigation.sh` and `explore.sh` are **dry runs** unless started with
 `--motion --operator NAME --confirm-rc-priority --confirm-estop --confirm-clear-zone` and

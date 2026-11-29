@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# REAL ROBOT: autonomous exploration (Nav2 + explore_lite) while mapping. Press "Start exploration" on
+# REAL ROBOT: autonomous exploration (Nav2 + explore_lite) while mapping. Press "Let it look around" (Robot tab) on
 # the dashboard.
 #
 #   scripts/explore.sh [--name NAME] [--no-save]
