@@ -101,9 +101,10 @@ session() {  # session ROBOT_MODE SAVE_MAP(0|1)
         echo "Stopping the robot stack ..."
         "$SCRIPTS/robot.sh" down || echo "WARNING: could not stop; run scripts/robot.sh down" >&2
     }
-    "$SCRIPTS/robot.sh" up "$mode"
+    # handlers first: a Ctrl+C while the stack is still starting must stop it too
     trap stop_session EXIT
     trap 'exit 0' INT TERM
+    "$SCRIPTS/robot.sh" up "$mode"
 
     local ok=0
     for _ in $(seq 60); do

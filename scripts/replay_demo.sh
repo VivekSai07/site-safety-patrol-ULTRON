@@ -37,6 +37,11 @@ export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-77} ROS_LOCALHOST_ONLY=1
 [[ $ROS_DOMAIN_ID != 0 ]] || die "ROS_DOMAIN_ID 0 is the robot's network: use another (e.g. 77)"
 PORT=${DASHBOARD_PORT:-8000}
 
+if [[ -n ${OPENAI_API_KEY:-} ]] || grep -qsE '^[[:space:]]*(export[[:space:]]+)?OPENAI_API_KEY=.+' .env; then
+    echo "== vision model: OpenAI key found: objects verified, Ask answers written by the model"
+else
+    echo "== vision model: none (.env has no OPENAI_API_KEY): free mode, detector only, Ask answers from templates"
+fi
 echo "== 1/3 mapping from $bag"
 scripts/mapping.sh --bag-test --name "$name" &   # TERM (not INT: ignored by background jobs) saves and stops
 mapping=$!
@@ -61,4 +66,5 @@ trap - INT TERM
 
 echo "== 3/3 navigation on '$name' with a stand-in robot"
 echo "   Reload the dashboard page, wait for the robot (localisation VALID), then set a goal on the map."
+echo "   Ask tab (Fragen): questions about what the robot found during the recording, with its photos."
 exec scripts/navigation.sh --standin --map "$name" --pose 0,0,0

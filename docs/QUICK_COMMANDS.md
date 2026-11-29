@@ -6,6 +6,20 @@ It opens in German. The language button switches to English. Buttons are given h
 
 Needs the robot image once: `scripts/robot.sh build`. Check with `docker images | grep ultron-robot`.
 
+**OpenAI key (optional), for the Ask tab and object checks.** Put it in a file `.env` in the repo folder. The
+file is ignored by git, never goes into the image, and should never be pasted into a chat:
+
+```bash
+echo 'OPENAI_API_KEY=sk-...' > .env && chmod 600 .env
+```
+
+| | Without a key (free mode) | With a key |
+|---|---|---|
+| Objects (ladders and so on) found while mapping | Yes, by the detector | Yes, and checked by the vision model |
+| Ask tab | Template answers with the robot's photos | Answers written by the model from the same facts and photos |
+| Ladder inspection sheets | No | Yes |
+| Cost | None: no model calls | OpenAI API calls (paid) |
+
 ## 1. Map from a recording, then Nav2 goals on it (no robot)
 
 ```bash
@@ -19,7 +33,15 @@ scripts/replay_demo.sh ~/data/b2_real/all_20261128_214907
 4. **Robot / Roboter** tab: **Send the robot somewhere / Roboter irgendwo hinschicken**, then tap the plan
    and drag towards where it should face. A stand-in robot drives there.
 
+5. **Ask / Fragen** tab: ask about the site, for example "Where are the ladders?", "Wo sind die Leitern?",
+   "Is the site safe against fire?" or "What changed?". Each answer shows the objects on the plan with the
+   robot's photos, and when they were first and last seen. It works from step 3 on, and in any later
+   session, because the memory is kept in `runs/robot/data`.
+
 Options: `--name NAME` for the map name, `--rate 2.0` to play twice as fast.
+
+Each run adds a patrol to the memory, so "What changed?" compares runs. To start from an empty memory:
+`rm -rf runs/robot/data`.
 
 Stop with **Ctrl+C**. If you stop during mapping, the map so far is saved first.
 

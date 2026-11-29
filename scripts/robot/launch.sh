@@ -60,10 +60,21 @@ trap 'log "stopping"; trap - TERM INT; kill 0; wait; exit 0' TERM INT
 
 log "mode $MODE$([[ $SIM == 1 ]] && echo ' (SIM TIME: recordings only)'), mission $MISSION, dashboard :$PORT, relay :$RELAY, ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}, RMW=${RMW_IMPLEMENTATION:-default}"
 
+# The pipeline (objects, photos, the Ask tab's memory) runs in one of three ways:
+#   full  a vision model is configured (OPENAI_API_KEY, from the repo's .env via scripts/robot.sh, or OPENAI_BASE_URL)
+#   free  no model: detector only (--no-verify --no-sweep), the model address points nowhere so nothing is ever
+#         sent or paid for; the Ask tab answers from templates. Objects and photos still fill the memory
+#   off   stand-in runs (ULTRON_STANDIN=1): no camera, and the pipeline's own view goals would fight the operator's
+if [[ ${ULTRON_STANDIN:-0} == 1 ]]; then PIPELINE_MODE=off
+elif [[ -n ${OPENAI_API_KEY:-} || -n ${OPENAI_BASE_URL:-} ]]; then PIPELINE_MODE=full
+else PIPELINE_MODE=free; fi
+ASK_ARGS=()
+[[ $PIPELINE_MODE == full ]] || ASK_ARGS=(--ask-model none)
+
 # 1. dashboard and its ROS bridge (map, pose, goals, exploration, obstacle cloud)
 # --memory: the pipeline's object maps (its --data below; with --map-id they live in --sites, runs/sites under $MODELS) for the Ask tab
 run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUNS/dashboard.sqlite" --media "$RUNS/media" \
-    --memory "$RUNS/data" --memory "$MODELS/runs/sites"
+    --memory "$RUNS/data" --memory "$MODELS/runs/sites" "${ASK_ARGS[@]}"
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/sites" >/dev/null 2>&1 && break; sleep 0.2; done
 EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=$SIMBOOL -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0 -p transform_tolerance:=1.0}
 run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \
@@ -120,9 +131,19 @@ elif [[ $DRIVES == 1 ]]; then
     log "$MODE without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"
 fi
 
-# 4. the pipeline (needs the vision model: OPENAI_API_KEY, or OPENAI_BASE_URL for a local server)
-if [[ -z ${OPENAI_API_KEY:-} && -z ${OPENAI_BASE_URL:-} ]]; then
-    log "no OPENAI_API_KEY (nor OPENAI_BASE_URL): pipeline NOT started. Export the key and run: scripts/robot.sh up $MODE"
+# 4. the pipeline (PIPELINE_MODE above)
+navigator=operator
+[[ $MODE == auto ]] && navigator=dashboard   # nav: only the operator sets goals; auto: the pipeline asks for views
+PIPELINE_CMD="cd '$MODELS' && exec python -m ultron.pipeline online --source relay:$RELAY \
+    --detector yolo:$MODELS/yoloe-11l-seg.pt --interval 0 --navigator $navigator --candidates lidar \
+    --dashboard http://127.0.0.1:$PORT --mission $MISSION --site $SITE --data $RUNS/data"
+if [[ $PIPELINE_MODE == free ]]; then
+    log "no OPENAI_API_KEY: pipeline in FREE mode (detector only, no model calls); Ask answers from templates. Key: .env"
+    run pipeline env OPENAI_API_KEY=none OPENAI_BASE_URL=http://127.0.0.1:9/v1 \
+        bash -c "$PIPELINE_CMD --no-verify --no-sweep ${PIPELINE_EXTRA:-}"
+    run frames python scripts/robot/camera_frames.py --dashboard "http://127.0.0.1:$PORT" --cameras front_depth
+elif [[ $PIPELINE_MODE == off ]]; then
+    log "stand-in: pipeline NOT started (no camera); the Ask tab still answers from the memory of earlier runs"
     if [[ $MODE != manual ]]; then  # the dashboard draws the robot only during a mission: start one for the map
         MISSION="$MISSION-$MODE-$(date +%H%M%S)"
         curl -fs -m 5 -H 'Content-Type: application/json' -o /dev/null "http://127.0.0.1:$PORT/api/missions" \
@@ -133,12 +154,9 @@ if [[ -z ${OPENAI_API_KEY:-} && -z ${OPENAI_BASE_URL:-} ]]; then
     # the camera and depth images on the dashboard (the pipeline would send them; it is not running)
     run frames python scripts/robot/camera_frames.py --dashboard "http://127.0.0.1:$PORT"
 else
-    navigator=operator
-    [[ $DRIVES == 1 ]] && navigator=dashboard
     # cwd: the detector's weights (YOLOE and its text encoder) are baked into the image there
-    run pipeline bash -c "cd '$MODELS' && exec python -m ultron.pipeline online --source relay:$RELAY \
-        --detector yolo:$MODELS/yoloe-11l-seg.pt --interval 0 --navigator $navigator --candidates lidar \
-        --dashboard http://127.0.0.1:$PORT --mission $MISSION --site $SITE --data $RUNS/data ${PIPELINE_EXTRA:-}"
+    run pipeline bash -c "$PIPELINE_CMD ${PIPELINE_EXTRA:-}"
+    run frames python scripts/robot/camera_frames.py --dashboard "http://127.0.0.1:$PORT" --cameras front_depth
 fi
 
 # 5. the camera relay (camera, depth, pose from TF when there is a map, lidar clouds)

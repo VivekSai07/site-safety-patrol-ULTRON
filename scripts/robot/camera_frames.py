@@ -4,9 +4,9 @@
   /camera_depth/head/color/image_raw        ->  dashboard camera front_rgb    (JPEG)
   /camera_depth/head/depth/image_rect_raw   ->  dashboard camera front_depth  (colour-mapped JPEG)
 
-Posts the newest frame of each at most `--rate` times a second to the dashboard's running mission (the one
-scripts/robot/launch.sh starts without the pipeline). Read-only towards the robot: it only subscribes.
-With the pipeline running, the pipeline sends the frames itself and this is not started.
+Posts the newest frame of each at most `--rate` times a second to the dashboard's running mission. Read-only
+towards the robot: it only subscribes. With the pipeline running, the pipeline sends front_rgb itself, so
+scripts/robot/launch.sh starts this with `--cameras front_depth` only.
 """
 import argparse
 import json
@@ -51,6 +51,7 @@ def main(argv=None):
     parser.add_argument('--depth', default='/camera_depth/head/depth/image_rect_raw')
     parser.add_argument('--rate', type=float, default=5.0, help='frames per second per camera, at most')
     parser.add_argument('--width', type=int, default=640, help='frames wider than this are scaled down')
+    parser.add_argument('--cameras', nargs='+', choices=['front_rgb', 'front_depth'], default=['front_rgb', 'front_depth'])
     args = parser.parse_args(argv)
     url = args.dashboard.rstrip('/')
 
@@ -64,6 +65,8 @@ def main(argv=None):
     newest = {}             # camera -> newest message, picked up by the sender thread
     lock = threading.Lock()
     for topic, camera in ((args.color, 'front_rgb'), (args.depth, 'front_depth')):
+        if camera not in args.cameras:
+            continue
         def keep(msg, camera=camera):
             with lock:
                 newest[camera] = msg

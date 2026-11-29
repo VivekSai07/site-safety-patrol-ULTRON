@@ -28,6 +28,15 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE=(docker compose -f "$REPO/docker/robot/compose.yaml")
 export ULTRON_UID=$(id -u) ULTRON_GID=$(id -g)
+# The OpenAI key: an exported OPENAI_API_KEY wins, else the line OPENAI_API_KEY=sk-... in the repo's .env (git-ignored,
+# chmod 600). Read as data, never sourced. It reaches the container when it starts, never the image. Without a key
+# the pipeline runs in its free mode (scripts/robot/launch.sh).
+ULTRON_ENV_FILE=${ULTRON_ENV_FILE:-$REPO/.env}
+if [[ -z ${OPENAI_API_KEY:-} && -r $ULTRON_ENV_FILE ]]; then
+    key=$(grep -m1 -E '^[[:space:]]*(export[[:space:]]+)?OPENAI_API_KEY=' "$ULTRON_ENV_FILE" | cut -d= -f2- | tr -d "\"' \r\t" || true)
+    [[ -n $key ]] && export OPENAI_API_KEY=$key
+    unset key
+fi
 export ULTRON_RUNS_DIR=${ULTRON_RUNS_DIR:-$REPO/runs}
 mkdir -p "$ULTRON_RUNS_DIR/robot/logs"
 if docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' 2>/dev/null | grep -qw nvidia; then
@@ -53,7 +62,7 @@ case ${1:-} in
         mode=${2:-manual}
         case $mode in manual|map|nav|auto) ;; *) echo "mode: manual | map | nav | auto" >&2; exit 2 ;; esac
         [[ -n ${OPENAI_API_KEY:-}${OPENAI_BASE_URL:-} ]] || \
-            echo "warning: OPENAI_API_KEY is not set: the pipeline will not start (export it, then up again)" >&2
+            echo "note: no OPENAI_API_KEY (.env): the pipeline runs in free mode (detector only, template answers)" >&2
         if running; then "${COMPOSE[@]}" down --timeout 15 >/dev/null 2>&1 || true; fi
         ULTRON_MODE=$mode "${COMPOSE[@]}" up -d
         echo "ULTRON up in $mode mode. Dashboard: http://$(hostname -I 2>/dev/null | awk '{print $1}'):${DASHBOARD_PORT:-8000}"
