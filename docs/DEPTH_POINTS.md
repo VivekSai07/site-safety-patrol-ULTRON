@@ -267,7 +267,7 @@ What the replay shows and what it does not:
   map3d needs it for height and pitch. To turn off the mount but keep the bias, use a config file
   whose `T_base_cam` is the legacy level camera.
 
-Full suite after the merge: `python3 -m unittest discover -s tests` runs 693 tests with 3 errors and
+Full suite after the merge: `python3 -m unittest discover -s tests` runs 694 tests with 3 errors and
 119 skipped. The 3 errors (test_model_safety, test_patrol_assessment,
 test_patrol_dashboard_integration: mujoco, fastapi and pydantic are missing) are identical on
 origin/main, which runs 677 tests.
