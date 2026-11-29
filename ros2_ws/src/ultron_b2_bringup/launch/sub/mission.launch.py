@@ -9,8 +9,8 @@ replay/live => yolo, which reports UNAVAILABLE unless weights are supplied local
 The mission never publishes velocities; it moves only through nav/navigate_to_view (Agent D).
 Ladder identity: identity_backend:=objectmap (default; the team pipeline's ObjectMap assigns LAD IDs, the
 tracker writes none) or om_registry (the tracker's LAD IDs in memory_db, legacy memory.py SQLite).
-Extra arguments (zone_file, route_file, memory_db, identity_backend, run_dir, evidence_dir, ladder_backend, weights)
-can only be set when this file is launched directly; the stack passes the sub-launch contract only.
+The top-level stack forwards identity_backend; other extra arguments (zone_file, route_file, memory_db,
+run_dir, evidence_dir, ladder_backend, weights) can be set when launching this file directly.
 """
 import math
 import os

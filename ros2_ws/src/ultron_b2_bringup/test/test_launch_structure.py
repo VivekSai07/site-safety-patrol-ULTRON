@@ -71,6 +71,22 @@ def test_state_estimation_sublaunch_forwards_mola_imu_arguments():
     assert all(forwarded[name].perform(context) == value for name, value in values.items())
 
 
+@pytest.mark.parametrize('run_mode', ['sim', 'live'])
+def test_identity_backend_is_selectable_and_forwarded_to_mission(run_mode):
+    from launch import LaunchContext
+
+    args = {arg.name: arg for arg in declare_arguments(run_mode)}
+    assert args['identity_backend'].default_value[0].text == 'objectmap'
+    assert args['identity_backend'].choices == ['objectmap', 'om_registry']
+
+    mission = next(action for action in build_stack(run_mode).get_sub_entities()
+                   if getattr(action, 'ultron_sub_launch', None) == 'mission')
+    forwarded = dict(mission.launch_arguments)
+    context = LaunchContext()
+    context.launch_configurations['identity_backend'] = 'om_registry'
+    assert forwarded['identity_backend'].perform(context) == 'om_registry'
+
+
 def test_every_sub_launch_exists_and_loads():
     for name, _owner in SUB_LAUNCHES:
         ld = _load(LAUNCH / 'sub' / f'{name}.launch.py')
