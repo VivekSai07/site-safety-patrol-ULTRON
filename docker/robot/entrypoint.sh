@@ -6,6 +6,6 @@ source /opt/explore_ws/install/setup.bash
 cd /ultron || { echo "The repo is not mounted at /ultron (see docker/robot/compose.yaml)." >&2; exit 2; }
 case ${1:-manual} in
     shell) shift; exec bash "$@" ;;
-    manual|map|auto) exec scripts/robot/launch.sh "$@" ;;
+    manual|map|nav|auto) exec scripts/robot/launch.sh "$@" ;;
     *) exec "$@" ;;
 esac

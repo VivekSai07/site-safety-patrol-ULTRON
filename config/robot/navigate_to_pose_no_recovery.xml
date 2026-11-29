@@ -1,0 +1,17 @@
+<!--
+  Real B2: navigate to a pose with replanning and NO automatic recovery.
+  Nav2's default tree (navigate_to_pose_w_replanning_and_recovery.xml) clears costmaps, spins, backs up and
+  waits when planning or following fails. On the real robot those are motions nobody asked for, so here a
+  failure ends the goal (ABORTED) and the robot stops; the operator decides what next.
+  Set by launch/robot_nav.launch.py (bt_navigator default_nav_to_pose_bt_xml).
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <RateController hz="1.0">
+        <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

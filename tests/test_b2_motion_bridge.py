@@ -294,3 +294,61 @@ class RemoteBytesTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LocalizationGateTest(unittest.TestCase):
+    """require_localization: enable only with a fresh VALID state; leaving VALID or going silent disables."""
+
+    def loc(self, rig, valid=True, reason='VALID'):
+        rig.run(rig.logic.on_localization(valid, reason, rig.now))
+
+    def test_enable_is_refused_without_a_localization_state(self):
+        rig = Rig(require_localization=True)
+        rig.remote()
+        rig.enable()
+        self.assertEqual(rig.logic.state, DISABLED)
+        for _ in range(10):
+            rig.step(cmd=(0.2, 0.0, 0.0))
+        self.assertEqual(rig.client.calls, [])
+
+    def test_enable_is_refused_while_localization_is_not_valid(self):
+        rig = Rig(require_localization=True)
+        rig.remote()
+        self.loc(rig, False, 'LOST: scans do not match the map')
+        rig.enable()
+        self.assertEqual(rig.logic.state, DISABLED)
+
+    def test_losing_localization_while_driving_stops_once_and_needs_a_new_enable(self):
+        rig = Rig(require_localization=True)
+        rig.remote()
+        self.loc(rig)
+        rig.enable()
+        self.assertEqual(rig.logic.state, ENABLED)
+        rig.step(cmd=(0.2, 0.0, 0.0))
+        self.assertTrue(rig.moves())
+        self.loc(rig, False, 'DEGRADED: score 0.3')
+        self.assertEqual(rig.logic.state, DISABLED)
+        self.assertEqual(len(rig.stops()), 1)
+        self.loc(rig)  # VALID again: still disabled until the operator enables
+        moves = len(rig.moves())
+        for _ in range(10):
+            rig.step(cmd=(0.2, 0.0, 0.0))
+            self.loc(rig)
+        self.assertEqual(len(rig.moves()), moves)
+        self.assertEqual(rig.logic.state, DISABLED)
+
+    def test_a_silent_localization_state_disables_while_driving(self):
+        rig = Rig(require_localization=True, localization_timeout=1.0)
+        rig.remote()
+        self.loc(rig)
+        rig.enable()
+        for _ in range(30):  # 1.5 s of commands, no localization update
+            rig.step(cmd=(0.2, 0.0, 0.0))
+        self.assertEqual(rig.logic.state, DISABLED)
+        self.assertEqual(len(rig.stops()), 1)
+
+    def test_without_the_gate_localization_is_ignored(self):
+        rig = Rig()
+        rig.remote()
+        rig.enable()
+        self.assertEqual(rig.logic.state, ENABLED)

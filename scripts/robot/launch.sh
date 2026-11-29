@@ -5,6 +5,7 @@
 #           objects with its own lidar odometry and shows on the dashboard what to look at)
 #   map     manual + lidar odometry (odom -> base_link), pointcloud_to_laserscan, slam_toolbox: a live /map
 #           and the robot's pose on the dashboard; the pipeline places objects in that map
+#   nav     localisation on a saved map (ULTRON_MAP) + Nav2; goals from the dashboard, no exploration.
 #   auto    map + Nav2 + explore_lite (Let it look around on the dashboard); the pipeline sends view goals.
 #           Nav2's /cmd_vel moves the robot only through scripts/b2_motion_bridge.py, started only with
 #           ULTRON_MOTION=1 (otherwise nothing turns /cmd_vel into motion)
@@ -18,7 +19,13 @@ for name in OPENAI_API_KEY OPENAI_BASE_URL ULTRON_VLM_MODEL ULTRON_TRIAGE_MODEL 
     [[ -z ${!name} ]] && unset "$name"
 done
 MODE=${1:-manual}
-case $MODE in manual|map|auto) ;; *) echo "mode: manual | map | auto" >&2; exit 2 ;; esac
+case $MODE in manual|map|nav|auto) ;; *) echo "mode: manual | map | nav | auto" >&2; exit 2 ;; esac
+if [[ $MODE == nav && ! -f ${ULTRON_MAP:-}.posegraph ]]; then
+    echo "mode nav needs ULTRON_MAP=<saved map prefix> (scripts/navigation.sh sets it)" >&2; exit 2
+fi
+DRIVES=$([[ $MODE == auto || $MODE == nav ]] && echo 1 || echo 0)   # Nav2 runs
+# no exploring on a saved map: a command that exits at once (a STRING: a bare "false" is read as a bool)
+if [[ $MODE == nav ]]; then EXPLORE_COMMAND="false nav-mode-no-exploration"; fi
 REPO=/ultron
 RUNS=${ULTRON_RUNS:-$REPO/runs/robot}
 LOGS=$RUNS/logs
@@ -60,7 +67,8 @@ run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUN
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/sites" >/dev/null 2>&1 && break; sleep 0.2; done
 EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=$SIMBOOL -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0 -p transform_tolerance:=1.0}
 run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \
-    -p explore_command:="$EXPLORE"
+    -p explore_command:="$EXPLORE" \
+    -p localization_gate:=true -p goal_clearance_m:=0.6   # B2 footprint circumradius (1.1 x 0.5 m)
 
 # 2. localisation and the map (map, auto). ULTRON_LOCALIZATION picks who publishes /odom, /scan, /map and
 #    TF map -> odom -> base_link: team_kiss (default: lidar_odometry.py + slam_toolbox below) or Om's ros2_ws
@@ -68,12 +76,18 @@ run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBO
 #    docs/b2_ros_stack/INTEGRATION_ADAPTERS.md). Exactly one backend runs.
 if [[ $MODE != manual ]]; then
     LOCALIZATION=${ULTRON_LOCALIZATION:-team_kiss}
-    NAV=$([[ $MODE == auto ]] && echo true || echo false)
+    NAV=$([[ $DRIVES == 1 ]] && echo true || echo false)
+    if [[ $MODE == nav && $LOCALIZATION != team_kiss ]]; then
+        log "mode nav (saved slam_toolbox map) needs ULTRON_LOCALIZATION=team_kiss, not '$LOCALIZATION': using team_kiss"
+        LOCALIZATION=team_kiss
+    fi
     case $LOCALIZATION in
     team_kiss)
+        map_args=()
+        [[ $MODE == nav ]] && map_args=(map:="$ULTRON_MAP" map_pose:="${ULTRON_MAP_POSE:-0.0,0.0,0.0}")
         run odometry python scripts/robot/lidar_odometry.py --cloud "${CLOUD_TOPIC:-/scan_cloud}"
         run nav ros2 launch "$REPO/launch/robot_nav.launch.py" nav:="$NAV" \
-            cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL
+            cloud:="${CLOUD_TOPIC:-/scan_cloud}" use_sim_time:=$SIMBOOL "${map_args[@]}"
         ;;
     om_mola|om_kiss|om_b2)
         if [[ -f $REPO/ros2_ws/install/setup.bash ]]; then
@@ -89,14 +103,15 @@ if [[ $MODE != manual ]]; then
 fi
 
 # 3. motion: only in auto and only when asked for
-if [[ $MODE == auto && ${ULTRON_MOTION:-0} == 1 ]]; then
+if [[ $DRIVES == 1 && ${ULTRON_MOTION:-0} == 1 ]]; then
     if [[ -f scripts/b2_motion_bridge.py ]]; then
-        run motion python scripts/b2_motion_bridge.py
+        run motion python scripts/b2_motion_bridge.py --iface "${ULTRON_B2_INTERFACE:?set ULTRON_B2_INTERFACE}" \
+            --domain "${ULTRON_B2_DOMAIN:-0}" --dashboard "http://127.0.0.1:$PORT"
     else
         log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
     fi
-elif [[ $MODE == auto ]]; then
-    log "auto without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"
+elif [[ $DRIVES == 1 ]]; then
+    log "$MODE without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"
 fi
 
 # 4. the pipeline (needs the vision model: OPENAI_API_KEY, or OPENAI_BASE_URL for a local server)
@@ -104,7 +119,7 @@ if [[ -z ${OPENAI_API_KEY:-} && -z ${OPENAI_BASE_URL:-} ]]; then
     log "no OPENAI_API_KEY (nor OPENAI_BASE_URL): pipeline NOT started. Export the key and run: scripts/robot.sh up $MODE"
 else
     navigator=operator
-    [[ $MODE == auto ]] && navigator=dashboard
+    [[ $DRIVES == 1 ]] && navigator=dashboard
     # cwd: the detector's weights (YOLOE and its text encoder) are baked into the image there
     run pipeline bash -c "cd '$MODELS' && exec python -m ultron.pipeline online --source relay:$RELAY \
         --detector yolo:$MODELS/yoloe-11l-seg.pt --interval 0 --navigator $navigator --candidates lidar \

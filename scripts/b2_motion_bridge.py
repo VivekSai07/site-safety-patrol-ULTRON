@@ -16,6 +16,9 @@ Fails closed (decision logic: src/ultron/motion_bridge.py, tested in tests/test_
     cancelled, and Nav2's navigate_to_pose goals cancelled. Re-enable: a new enable after 2 s of an idle remote.
   - commands clamped to motion.py's limits (0.5 m/s, 0.8 rad/s or lower), NaN / inf dropped
   - StopMove on shutdown (SIGINT, SIGTERM) if it had been moving
+  - localization (unless --no-localization-gate): an enable needs a VALID state on /ultron/localization_state
+    (published by scripts/dashboard_bridge.py, ultron.dashboard.goal_guard) at most 1 s old; leaving VALID or
+    a silent state while enabled: one StopMove, DISABLED. Re-enable by hand once it is VALID again.
 Publishes /ultron/motion/state (std_msgs/String, latched): NO_CONTROLLER, DISABLED, ENABLED, TAKEN_OVER.
 
 SDK (unitree_sdk2_python, read from source, master as of 2026-11-28):
@@ -98,7 +101,8 @@ class Bridge:
         self.args, self.String = args, String
         self.logic = MotionBridgeLogic(Settings(cmd_timeout=args.cmd_timeout, deadband=args.deadband,
                                                 max_linear=args.max_linear, max_yaw=args.max_yaw,
-                                                dt=1.0 / args.rate))
+                                                dt=1.0 / args.rate,
+                                                require_localization=not args.no_localization_gate))
         self.lock = threading.Lock()  # SDK callbacks arrive on the SDK's threads
         self.node = Node('ultron_b2_motion_bridge')
         self.dashboard = Dashboard(args.dashboard, self.log)
@@ -106,6 +110,7 @@ class Bridge:
         self.state_pub = self.node.create_publisher(String, '/ultron/motion/state', latched)
         self.node.create_subscription(Twist, args.cmd_vel, self.on_cmd, 10)
         self.node.create_subscription(Bool, '/ultron/motion/enable', self.on_enable, 10)
+        self.node.create_subscription(String, args.localization_topic, self.on_localization, latched)
         self.cancel_nav = self.node.create_client(CancelGoal, args.nav_action + '/_action/cancel_goal')
         self.CancelGoal = CancelGoal
         self.transport = self.connect()
@@ -154,6 +159,15 @@ class Bridge:
     def on_cmd(self, msg):
         with self.lock:
             self.run(self.logic.on_cmd(msg.linear.x, msg.linear.y, msg.angular.z, time.monotonic()))
+
+    def on_localization(self, msg):
+        try:
+            state = json.loads(msg.data)
+            valid, reason = state.get('state') == 'VALID', f"{state.get('state')}: {state.get('reason', '')}"
+        except (ValueError, AttributeError):
+            valid, reason = False, 'unreadable localization state'
+        with self.lock:
+            self.run(self.logic.on_localization(valid, reason, time.monotonic()))
 
     def on_enable(self, msg):
         with self.lock:
@@ -240,6 +254,9 @@ def main(argv=None):
     parser.add_argument('--lowstate-topics', nargs='+', default=['rt/lf/lowstate', 'rt/lowstate'])
     parser.add_argument('--controller-topic', default='rt/wirelesscontroller')
     parser.add_argument('--enable', action='store_true', help='enable once the remote is seen (supervised test only)')
+    parser.add_argument('--localization-topic', default='/ultron/localization_state')
+    parser.add_argument('--no-localization-gate', action='store_true',
+                        help='drive without a VALID localization (supervised bench test only, never with Nav2)')
     args = parser.parse_args(argv)
     if not 5 <= args.rate <= 50:
         parser.error('--rate must be 5..50 (motion.Command needs 0 < dt <= 0.2)')

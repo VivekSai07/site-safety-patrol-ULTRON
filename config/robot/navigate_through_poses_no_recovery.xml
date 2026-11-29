@@ -1,0 +1,17 @@
+<!--
+  Real B2: navigate through poses with replanning and NO automatic recovery (see
+  navigate_to_pose_no_recovery.xml). Set by launch/robot_nav.launch.py (default_nav_through_poses_bt_xml).
+-->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <PipelineSequence name="NavigateWithReplanning">
+      <RateController hz="0.333">
+        <Sequence>
+          <RemovePassedGoals input_goals="{goals}" output_goals="{goals}" radius="0.7"/>
+          <ComputePathThroughPoses goals="{goals}" path="{path}" planner_id="GridBased"/>
+        </Sequence>
+      </RateController>
+      <FollowPath path="{path}" controller_id="FollowPath"/>
+    </PipelineSequence>
+  </BehaviorTree>
+</root>

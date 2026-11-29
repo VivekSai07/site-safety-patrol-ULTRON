@@ -2,7 +2,9 @@
 # The whole ULTRON stack on the robot, in one container (docker/robot/). Run on the B2's computer, in the repo.
 #
 #   scripts/robot.sh build               build the image (once, and after a Dockerfile change; git pull needs none)
-#   scripts/robot.sh up [MODE]           start: manual (default) | map | auto      (see below)
+#   scripts/robot.sh up [MODE]           start: manual (default) | map | nav | auto  (see below)
+#   scripts/robot.sh savemap NAME        save the running SLAM map to runs/maps/NAME (map and auto)
+#   scripts/robot.sh motion enable|disable   ask the running motion bridge to accept / ignore /cmd_vel
 #   scripts/robot.sh down                stop everything
 #   scripts/robot.sh status              what runs, and whether the robot's topics arrive
 #   scripts/robot.sh logs [NAME] [-f]    a process's log (dashboard bridge odometry nav pipeline relay motion);
@@ -15,6 +17,7 @@
 #   manual  dashboard, camera relay, pipeline. The operator drives by remote; the dashboard shows objects,
 #           ladder sheets and what to look at next.
 #   map     manual + lidar odometry + SLAM: a live map and the robot's pose on the dashboard.
+#   nav     a saved map (ULTRON_MAP, localisation) + Nav2: goals on the dashboard. Motion as in auto.
 #   auto    map + Nav2 + explore_lite: Let it look around on the dashboard. The robot moves only with
 #           ULTRON_MOTION=1 (the motion bridge); the remote controller always takes over.
 #
@@ -48,7 +51,7 @@ case ${1:-} in
         "${COMPOSE[@]}" build ;;
     up)
         mode=${2:-manual}
-        case $mode in manual|map|auto) ;; *) echo "mode: manual | map | auto" >&2; exit 2 ;; esac
+        case $mode in manual|map|nav|auto) ;; *) echo "mode: manual | map | nav | auto" >&2; exit 2 ;; esac
         [[ -n ${OPENAI_API_KEY:-}${OPENAI_BASE_URL:-} ]] || \
             echo "warning: OPENAI_API_KEY is not set: the pipeline will not start (export it, then up again)" >&2
         if running; then "${COMPOSE[@]}" down --timeout 15 >/dev/null 2>&1 || true; fi
@@ -58,6 +61,30 @@ case ${1:-} in
         sleep 3; tail -n 20 "$LOGS/launch.log" 2>/dev/null || true ;;
     down)
         "${COMPOSE[@]}" down --timeout 20 ;;
+    savemap)
+        name=${2:?savemap NAME}
+        [[ $name =~ ^[A-Za-z0-9._-]+$ && $name != latest ]] || { echo "NAME: letters, digits, . _ -" >&2; exit 2; }
+        running || { echo "not running (scripts/robot.sh up map)" >&2; exit 1; }
+        host="$ULTRON_RUNS_DIR/maps/$name"; guest="/ultron/runs/maps/$name/map"
+        [[ -e $host ]] && { echo "$host exists; choose another name" >&2; exit 2; }
+        mkdir -p "$host"
+        inside "timeout 60 ros2 service call /slam_toolbox/save_map slam_toolbox/srv/SaveMap \"{name: {data: '$guest'}}\"" >/dev/null
+        inside "timeout 60 ros2 service call /slam_toolbox/serialize_map slam_toolbox/srv/SerializePoseGraph \"{filename: '$guest'}\"" >/dev/null
+        for f in map.pgm map.yaml map.posegraph map.data; do
+            [[ -s $host/$f ]] || { echo "saving failed: $host/$f missing (is SLAM mapping? scripts/robot.sh logs nav)" >&2; exit 1; }
+        done
+        # map_saver writes free_thresh 0.25, which makes unknown cells (205) load as FREE; 0.196 keeps them unknown
+        sed -i 's/^free_thresh: 0\.25$/free_thresh: 0.196/' "$host/map.yaml"
+        ln -sfn "$name" "$ULTRON_RUNS_DIR/maps/latest"
+        echo "Map saved: $host  (runs/maps/latest points to it)" ;;
+    motion)
+        case ${2:-} in enable) value=true ;; disable) value=false ;; *) echo "motion enable | disable" >&2; exit 2 ;; esac
+        running || { echo "not running" >&2; exit 1; }
+        inside "ps -eo args | grep -q '[b]2_motion_bridge.py'" ||
+            { echo "no motion bridge in this session (started without --motion / ULTRON_MOTION=1)" >&2; exit 1; }
+        inside "timeout 10 ros2 topic pub --once /ultron/motion/enable std_msgs/msg/Bool '{data: $value}'" >/dev/null
+        echo "sent motion $2; state:"
+        inside "timeout 5 ros2 topic echo --once --qos-durability transient_local --qos-reliability reliable /ultron/motion/state std_msgs/msg/String" || true ;;
     status)
         if ! running; then echo "not running (scripts/robot.sh up [MODE])"; exit 1; fi
         echo "== processes"; inside "ps -eo pid,etime,args --sort=start_time | grep -E 'ultron|ros2|_node|slam|explore|controller|planner|bt_nav|relay|lidar_odom' | grep -v grep | cut -c1-150"

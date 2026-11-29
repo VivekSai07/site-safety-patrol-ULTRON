@@ -24,6 +24,7 @@ dashboard only accepts goals when started with --goals. Contract: docs/EXPLORATI
 
 See docs/dashboard_nav_goal.md for the simulation-only procedure and limits.
 """
+import json
 import queue
 import sys
 import threading
@@ -32,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
+import numpy as np
 import rclpy
 from action_msgs.msg import GoalStatus
 from nav2_msgs.action import NavigateToPose
@@ -42,10 +44,11 @@ from rclpy.action import ActionClient
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import PointCloud2, PointField
-from std_msgs.msg import Bool
+from sensor_msgs.msg import LaserScan, PointCloud2, PointField
+from std_msgs.msg import Bool, String
 from tf2_ros import Buffer, TransformException, TransformListener
 
+from ultron.dashboard.goal_guard import LocalizationGate, goal_cell_problem, scan_endpoints  # noqa: E402
 from ultron.dashboard.ros_link import (ACTION_STATUS, Dashboard, Explorer, explore_on_connect, explore_request,
                                        barrier_mask, barrier_segments, fenced_grid, goal_tolerance, grid_png, keepout_grid, obstacle_cloud,
                                        quaternion_from_yaw, yaw_from_quaternion)
@@ -101,7 +104,11 @@ class DashboardBridge(Node):
             # goal_checker '' = the first of the controller's goal_checker_plugins.
             ('controller_server', 'controller_server'), ('goal_checker', ''),
             ('coarse_xy', 0.4), ('coarse_yaw', 0.4), ('fine_xy', 0.1), ('fine_yaw', 0.1),
-            ('tolerance_wait_s', 3.0)]}  # a goal waits this long for its tolerance at most, then goes anyway
+            ('tolerance_wait_s', 3.0),  # a goal waits this long for its tolerance at most, then goes anyway
+            # Real-robot goal safety (ultron.dashboard.goal_guard), off by default (the simulation has its own
+            # gate); scripts/robot/launch.sh turns both on. goal_clearance_m < 0: no goal cell check.
+            ('goal_clearance_m', -1.0), ('localization_gate', False),
+            ('scan_topic', '/scan'), ('localization_topic', '/ultron/localization_state')]}
         self.p = p
         self.dash = Dashboard(p['dashboard_url'])
         self.outbox = Outbox(self.get_logger())
@@ -125,6 +132,18 @@ class DashboardBridge(Node):
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
         self.create_timer(1.0 / p['pose_rate_hz'], self.send_pose)
+
+        self.goal_map = None   # newest /map, for the goal cell check
+        self.aborted = set()   # goal seqs this bridge stopped itself (its own FAILED report stands)
+        self.gate = None
+        if p['localization_gate']:
+            self.gate = LocalizationGate()
+            self.pending_scans = []
+            self.create_subscription(LaserScan, p['scan_topic'], self.pending_scans.append, QoSProfile(
+                depth=50, reliability=ReliabilityPolicy.BEST_EFFORT))
+            self.loc_pub = self.create_publisher(String, p['localization_topic'], qos)
+            self.loc_published = (None, 0.0)
+            self.create_timer(0.05, self.score_scans)
 
         self.nav = ActionClient(self, NavigateToPose, p['action_name'])
         server = '/' + p['controller_server'].lstrip('/')
@@ -209,6 +228,12 @@ class DashboardBridge(Node):
         with self.lock:
             goal, self.pending_goal = self.pending_goal, None
             cancelled = set(self.cancelled)
+        if self.active and self.gate is not None and not self.gate.ok()[0]:  # localization lost mid-goal
+            seq = self.active[0]
+            self.active[1].cancel_goal_async()
+            self.active = None
+            self.aborted.add(seq)
+            self.report(seq, 'FAILED', f'stopped: localization {self.gate.ok()[1]}'[:200])
         if self.active and self.active[0] in cancelled:  # the dashboard ended it (a pause ended): stop it
             self.get_logger().info(f'goal {self.active[0]}: cancelled by the dashboard')
             self.active[1].cancel_goal_async()  # its CANCELED result is reported as usual
@@ -240,6 +265,10 @@ class DashboardBridge(Node):
                 self.waiting = (goal, deadline)  # try again next tick: discovery takes a moment after start
             else:
                 self.report(seq, 'FAILED', 'navigation not available')
+            return
+        problem = self.goal_problem(goal)
+        if problem:  # never sent: no Nav2 result will follow
+            self.report(seq, 'FAILED', f'rejected before dispatch: {problem}'[:200])
             return
         msg = NavigateToPose.Goal()
         pose = msg.pose
@@ -332,6 +361,10 @@ class DashboardBridge(Node):
         status = future.result().status
         if self.active and self.active[0] == seq:
             self.active = None
+        if seq in self.aborted:  # this bridge stopped it and already reported why
+            self.aborted.discard(seq)
+            self.goal_modes.pop(seq, None)
+            return
         mode = self.goal_modes.pop(seq, '')  # with what tolerance it was reached
         self.report(seq, ACTION_STATUS.get(status, 'FAILED'),
                     mode if status == GoalStatus.STATUS_SUCCEEDED else f'nav2 status {status}')
@@ -440,7 +473,9 @@ class DashboardBridge(Node):
 
     # ROS -> dashboard ------------------------------------------------------------------------
     def on_map(self, msg):
-        self.latest_map = msg
+        self.latest_map = self.goal_map = msg
+        if self.gate is not None:
+            self.gate.update_map(msg)
         with self.lock:
             self.slam_map, self.fence_dirty = msg, True
 
@@ -455,6 +490,62 @@ class DashboardBridge(Node):
             return
         png = grid_png(info.width, info.height, msg.data)
         self.outbox.put('map', self.dash.post_map, png, info.resolution, info.origin.position.x, info.origin.position.y)
+
+    # real-robot goal safety -------------------------------------------------------------------
+    def goal_problem(self, goal):
+        """Why this goal must not go to Nav2 (goal_guard), or None."""
+        if self.gate is not None:
+            ok, why = self.gate.ok()
+            if not ok:
+                return f'localization {why}'
+        if self.p['goal_clearance_m'] >= 0:
+            if goal.get('frame_id', 'map') != self.p['map_frame']:
+                return f"goal frame {goal.get('frame_id')} is not {self.p['map_frame']}"
+            m = self.goal_map
+            if m is None:
+                return 'no map yet'
+            cells = np.asarray(m.data, dtype=np.int16).reshape(m.info.height, m.info.width)
+            origin = (m.info.origin.position.x, m.info.origin.position.y)
+            return goal_cell_problem(cells, m.info.resolution, origin, float(goal['x']), float(goal['y']),
+                                     self.p['goal_clearance_m'])
+        return None
+
+    def score_scans(self):
+        """Score each scan against the map at its own stamp (once TF has caught up), then publish the state."""
+        now = self.get_clock().now().nanoseconds * 1e-9
+        if now <= 0:
+            return
+        ready, waiting = [], []  # the subscription appends on this same (single-threaded) executor
+        for m in self.pending_scans:
+            age = now - (m.header.stamp.sec + m.header.stamp.nanosec * 1e-9)
+            (ready if age >= 0.15 else waiting).append(m)
+        self.pending_scans[:] = waiting[-50:]  # never grow without bound
+        for msg in ready:
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+            pose = mount = None
+            try:
+                tf = self.tf.lookup_transform(self.p['map_frame'], self.p['base_frame'], msg.header.stamp)
+                q = tf.transform.rotation
+                pose = (tf.transform.translation.x, tf.transform.translation.y, yaw_from_quaternion(q.x, q.y, q.z, q.w))
+                tf = self.tf.lookup_transform(self.p['base_frame'], msg.header.frame_id, rclpy.time.Time())
+                q = tf.transform.rotation
+                mount = (tf.transform.translation.x, tf.transform.translation.y, yaw_from_quaternion(q.x, q.y, q.z, q.w))
+            except TransformException:
+                if now - stamp < 0.6:  # lidar odometry stamps TF with the scan's time, a little later: wait
+                    self.pending_scans.insert(0, msg)
+                    continue
+                pose = None
+            points = scan_endpoints(msg.ranges, msg.angle_min, msg.angle_increment, msg.range_min, msg.range_max,
+                                    mount or (0.0, 0.0, 0.0))
+            self.gate.update_scan(stamp, pose, points)
+        self.gate.tick(now)
+        state = self.gate.snapshot(now)
+        last_state, last_t = self.loc_published
+        if ready or state.state != last_state or now - last_t >= 0.5:  # a heartbeat for the motion bridge
+            if state.state != last_state:
+                self.get_logger().info(f'localization {state.state}: {state.reason}')
+            self.loc_pub.publish(String(data=json.dumps(state.to_dict())))
+            self.loc_published = (state.state, now)
 
     def send_pose(self):
         mission = self.mission

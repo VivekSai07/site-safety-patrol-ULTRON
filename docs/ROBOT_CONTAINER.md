@@ -20,12 +20,60 @@ scripts/robot.sh logs pipeline -f         # any of: dashboard bridge odometry na
 scripts/robot.sh down
 ```
 
+## One script per job
+
+Run on the computer that runs the stack, from the repository root. Each starts the container in one mode,
+waits for the dashboard, prints its address and follows the log. Ctrl+C stops everything.
+
+| Script | Does | On Ctrl+C |
+|---|---|---|
+| `scripts/mapping.sh [--name NAME]` | live map and pose on the dashboard while the operator drives by remote (never moves the robot) | saves the map to `runs/maps/NAME`, stops |
+| `scripts/navigation.sh [--map NAME] [--pose X,Y,YAW]` | localisation on a saved map (default `runs/maps/latest`) + Nav2; goals from the dashboard | stops |
+| `scripts/explore.sh [--name NAME]` | mapping + Nav2 + explore_lite; press Start exploration on the dashboard | saves the map, stops |
+
+`navigation.sh` and `explore.sh` are **dry runs** unless started with
+`--motion --operator NAME --confirm-rc-priority --confirm-estop --confirm-clear-zone` and
+`ULTRON_B2_INTERFACE=<interface>`. The motion bridge then starts disabled; `scripts/robot.sh motion enable`
+and `motion disable` switch it. Follow [FIRST_MOTION.md](FIRST_MOTION.md) first. `--motion` is **refused while
+the image has no Unitree SDK** (`unitree_sdk2py`). The `docker-deploy` image installs it; this branch's
+`docker/robot` image does not.
+
+Safety on this path (all modes with Nav2):
+- **Localisation gate.** The dashboard bridge scores every `/scan` against `/map` at the scan's own time
+  (`ultron.dashboard.goal_guard`, the simulation's `LocalizationMonitor`). It publishes the state on
+  `/ultron/localization_state`. It is VALID only after 5 consecutive scans match (score >= 0.6). It turns
+  STALE after 2 s without scans or pose, and DEGRADED or LOST when scans stop matching.
+  - Unless VALID, dashboard goals are refused and a running goal is stopped.
+  - The motion bridge refuses an enable, and while driving drops to DISABLED with one StopMove when the state
+    leaves VALID or falls silent for 1 s. That covers exploration goals too. Re-enable by hand once VALID.
+  - The match score measures agreement with the map, not accuracy: a symmetric room can still give a
+    confident wrong pose.
+- **Goal check before dispatch.** These goals are FAILED and never reach Nav2:
+  - outside the map;
+  - on an unknown cell;
+  - within 0.6 m of an occupied cell (the B2 footprint's corner radius).
+- **No automatic recovery.** Nav2 runs `config/robot/navigate_*_no_recovery.xml`: no spin, back-up or wait
+  after a failure. The goal ends ABORTED and the robot stops.
+
+Measured on the recording `all_20261128_214907` (replay, motion off): scores 0.9-0.98 on its saved map;
+3 short DEGRADED drops (no TF at a scan's time) in 270 s; each recovers after 5 good scans, and each
+needs a new enable if it happened while driving.
+
+Limits of this path:
+- `navigation.sh` needs the robot at the given pose in the saved map (default: where mapping started). The
+  dashboard has no "set initial pose".
+- The dashboard listens on all interfaces without a login.
+
+`scripts/robot.sh savemap NAME` saves the map of a running `map` or `auto` session by hand. Testing on a
+recording: `export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1`, add `--bag-test`, then `scripts/robot.sh play BAG`.
+
 ## Modes
 
 | Mode | Runs | Who drives |
 |---|---|---|
 | `manual` | dashboard + bridge, relay, pipeline (`--navigator operator`; its own lidar odometry for object positions) | remote controller |
 | `map` | manual + `lidar_odometry.py` (odom -> base_link), pointcloud_to_laserscan, slam_toolbox: live map and pose on the dashboard, objects placed in that map | remote controller |
+| `nav` | manual + lidar odometry + slam_toolbox localisation on a saved map + Nav2 (`ULTRON_MAP`; team_kiss only) | Nav2, only with `ULTRON_MOTION=1` |
 | `auto` | map + Nav2 + explore_lite (Let it look around on the dashboard's Robot tab), pipeline `--navigator dashboard` (view goals) | Nav2, only with `ULTRON_MOTION=1` (`scripts/b2_motion_bridge.py`); the remote always takes over |
 
 `map` and `auto` take odometry and the map from `ULTRON_LOCALIZATION`: `team_kiss` (default, as described

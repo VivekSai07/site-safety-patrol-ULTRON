@@ -62,6 +62,10 @@ class Settings:
     max_linear: float = MAX_LINEAR
     max_yaw: float = MAX_YAW
     dt: float = 0.05                  # command period, for motion.Command.validate (0 < dt <= 0.2)
+    # Localization gate (scripts/b2_motion_bridge.py turns it on): enable only while the dashboard bridge
+    # reports VALID localization, at most localization_timeout old; leaving VALID disables (a new enable needed)
+    require_localization: bool = False
+    localization_timeout: float = 1.0
 
 
 @dataclass
@@ -80,6 +84,9 @@ class MotionBridgeLogic:
     enabled_at: float = None
     controller_active: bool = False   # the latest controller state had a stick out or a key down
     _stale_stopped: bool = False
+    loc_valid: bool = False           # the latest localization state was VALID
+    loc_stamp: float = None           # when it arrived
+    loc_reason: str = 'no localization state yet'
 
     # --- inputs ---------------------------------------------------------------------------------
     def on_controller(self, lx, ly, rx, ry, keys, now):
@@ -109,6 +116,22 @@ class MotionBridgeLogic:
         self.cmd, self.cmd_stamp, self._stale_stopped = clamped, now, False
         return []
 
+    def on_localization(self, valid, reason, now):
+        """The dashboard bridge's localization state: VALID or not, with its reason."""
+        self.loc_valid, self.loc_stamp, self.loc_reason = bool(valid), now, str(reason)
+        if self.settings.require_localization and not self.loc_valid and self.state == ENABLED:
+            return self._stop_if_moving() + self._set(DISABLED, f'localization {self.loc_reason}')
+        return []
+
+    def localization_ok(self, now):
+        if not self.settings.require_localization:
+            return True, ''
+        if self.loc_stamp is None or now - self.loc_stamp > self.settings.localization_timeout:
+            return False, 'localization state missing or stale'
+        if not self.loc_valid:
+            return False, f'localization {self.loc_reason}'
+        return True, ''
+
     def on_enable(self, enable, now):
         """The operator's enable (True) or disable (False)."""
         if not enable:
@@ -116,6 +139,9 @@ class MotionBridgeLogic:
             if self.state in (ENABLED, TAKEN_OVER):
                 actions += self._set(DISABLED, 'operator disabled')
             return actions
+        loc_ok, why = self.localization_ok(now)
+        if not loc_ok:
+            return [('state', self.state, f'enable refused: {why}')]
         if not self._fresh(now, self.settings.enable_freshness):
             return self._set(NO_CONTROLLER, 'enable refused: no fresh controller state')
         idle_since = now - self.active_stamp if self.active_stamp is not None else math.inf
@@ -145,6 +171,9 @@ class MotionBridgeLogic:
             return actions
         if self.state != ENABLED:
             return []
+        loc_ok, why = self.localization_ok(now)
+        if not loc_ok:
+            return self._stop_if_moving() + self._set(DISABLED, why)
         fresh = (self.cmd is not None and self.cmd_stamp is not None and self.cmd_stamp > self.enabled_at
                  and now - self.cmd_stamp <= self.settings.cmd_timeout)
         if not fresh:
