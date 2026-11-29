@@ -268,6 +268,36 @@ Expected from the replay on the recording `all_20261128_214907` and the stand-in
 - no automatic recovery moves;
 - exploration finished with 94 % of the room mapped once the door line was drawn.
 
+### Results of the 2026-11-29 session
+
+The stack ran on the team laptop, connected to the B2 by Ethernet (`eno1`, ROS domain 1). Evidence:
+- the saved map `runs/maps/site1`;
+- the process logs `runs/robot/logs/` (bridge, motion, nav, odometry);
+- the TF tree `docs/evidence/tf_frames_2026-11-29_robot.gv` (`view_frames` at 05:03, while only `map -> odom` was published).
+
+No rosbags were recorded.
+
+| # | Step | Result |
+|---|---|---|
+| 1 | Topics, read-only | Lidar, camera and depth arrived; dashboard map, pose and images shown. The lidar is **0.32 m** above the floor on this robot (0.70 m in the recording `all_20261128_214907`); odometry found the floor in 1601 of 1777 scans |
+| 2 | Mapping with the Unitree remote | **Works.** Map `site1` saved (0.05 m cells) |
+| 3 | Navigation from the dashboard, with motion | **Operator: Nav2 worked from dashboard goals.** See the log details below |
+| 4 | Exploration | **Not tried** |
+
+Step 3 in detail:
+- Localisation on `site1` became VALID with scores 0.73–0.98.
+- The motion bridge started DISABLED and was enabled three times. The remote took over each time (TAKEN_OVER), as designed.
+- In the logs on this laptop:
+  - two dashboard goals were ACCEPTED by Nav2, then ABORTED by the controller (`Optimizer fail to compute path`);
+  - one goal was refused before dispatch (`obstacle within 0.60 m`);
+  - no goal is logged as SUCCEEDED.
+- Localisation left VALID often: 8 times "Pose jumped between scans" (more than 0.5 m or 0.35 rad between scans), 2 times LOST, 2 times STALE (no scan for 2 s). Each time it leaves VALID while driving, the motion bridge disables, and the operator has to enable again.
+
+Next:
+- Tune the jump threshold and look at slam_toolbox localisation on this robot's low lidar.
+- Find why MPPI fails to compute a path: robot footprint against the low lidar's obstacle heights.
+- Try exploration (step 4) with door lines drawn first.
+
 ## Test sequence
 
 Each row is a separate approval, including the individual rows under
