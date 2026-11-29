@@ -1,0 +1,320 @@
+"""Part views, part crops, frame quality, the label reader in the form reader. No model, no network."""
+import math
+import unittest
+
+try:
+    import numpy as np
+    from PIL import Image, ImageFilter
+except ImportError:  # pragma: no cover
+    raise unittest.SkipTest("numpy and Pillow are needed")
+
+from ultron.labels import fuse
+from ultron.labels.inline import candidates, merge, read_labels
+from ultron.pipeline import evidence, parts
+from ultron.pipeline.coverage import missing_views
+from ultron.pipeline.types import Keyframe, SiteObject
+from ultron.protocol import form, sections
+from ultron.protocol.crops import Crop, job_images, source_detail, to_photo
+from ultron.protocol.frames import Frame
+
+CAMERA = parts.Camera()
+
+
+def a_frame(position=(5.0, 5.0), along_x=True, height=2.0, lying=False):
+    """A ladder whose footprint is 1.2 m long and 0.5 m wide (an open A-frame), in 0.1 m cells."""
+    cells = {}
+    long, short = (6, 2) if not lying else (17, 2)
+    for a in range(-long, long):
+        for b in range(-short, short + 1):
+            i, j = (a, b) if along_x else (b, a)
+            cells[f"{int(position[0] / 0.1) + i},{int(position[1] / 0.1) + j}"] = 3
+    zband = [-CAMERA.height, (0.12 if lying else height) - CAMERA.height]
+    return SiteObject("LAD-001", "ladder", list(position), sightings=5, cells=cells, zband=zband)
+
+
+def keyframe(side, distance, box=(300, 0, 700, 1000), name="KF-00001"):
+    return Keyframe(name, "LAD-001", f"keyframes/{name}.jpg", 0.0, list(box), None, distance, side, 500.0, 0.9)
+
+
+def noise(size=(1280, 720), seed=0, level=None):
+    pixels = np.random.default_rng(seed).integers(60, 200, (size[1], size[0], 3), dtype=np.uint8)
+    if level is not None:
+        pixels[:] = level
+    return Image.fromarray(pixels)
+
+
+class CameraGeometryTest(unittest.TestCase):
+    def test_feet_on_the_floor_fit_only_from_far_enough_and_cannot_reach_condition_detail(self):
+        feet = parts.STANDING[0]
+        distance, detail = parts.plan_range(feet, CAMERA)
+        self.assertAlmostEqual(distance, 1.73, delta=0.05)          # the floor enters the frame from here
+        self.assertLess(detail, form.CONDITION)                     # ~340 px/m: wear on a foot cap is out of reach
+        self.assertEqual(parts.ceiling(feet, CAMERA), {"5.1": True, "5.2": False})
+
+    def test_the_middle_band_is_planned_close_enough_for_condition_rows(self):
+        middle = parts.STANDING[2]
+        distance, detail = parts.plan_range(middle, CAMERA)
+        self.assertLess(distance, 0.8)
+        self.assertGreaterEqual(detail, form.CONDITION)
+        self.assertTrue(parts.frame_sees(middle, CAMERA, distance))
+        self.assertFalse(parts.frame_sees(parts.STANDING[0], CAMERA, distance))  # feet below the frame there
+
+    def test_a_short_ladder_has_no_top_band_and_a_lying_one_is_one_part(self):
+        self.assertEqual([p.name for p in parts.parts_for(a_frame(height=1.0))], ["feet", "lower", "middle"])
+        self.assertEqual([p.name for p in parts.parts_for(a_frame(lying=True))], ["lying"])
+
+
+class PartViewTest(unittest.TestCase):
+    def test_the_broad_side_is_asked_first_with_the_middle_band_first(self):
+        ladder = a_frame(along_x=True)                                # spread along x: rungs face +-x
+        self.assertEqual(sorted(parts.face_sides(ladder)), [0, 4])
+        requests = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, limit=8)
+        self.assertEqual(requests[0].view, "part:middle")
+        self.assertIn(requests[0].side, (0, 4))
+        # the camera, 0.34 m ahead of the base, ends up ~0.77 m from the near face (0.65 m from the centre)
+        stand = math.dist((requests[0].x, requests[0].y), ladder.position)
+        self.assertAlmostEqual(stand, 0.77 + 0.65 + parts.CAMERA_FORWARD, delta=0.1)
+        self.assertAlmostEqual(abs(requests[0].yaw), 0.0 if requests[0].side == 4 else math.pi, delta=0.05)
+
+    def test_blocked_faces_fall_back_to_45_degrees_and_tried_views_are_not_asked_again(self):
+        ladder = a_frame(along_x=True)
+        blocked = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, is_free=lambda x, y: abs(y - 5.0) > 0.3,
+                                      only={"middle"})
+        self.assertTrue(blocked and blocked[0].side in (1, 3, 5, 7))
+        again = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, only={"middle"},
+                                    exclude={("part:middle", s) for s in (0, 4)})
+        self.assertTrue(again and again[0].side not in (0, 4))
+
+    def test_a_part_a_keyframe_already_shows_is_not_asked_again_and_the_replan_asks_the_other_face(self):
+        ladder = a_frame(along_x=True)
+        middle_distance, _ = parts.plan_range(parts.STANDING[2], CAMERA)
+        seen = [keyframe(0, middle_distance)]
+        self.assertFalse(parts.part_requests(ladder, seen, CAMERA, only={"middle"}))
+        other = parts.part_requests(ladder, seen, CAMERA, only={"middle"}, faces=2)
+        self.assertEqual([r.side for r in other], [4])
+
+    def test_requests_are_bounded_and_need_a_position(self):
+        ladder = a_frame()
+        self.assertLessEqual(len(parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, limit=2)), 2)
+        ladder.position = None
+        self.assertEqual(parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA), [])
+
+    def test_a_lying_ladder_is_seen_across_its_length(self):
+        ladder = a_frame(along_x=True, lying=True)
+        requests = parts.part_requests(ladder, [keyframe(0, 3.0)], CAMERA)
+        self.assertEqual([(r.view, r.side in (2, 6)) for r in requests], [("part:lying", True)])
+
+    def test_missing_views_adds_part_views_only_for_a_ladder_it_can_get_near(self):
+        ladder = a_frame()
+        views = missing_views(ladder, [keyframe(2, 3.0)])
+        self.assertTrue(any(r.view.startswith("part:") for r in views))
+        self.assertLessEqual(sum(r.view.startswith("part:") for r in views), parts.MAX_PART_VIEWS)
+        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], part_views=False) if r.view.startswith("part:")])
+        # nothing standable within close range on any side (behind a no-cross line): no close-ups
+        far_only = lambda x, y: math.dist((x, y), ladder.position) > 3.0  # noqa: E731
+        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], far_only) if r.view.startswith("part:")])
+
+
+class FrameQualityTest(unittest.TestCase):
+    def test_blur_and_bad_exposure_are_told_apart_from_a_good_frame(self):
+        box = [200, 100, 800, 900]
+        good = evidence.frame_quality(noise(), box)
+        blurred = evidence.frame_quality(noise().filter(ImageFilter.GaussianBlur(1.5)), box)
+        smeared = evidence.frame_quality(noise().filter(ImageFilter.GaussianBlur(8)), box)
+        self.assertEqual((smeared.usable, smeared.reason), (False, "blurred"))
+        dark = evidence.frame_quality(noise(level=10), box)
+        self.assertTrue(good.usable)
+        self.assertLess(blurred.sharpness, 0.35 * good.sharpness)
+        self.assertEqual((dark.usable, dark.reason), (False, "too dark"))
+        dropped = evidence.drop_blurred({"a": good, "b": blurred})
+        self.assertEqual(list(dropped), ["b"])
+        self.assertIn("motion blur", dropped["b"])
+
+    def test_viewing_along_the_rungs_counts_less(self):
+        self.assertEqual(evidence.angle_factor(0, [0, 4]), 1.0)
+        self.assertAlmostEqual(evidence.angle_factor(2, [0, 4]), 0.3)
+        self.assertEqual(evidence.angle_factor(3, []), 1.0)
+
+
+class CropTest(unittest.TestCase):
+    def frames(self):
+        middle_distance, _ = parts.plan_range(parts.STANDING[2], CAMERA)
+        keyframes = [keyframe(4, 2.5, (350, 60, 650, 980), "KF-00001"),
+                     keyframe(4, middle_distance, (150, 0, 850, 1000), "KF-00002"),
+                     keyframe(5, 1.8, (300, 0, 700, 1000), "KF-00003"),
+                     keyframe(3, 1.0, (200, 0, 800, 1000), "KF-00004")]
+        images = {"KF-00001": noise(seed=1), "KF-00002": noise(seed=2), "KF-00003": noise(seed=3),
+                  "KF-00004": noise(seed=4).filter(ImageFilter.GaussianBlur(8))}  # motion blurred
+        return keyframes, images
+
+    def test_crops_are_cut_at_native_resolution_from_sharp_frames_with_camera_detail(self):
+        keyframes, images = self.frames()
+        plan = evidence.plan(a_frame(along_x=True), keyframes,
+                             lambda k: Frame(images[k.id], name=k.id), CAMERA)
+        self.assertIn("KF-00004", plan.dropped)                      # blurred: not used
+        self.assertEqual(plan.photos[0].id, "KF-00001")              # the whole ladder in view leads
+        by_part = {}
+        for crop in plan.crops:
+            by_part.setdefault(crop.part, crop)                       # the best crop of each part comes first
+        self.assertIn("middle", by_part)
+        middle = by_part["middle"]
+        self.assertEqual(plan.photos[middle.photo].id, "KF-00002")   # the close view gives the middle band
+        self.assertGreaterEqual(middle.detail, form.CONDITION)
+        x0, y0, x1, y1 = evidence.pixel_box(middle.box, (1280, 720))
+        self.assertLessEqual(abs(middle.image.width - (x1 - x0)), 2)  # native pixels, not resampled
+        self.assertGreater(max(middle.view().size), max(middle.image.size) - 1)
+        feet = by_part["feet"]
+        self.assertLess(feet.detail, form.CONDITION)
+
+    def test_a_box_in_a_crop_maps_back_to_its_photo(self):
+        crop = Crop(2, "feet", [200, 600, 600, 1000], noise((40, 40)), 340, 1.7)
+        self.assertEqual(to_photo((2, crop.box, crop), [0, 0, 1000, 1000]), (2, [200, 600, 600, 1000]))
+        self.assertEqual(to_photo((2, crop.box, crop), [500, 500, 1000, 1000]), (2, [400, 800, 600, 1000]))
+        self.assertEqual(source_detail((2, crop.box, crop), 900.0), 340)
+        self.assertEqual(source_detail((0, None, 0.5), 800.0), 400.0)  # the downscaled overview resolves less
+
+
+class SectionCropTest(unittest.TestCase):
+    class Vlm:
+        def __init__(self, cite=1, box=(0, 0, 1000, 1000), state="OK"):
+            self.calls, self.cite, self.box, self.state = [], cite, box, state
+
+        def ask(self, prompt, frames, name, schema, quick=True):
+            self.calls.append((name, len(frames), prompt))
+            if name == "identity":
+                return {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium", "anzahl_sprossen": None,
+                        "leiterlaenge": None, "hersteller": "LW", "artikel_typ_nummer": None, "inventar_nummer": None,
+                        "plakette": {"present": True, "next_month": 3, "next_year": 2026, "text": "26",
+                                     "image": None, "box": None}}
+            keys = schema["properties"]["criteria"]["items"]["properties"]["key"]["enum"]
+            return {"observations": [{"image": self.cite, "shows": "two rails, five rungs"}],
+                    "criteria": [{"key": k, "state": self.state, "severity": "none", "seen": "straight rail",
+                                  "reason": "sichtbar", "image": self.cite, "box": list(self.box) if self.box else None,
+                                  "confidence": 0.9} for k in keys],
+                    "missing_parts": ["feet"]}
+
+    def setUp(self):
+        self.frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
+        self.crops = [Crop(1, "middle", [100, 0, 900, 900], noise((800, 650)), 840, 0.77),
+                      Crop(0, "feet", [300, 700, 700, 1000], noise((500, 210)), 340, 1.73)]
+
+    def test_each_section_sees_the_overview_and_its_own_parts_and_citations_go_back_to_photos(self):
+        vlm = self.Vlm(cite=1)
+        answer = sections.read(vlm, self.frames, [300.0, 840.0], 643.6, crops=self.crops)
+        names = [c[0] for c in vlm.calls]
+        self.assertEqual(names, [f"section-{n}" for n in range(1, 8)] + ["identity"])
+        rails = vlm.calls[0][2]
+        self.assertIn("Image 1: close crop of the ladder's middle band (photo 1)", rails)
+        self.assertIn("1. observations", rails)
+        feet = vlm.calls[4][2]
+        self.assertIn("feet band (photo 0)", feet)
+        self.assertNotIn("middle band", feet)
+        by_id = {c["id"]: c for c in answer["criteria"]}
+        self.assertEqual((by_id["1.2"]["status"], by_id["1.2"]["image"], by_id["1.2"]["box"]),
+                         (form.OK, 1, [100, 0, 900, 900]))            # crop 1 is photo 1's middle band
+        self.assertEqual(by_id["1.3"]["status"], form.NOT_VISIBLE)     # burrs need 2000 px/m: refused
+        self.assertEqual(by_id["5.2"]["status"], form.NOT_VISIBLE)     # foot wear from 340 px/m: refused
+        self.assertEqual(by_id["5.1"]["status"], form.OK)              # a foot there or not: 150 px/m is enough
+        self.assertIn("[Bild 1: straight rail]", by_id["1.2"]["remark"])
+        self.assertEqual(answer["missing_parts"], ["feet"])
+
+    def test_an_ok_without_a_box_is_not_taken(self):
+        answer = sections.read(self.Vlm(cite=1, box=None), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
+        self.assertEqual({c["status"] for c in answer["criteria"]}, {form.NOT_VISIBLE})
+
+    def test_the_overview_is_downscaled_and_counts_at_its_sent_resolution(self):
+        images, captions, sources = job_images(self.crops, self.frames, 0, None, 5)
+        self.assertEqual(max(images[0].image.size), 1024)
+        self.assertAlmostEqual(source_detail(sources[0], 300.0), 300.0 * 0.8)
+        self.assertEqual(len(images), 3)
+
+
+class LabelFusionTest(unittest.TestCase):
+    def page1(self, **changes):
+        base = {"inventar_nr": None, "hersteller": "LW-Leitern", "artikel_typ_nr": "85294", "aufstiegsart": None,
+                "anzahl_stufen": 6, "leiterlaenge_m": None, "naechste_pruefung_mm_yyyy": "03/2026",
+                "plakette_status": fuse.EXPIRED, "flags": [],
+                "evidence": {"plakette": {"photo": 1, "box": [400, 300, 500, 400], "literal_text": "26, 3 punched"},
+                             "hersteller": {"method": "vlm", "photo": 1}}}
+        base.update(changes)
+        return base
+
+    def test_the_reader_stands_the_model_fills_gaps_and_disagreements_are_flagged(self):
+        ladder, plakette, conflicts, provenance = merge(
+            self.page1(), {"hersteller": "LW Leitern", "artikel_typ_nummer": "85249", "werkstoff": "Aluminium",
+                           "inventar_nummer": "Nr. 4", "anzahl_sprossen": None},
+            {"present": True, "next_month": 4, "next_year": 2026})
+        self.assertEqual(ladder["hersteller"], "LW-Leitern")              # same text, no conflict
+        self.assertEqual(ladder["artikel_typ_nummer"], "85294")           # the reader's
+        self.assertEqual(ladder["inventar_nummer"], "Nr. 4")              # the reader had none: the model's
+        self.assertEqual(ladder["anzahl_sprossen"], 6)
+        self.assertEqual(provenance["inventar_nummer"], "model")
+        self.assertTrue(provenance["artikel_typ_nummer"].startswith("label_reader"))
+        self.assertEqual({c["field"] for c in conflicts}, {"artikel_typ_nummer", "plakette"})
+        self.assertEqual((plakette["next_month"], plakette["next_year"], plakette["image"]), (3, 2026, 1))
+
+    def test_an_unreadable_sticker_stays_unread_whatever_the_model_claims(self):
+        _, plakette, conflicts, _ = merge(
+            self.page1(naechste_pruefung_mm_yyyy=None, plakette_status=fuse.ILLEGIBLE), {},
+            {"present": True, "next_month": 8, "next_year": 2027})
+        self.assertEqual((plakette["present"], plakette["next_year"]), (True, None))
+        self.assertEqual(conflicts[0]["field"], "plakette")
+
+    def test_without_a_label_in_view_or_without_the_reader_the_model_counts(self):
+        model = {"present": True, "next_month": 8, "next_year": 2027, "image": 0, "box": [1, 1, 50, 50]}
+        no_label = self.page1(hersteller=None, artikel_typ_nr=None, anzahl_stufen=None, naechste_pruefung_mm_yyyy=None,
+                              plakette_status=fuse.ILLEGIBLE, flags=[fuse.FLAG_NO_LABEL])
+        for page1 in (no_label, None):
+            _, plakette, conflicts, _ = merge(page1, {"hersteller": "X"}, dict(model))
+            self.assertEqual((plakette["next_year"], conflicts), (2027, []))
+
+    def test_only_close_frames_are_searched_and_sources_point_at_frames(self):
+        self.assertEqual(candidates([200.0, 900.0, 600.0, None], 4), [1, 2, 3])
+        self.assertIsNone(read_labels(None, [Frame(noise())], [200.0]))
+
+        class Vlm:
+            def ask(self, prompt, frames, name, schema, quick=True):
+                if name == "locate":
+                    return {"detections": [{"cls": "type_instruction_label", "box": [400, 200, 600, 800],
+                                            "confidence": 0.9, "note": ""}]}
+                return {"fields": {"hersteller": {"value": "LW-Leitern", "confidence": 0.9, "image": 0}},
+                        "plakette": {"kind": "none_seen", "marked": False, "month": None, "year": None,
+                                     "legible": False, "damaged": False, "confidence": 0, "literal_text": "",
+                                     "image": None}, "endkontrolle_seen": False, "notes": ""}
+
+        frames = [Frame(noise((640, 480), seed=s), name=f"p{s}") for s in range(2)]
+        result = read_labels(Vlm(), frames, [200.0, 900.0], today=(2026, 11))
+        self.assertEqual(result["searched"], [1])
+        self.assertEqual(result["sources"][0]["photo"], 1)
+        self.assertEqual(result["page1"]["hersteller"], "LW-Leitern")
+        self.assertEqual(result["page1"]["evidence"]["hersteller"]["photo"], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ReplanTest(unittest.TestCase):
+    def test_open_rows_and_named_parts_become_bounded_views_of_both_faces(self):
+        from ultron.pipeline.inspection import Inspection
+
+        ladder = a_frame(along_x=True)
+        middle_distance, _ = parts.plan_range(parts.STANDING[2], CAMERA)
+        frames = [keyframe(0, middle_distance), keyframe(0, 1.8, name="KF-00002")]
+
+        class Keyframes:
+            def for_object(self, object_id):
+                return frames
+
+        inspection = Inspection(None, Keyframes(), None, None, optics=CAMERA, max_replan_views=3)
+        answer = {"criteria": [{"id": "1.2", "status": form.OK, "image": 0, "box": [1, 1, 500, 500],
+                                "confidence": 0.9}], "missing_parts": ["feet", "wheels"], "ladder": {}}
+        job = {"frames": [None, None], "details": [840.0, 350.0]}
+        requests = inspection.replan_requests(ladder, job, answer)
+        self.assertLessEqual(len(requests), 3)
+        self.assertTrue(requests)
+        self.assertTrue(all(r.view.startswith("part:") for r in requests))
+        self.assertIn(("part:middle", 4), {(r.view, r.side) for r in requests})  # the other face of the middle band
+        none = inspection.replan_requests(ladder, job, answer, tried={(r.view, r.side) for r in requests} | {
+            (f"part:{p}", s) for p in ("feet", "lower", "middle", "upper", "top") for s in range(8)})
+        self.assertEqual(none, [])
