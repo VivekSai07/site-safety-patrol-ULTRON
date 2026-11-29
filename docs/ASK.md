@@ -44,6 +44,31 @@ API: `POST /api/ask {"question", "lang"?, "site"?}`, `GET /api/memory`,
 
 Questions can be linked: `/?tab=ask&q=Is%20the%20site%20safe%20against%20fire%3F` asks on opening.
 
+## Demo runbook (robot container)
+
+The container's dashboard reads the pipeline's `--data` (`$RUNS/data`) and `$MODELS/runs/sites`.
+The pipeline keeps one `MISSION` for the container's lifetime, and a restart with the same mission
+adds to the same history line. For a before/after story, give each patrol its own mission:
+
+```bash
+MISSION=DEMO-1 scripts/robot.sh up map     # patrol 1: the site as set up
+scripts/robot.sh down                      # (TERM: the live record becomes DEMO-1's line at the next start)
+# bring the hydrant and the first-aid box into the demo area
+MISSION=DEMO-2 scripts/robot.sh up map     # patrol 2
+```
+
+Then, on the dashboard's *Fragen / Ask* tab: "Ist die Baustelle gegen Feuer gesichert?" and "Gibt es
+Vorkehrungen für Verletzungen von Arbeitern?" (also chips under the box, and links such as
+`/?tab=ask&q=...`). Questions work during a patrol too: the running one is read from
+`history-live.json`. Objects of both patrols line up only if their poses are in one map frame
+(the same SLAM session or a saved map); without that, patrol 2 makes new ids for the same things.
+The Ask tab needs the pipeline's folders on the dashboard's disk, as in the container. In the
+two-machine setup of the README (dashboard on the robot, pipeline on a GPU box) it has no memory
+to read.
+
+With a hosted model (gpt-6.1-terra in config/vlm.env) the dashboard needs `OPENAI_API_KEY` in its
+environment too; without a model, or when it takes over 15 s, the template answers.
+
 ## Measured on the real hall recording
 
 Two patrols of `rosbag2_2026_11_28-00_48_42` on one stored map (`--site hall --map-id hall-v1`,
@@ -64,6 +89,16 @@ Questions after HALL-2 (dashboard `/api/ask`, answer by Qwen3-VL 8B, 0.7 to 1.4 
 | Are there safety measures for worker injuries? | not covered | no first-aid kit seen in 2 patrols (532 frames, 28.3 m walked); LAD-001/002 as fall-risk context with photos |
 | What changed since the last patrol? | (none) | "HALL-2 found 1 change(s)": HYD-001 new at (-5.8, -2.6) m. Written by the template: the model, asked, added a door "left open" and other things not in the facts |
 | Ist die Baustelle gegen Feuer gesichert? / Gibt es Vorkehrungen für Verletzungen von Arbeitern? | as above | the same facts in German |
+
+`online`, as the robot container runs it (`--navigator passive`, no map id, one `--data`, mission
+ONLINE-1, dashboard reading that folder; `~/ultron-work/chat/online.sh`), with the fire question
+asked every 15 s during the run: at 19 s the answer already listed ONLINE-1 (105 frames) with
+FEX-001, ALM-001 and HYD-001; from 41 s on it was "open" (checklists read); one of six answers came
+from the template (the model was busy with the pipeline's own reads, over 15 s). After the run the
+live file was gone and `history.jsonl` held ONLINE-1 (266 frames, 14.1 m). The hose cabinet's open
+row there had no remark, and its text (a requirement worded as a statement) made the model call
+the cabinet "in order": open rows are now quoted as "not confirmed", and a summary sentence that
+calls an object with an open row in order is dropped. Three repeats afterwards: all correct.
 
 HALL-3, a third patrol on the same map with the hose cabinet hidden again (anchored, 0.08 m):
 HYD-001 is recorded `not_seen` (the pipeline does not judge it gone: it was found in one patrol only,
