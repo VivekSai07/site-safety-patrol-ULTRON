@@ -119,8 +119,61 @@ the robot container.
 photo (the frame's camera, moved by the revisit's correction if any) and the depth image agrees with
 their range there: per voxel, the nearest depth in a half-voxel window within 0.15 m + 3 % of range
 counts as seen, nearer as hidden. At least 5 voxels and 25 % of the in-view weight seen, under 60 %
-hidden. The keyframe's box becomes the seen voxels' extent in the photo (the detector's box is kept
-as `detected`), and it keeps its camera pose and a 320 px float16 depth copy (`KF-*.npy`), so that
-`tidy` re-checks every photo against the object's final voxels after merges (and re-boxes it). The
-check runs only for frames good enough to keep. Attachment points: `Survey.feed` and
+hidden. The keyframe keeps its camera pose and a 320 px float16 depth copy (`KF-*.npy`), so that
+`tidy` re-checks every photo against the object's final voxels after merges. The check runs only
+for frames good enough to keep. The keyframe's box (what `evidence.py` cuts part crops from) stays
+the detector's box: against each object's true ladder projected into its photos, the detector's box
+fits better than the seen voxels' extent (IoU 0.80 vs 0.73 on main4, 0.84 vs 0.81 on main2; the
+voxel box is wider when stray core voxels sit beside the ladder, p10 IoU 0.47 vs 0.66). With
+`--project-boxes` the box becomes the voxels' extent (the detector's kept as `detected`) and `tidy`
+re-boxes it after merges. Attachment points: `Survey.feed` and
 `Survey.apply_sweep` (the only callers of `KeyframeStore.offer`); `reassign` follows merges.
+
+## 3. Results: origin/main vs this branch
+
+Same cached detections on both sides (replay harness, simulator recordings `main2`, `main4` of the
+demo room), judged against the 8 GT ladders. *Before* = origin/main 4aab4a8, *after* = this branch
+(defaults: voxel map on, detector box on keyframes). Evidence purity: keyframes whose photo shows
+the object's ladder, by sighting truth (depth points on the GT footprint) and by the GT box judge.
+Sighting purity: share of sightings in the object their ladder's majority sits in.
+
+| replay | side | ladders found | duplicates | objects with 2 ladders' photos | glass-reflection objects | evidence purity (truth / box) | sighting purity |
+|---|---|---|---|---|---|---|---|
+| main2 | main | 7 (no L02) | 0 | L02/L03 | 3 | 42/48 = 0.875 / 0.875 | 0.977 |
+| main2 | branch | **8** | 0 | L02/L03 (4 L03 sightings in L02's object) | 3 | **49/50 = 0.98 / 0.98** | **0.997** |
+| main4 | main | 8 | 1 (L05 x2) | L02/L03 | 2 | 75/86 = 0.872 / 0.872 | 0.959 |
+| main4 | branch | 8 | **0** | L02/L03 (3 of 838 sightings) | 3 | **83/86 = 0.965 / 0.977** | **0.996** |
+| main2 + drift | main | 7 | 0 | L02/L03 | 3 | 42/47 = 0.894 / 0.894 | 0.963 |
+| main2 + drift | branch | **8** | 0 | L02/L03 | 3 | **48/50 = 0.96 / 0.96** | **0.997** |
+| main4 + drift | main | 7 (no L02) | 2 (L03 x2, L05 x2) | 2 objects L02/L03 | 2 | 61/82 = 0.744 / 0.72 | 0.922 |
+| main4 + drift | branch | **8** | **0** | **-** | 3 | **82/83 = 0.988 / 1.0** | **0.996** |
+| main4, base pose + mount | main | 8 | 0 | L02/L03 | 3 | 70/78 = 0.897 / 0.897 | 0.962 |
+| main4, base pose + mount | branch | 8 | 0 | **-** | 4 | **81/82 = 0.988 / 0.963** | **0.996** |
+
+Drift: a 0.4 m / 0.3 m / 3 deg pose error ramping in between 100 and 150 s (the second pass sees
+everything shifted). Base pose + mount: frames carry the base pose and the head camera mount as
+`calibration.mount` (the live relay's situation), which main's lift also uses now.
+
+**Hall recording** (real bag, lidar odometry, `config/robot/camera_mount.json` on both sides):
+main 5 objects, branch 5 objects. The two ladders stay separate (2.95 m apart on main, 2.83 m on the
+branch); the fire alarm and the hydrant on the wall, seen on two passes, stay one object each.
+
+**Timings** (x86, machine shared with two other jobs; main4, 2027 sightings): per frame, survey
+`feed` 72 ms mean (main: 76), p95 112 (main: 153). Per sighting: 3D association (`_match3d`) 1.8 ms
+mean, 2.8 p95, 26 max; voxel update 0.2 ms; turning lift's depth points into voxels 0.3 ms (they
+are shared with lift, not recomputed); evidence check 0.8 ms per kept-quality frame; the merge pass
+every 15 s at most 13-19 ms; `tidy` 0.07 s. Memory: at most 3000 voxels and 240 chunks of at most
+400 voxels per object.
+
+**Measured and left off.** The voxels' projected extent as the keyframe box (`--project-boxes`):
+worse against GT than the detector's box (section 2, Evidence). Relay pose at the image stamp and
+odometry-based re-placement (`--pose-at-stamp`, `--odom-frame`): not measurable without a live run.
+
+**Remaining failures.**
+- Glass reflections: the branch keeps them as their own objects on the glass plane (3-4 per run,
+  main 2-3); main folds some into the real ladder beside them, which is where its purity goes.
+  Association cannot tell a reflection from a ladder; a glass-plane check (lift's `doubt`) would.
+- L02/L03 (0.3 m apart): L02 is now its own object in every run, but in main2 4 L03 sightings
+  still go to it (tracker id + new-face rule), so one of its photos shows L03.
+- Pose correction is exact only for sightings since the last `map <- odom` jump; slam_toolbox gives
+  no stamped corrected past poses (section 2). Unverified on the robot.
