@@ -70,7 +70,7 @@ relative to the planar pose the frame carried, its stamp, its odometry pose when
 one; at most 400 voxels per chunk, 240 chunks per object, the two oldest folded beyond). The 2D
 footprint (`cells`) of a sighting with voxels is the voxel columns, so footprint and voxels agree.
 
-**Matching** (`ObjectMap._match3d`), per sighting, < 1 ms:
+**Matching** (`ObjectMap._match3d`), per sighting, 1.8 ms mean (2.8 ms p95, main4):
 1. score every same-kind object within 0.8 m: *strength* = share of the sighting's voxel weight
    within one voxel of the object's core voxels (seen at least twice and in 5 % of its
    sightings), each hit weighted by how often the object was seen there relative to its well-seen
@@ -122,9 +122,12 @@ counts as seen, nearer as hidden. At least 5 voxels and 25 % of the in-view weig
 hidden. The keyframe keeps its camera pose and a 320 px float16 depth copy (`KF-*.npy`), so that
 `tidy` re-checks every photo against the object's final voxels after merges. The check runs only
 for frames good enough to keep. The keyframe's box (what `evidence.py` cuts part crops from) stays
-the detector's box: against each object's true ladder projected into its photos, the detector's box
-fits better than the seen voxels' extent (IoU 0.80 vs 0.73 on main4, 0.84 vs 0.81 on main2; the
-voxel box is wider when stray core voxels sit beside the ladder, p10 IoU 0.47 vs 0.66). With
+the detector's box. Against each object's true ladder projected into its photos (sim, the main2 and
+main4 replays, `tools/boxcheck.py`), the detector's box fits better by IoU (0.80 vs 0.73 mean on
+main4, 0.84 vs 0.81 on main2; p10 0.66 vs 0.47 on main4). The voxel box covers more of the ladder at
+the median (0.93 vs 0.87 of the GT box on main4, 0.95 vs 0.92 on main2) but much less in the tail
+(p10 0.54 vs 0.73 on main4) and is wider when stray core voxels sit beside the ladder. Part crops
+are clamped to the box, so the tail decides. Not measured on inspection verdicts. With
 `--project-boxes` the box becomes the voxels' extent (the detector's kept as `detected`) and `tidy`
 re-boxes it after merges. Attachment points: `Survey.feed` and
 `Survey.apply_sweep` (the only callers of `KeyframeStore.offer`); `reassign` follows merges.
@@ -156,11 +159,16 @@ everything shifted). Base pose + mount: frames carry the base pose and the head 
 
 **Hall recording** (real bag, lidar odometry, `config/robot/camera_mount.json` on both sides):
 main 5 objects, branch 5 objects. The two ladders stay separate (2.95 m apart on main, 2.83 m on the
-branch); the fire alarm and the hydrant on the wall, seen on two passes, stay one object each.
+branch); the fire alarm and the hydrant on the wall, seen on two passes, stay one object each. Not
+identical to main: the near ladder holds 95 sightings (main 54; a second-pass fragment was merged
+into it), and the alarm and hydrant sit about 0.3 m from main's positions (hydrant footprint 62
+cells, main 96). There is no ground truth for the hall, so which positions are right is open.
 
 **Timings** (x86, machine shared with two other jobs; main4, 2027 sightings): per frame, survey
-`feed` 72 ms mean (main: 76), p95 112 (main: 153). Per sighting: 3D association (`_match3d`) 1.8 ms
-mean, 2.8 p95, 26 max; voxel update 0.2 ms; turning lift's depth points into voxels 0.3 ms (they
+`feed` 72 ms mean (main: 76), p95 112 (main: 153). Per sighting, all of `ObjectMap.observe`: 5.9 ms
+mean, 9.2 p95 (main: 3.8 / 6.0; main2: 4.7 / 6.8 vs 3.3 / 4.3), so the 3D layer adds about 2 ms and
+the total sits at or just over the 5 ms budget. Of that, 3D association (`_match3d`) 1.8 ms mean, 2.8
+p95, 26 max; voxel update 0.2 ms; turning lift's depth points into voxels 0.3 ms (they
 are shared with lift, not recomputed); evidence check 0.8 ms per kept-quality frame; the merge pass
 every 15 s at most 13-19 ms; `tidy` 0.07 s. Memory: at most 3000 voxels and 240 chunks of at most
 400 voxels per object.
@@ -171,7 +179,8 @@ odometry-based re-placement (`--pose-at-stamp`, `--odom-frame`): not measurable 
 
 **Remaining failures.**
 - Glass reflections: the branch keeps them as their own objects on the glass plane (3-4 per run,
-  main 2-3); main folds some into the real ladder beside them, which is where its purity goes.
+  main 2-3); main folds some into the real ladders beside them (main4: 25 reflection sightings in
+  L01's object, 7 in L05's), which is where its purity goes.
   Association cannot tell a reflection from a ladder; a glass-plane check (lift's `doubt`) would.
 - L02/L03 (0.3 m apart): L02 is now its own object in every run, but 4 L03 sightings still go to
   it in each (tracker id + new-face rule), so in main2 one of its photos shows L03.
