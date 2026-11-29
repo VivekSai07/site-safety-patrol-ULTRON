@@ -11,6 +11,8 @@ from .perception import evidence_gate, validate_findings
 
 
 class RuntimePerception:
+    """Detection and inspection for the patrol, in explicit oracle or model mode."""
+
     def __init__(
         self,
         *,

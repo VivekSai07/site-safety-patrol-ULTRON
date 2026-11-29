@@ -9,6 +9,7 @@ BANDS = {"lower": (0.45, 0.0, 0.9), "middle": (1.35, 0.9, 1.8), "upper": (2.35, 
 
 
 def capture_band(sim, target, key, band):
+    """Aim the virtual camera at one height band of a ladder and render (frame, rgb, depth, segmentation)."""
     height, low, high = BANDS[band]
     body = mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_BODY, "base_link")
     ladder_body = mujoco.mj_name2id(sim.model, mujoco.mjtObj.mjOBJ_BODY, key)

@@ -34,6 +34,7 @@ def _assets(pack="inspection_v1"):
 
 
 def rubric(pack="inspection_v1"):
+    """Load the assessment rubric of an asset pack."""
     return json.loads((_assets(pack) / "rubric.json").read_text())
 
 
@@ -304,6 +305,7 @@ def build_request(manifest, root, model):
 
 
 def validate_proposal(proposal, manifest):
+    """Validate a model's seven-section proposal against the manifest; raises ValueError if it does not conform."""
     ids = _identity(manifest)
     criteria = _criteria(_pack(manifest))
     if not isinstance(proposal, dict) or set(proposal) != {
@@ -505,6 +507,7 @@ def parse_api_response(response, manifest):
 
 
 def main():
+    """CLI: offline request, dashboard, coverage or upload payload preparation (no API calls)."""
     import argparse
 
     parser = argparse.ArgumentParser(

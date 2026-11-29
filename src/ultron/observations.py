@@ -6,6 +6,7 @@ import numpy as np
 
 
 def project_box(box, depth, frame):
+    """World position (median of depth pixels) of a detection box in a depth frame."""
     height, width = depth.shape
     if len(box) != 4 or not all(math.isfinite(v) for v in box):
         raise ValueError("Invalid model box")
@@ -33,6 +34,8 @@ def project_box(box, depth, frame):
 
 
 class DetectionTracks:
+    """Associates detections across frames into persistent tracks within `radius` metres."""
+
     def __init__(self, radius=0.65):
         self.tracks = []
         self.radius = radius

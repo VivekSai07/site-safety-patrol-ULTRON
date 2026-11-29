@@ -11,6 +11,7 @@ from .perception.models import YoloLadderDetector
 
 
 def predict(ground_truth, image_root, detector):
+    """Run `detector` on every ground-truth image under `image_root` and return COCO-style predictions."""
     images, _ = validate_ground_truth(ground_truth)
     root = Path(image_root).resolve()
     predictions = []
@@ -41,6 +42,7 @@ def predict(ground_truth, image_root, detector):
 
 
 def main(argv=None):
+    """CLI: write a local checkpoint's ladder-box predictions to a new JSON file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ground-truth", required=True)
     parser.add_argument("--image-root", required=True)

@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 def make_preview(run):
+    """Write `preview.gif` from a run's rendered telemetry frames."""
     run = Path(run)
     frames = [json.loads(line) for line in (run / "telemetry.jsonl").read_text().splitlines()]
     stride = max(1, len(frames) // 100)

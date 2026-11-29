@@ -247,6 +247,7 @@ def _json_file(path):
 
 
 def main(argv=None):
+    """CLI: evaluate COCO-style ladder predictions against ground truth."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ground-truth", required=True, help="COCO ground truth JSON")
     parser.add_argument("--predictions", required=True, help="independent COCO prediction JSON array")

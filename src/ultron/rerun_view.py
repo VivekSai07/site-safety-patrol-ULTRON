@@ -31,6 +31,7 @@ def _events(path):
 
 
 def export_rerun(run, spawn=False, follow=False):
+    """Write a run's recording to `ultron.rrd` for Rerun (optionally spawning the viewer)."""
     try:
         import rerun as rr
         import rerun.blueprint as rrb
@@ -132,6 +133,7 @@ def export_rerun(run, spawn=False, follow=False):
 
 
 def log_geom(rr, root, geom):
+    """Log one MuJoCo primitive geometry to Rerun (planes are skipped)."""
     size = np.array(geom["size"])
     # MuJoCo primitive enum: plane 0, sphere 2, capsule 3, cylinder 5, box 6.
     if geom["kind"] == 0:

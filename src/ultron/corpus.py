@@ -10,6 +10,7 @@ from .dataset import export_dataset
 
 
 def generate_corpus(output, *, scenes=6, views=3, seed=42):
+    """Render procedural train/val scene groups with ladder views into a new `output` folder."""
     if scenes < 4 or views < 1 or views > 12:
         raise ValueError("Use at least 4 scene groups and 1..12 views per ladder")
     from .mujoco_sim import Simulation

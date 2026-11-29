@@ -12,6 +12,7 @@ GOAL_SCHEMA = "ultron.navigation_goal/v1"
 
 
 def make_nav_goal(mission_id, x, y, yaw, reason, asset_id=None):
+    """Navigation goal record in the ultron.navigation_goal/v1 shape."""
     return {
         "goal_id": uuid.uuid4().hex,
         "mission_id": mission_id,
@@ -31,6 +32,8 @@ def make_nav_goal(mission_id, x, y, yaw, reason, asset_id=None):
 
 
 class CoveragePlanner:
+    """Chooses the next coverage goal on the grid until the coverage target or goal limit is reached."""
+
     def __init__(self, grid, sense_range=3.0, coverage_target=0.92, max_goals=30, seed=7):
         self.grid = grid
         self.sense_range = sense_range

@@ -57,6 +57,8 @@ _FONT = {
 
 @dataclass(frozen=True)
 class SimPose:
+    """Planar base pose plus height in the kit simulation."""
+
     x: float
     y: float
     z: float

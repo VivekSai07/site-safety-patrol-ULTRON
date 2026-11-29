@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Command:
+    """One SportClient-style velocity command held for `dt` seconds."""
+
     vx: float
     vy: float
     vyaw: float
@@ -46,6 +48,7 @@ def _profile(distance, speed, acceleration, dt):
 
 
 def motion_samples(start, path, final_yaw, dt=0.1):
+    """Bounded kinematic velocity commands that follow `path` from `start` and end at `final_yaw`."""
     if not 0 < dt <= 0.2:
         raise ValueError("dt must be in (0,.2]")
     if not all(math.isfinite(v) for v in (*start, final_yaw)):

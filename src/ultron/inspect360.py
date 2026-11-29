@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 def capture360(output):
+    """Capture the 24-view open A-frame sequence in simulation and write the keyframe manifest."""
     import mujoco
     import numpy as np
 
@@ -143,6 +144,7 @@ def capture360(output):
 
 
 def main():
+    """CLI: run the 360-degree capture into `--out`."""
     import argparse
     import os
 

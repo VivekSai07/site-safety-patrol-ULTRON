@@ -99,6 +99,7 @@ def _gallery(root, records, selected):
 
 
 def run_sweep(output, *, viewer=False, config=None, variant="normal", package=False):
+    """Run the fixed-camera body-pitch evidence sweep in simulation and write its report to `output`."""
     from PIL import Image
 
     from .label_search import LabelReader

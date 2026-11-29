@@ -10,6 +10,7 @@ SCENE_ID = "independent-example-v1"
 
 
 def build_hall():
+    """Build the synthetic example hall: MJCF XML text and the placed ladders."""
     placements = (
         (2.7, 3.4, -0.25, "A_FRAME_STEPLADDER"),
         (5.0, 4.1, 0.45, "A_FRAME_STEPLADDER"),

@@ -5,6 +5,8 @@ import time
 
 
 class DimosNavigator:
+    """Sends goals through the DimOS navigation RPC interface and waits for the result."""
+
     def __init__(
         self, navigation, *, frame_id="map", pose_factory=None, clock=time.monotonic, sleep=time.sleep
     ):

@@ -16,6 +16,7 @@ from pathlib import Path
 
 
 def atomic_json(path, value):
+    """Write JSON to `path` through a temporary file and an atomic rename."""
     path = Path(path)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(value, indent=2, allow_nan=False))
@@ -23,6 +24,8 @@ def atomic_json(path, value):
 
 
 class EvidenceWriter:
+    """Bounded background writer for captured frames under `root/frames`."""
+
     def __init__(self, root, slots=2):
         self.root = Path(root)
         (self.root / "frames").mkdir()
@@ -188,6 +191,7 @@ def _terminate(process):
 
 
 def package_selected(root, manifest, *, budget_s=10.0, max_bytes=100_000_000):
+    """Zip the manifest's selected evidence after checksum checks, within time and size budgets."""
     root = Path(root).resolve()
     started = time.monotonic()
     archive = root / "selected-evidence.zip"

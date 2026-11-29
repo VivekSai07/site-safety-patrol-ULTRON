@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 def main():
+    """Console entry point `ultron`: run the simulation demo and evidence-memory sub-commands."""
     parser = argparse.ArgumentParser(description="ULTRON B2 simulation and evidence memory")
     sub = parser.add_subparsers(dest="command", required=True)
     demo = sub.add_parser("demo")

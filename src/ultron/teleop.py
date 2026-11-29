@@ -30,6 +30,8 @@ _ADAPTIVE_MANIFEST_VERSION = "1.0.0"
 
 
 class Simulation(Protocol):
+    """What the teleop controller needs from a simulation backend."""
+
     def step(self, action: str) -> bool: ...
 
     def pose(self) -> Any: ...
@@ -488,6 +490,8 @@ setInterval(refresh,1000);refresh();
 
 
 def make_handler(controller: TeleopController, port: int):
+    """HTTP request handler class serving the teleop UI and API for `controller`."""
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "ULTRON-Teleop/1"
 
@@ -592,6 +596,7 @@ def make_handler(controller: TeleopController, port: int):
 
 
 def serve(controller: TeleopController, *, host: str = "127.0.0.1", port: int = 8765) -> None:
+    """Serve the teleop UI on loopback, or on 0.0.0.0 only with ULTRON_TELEOP_ISOLATED=1."""
     if host not in {"127.0.0.1", "0.0.0.0"}:
         raise ValueError("UI host must be 127.0.0.1 or 0.0.0.0")
     if host == "0.0.0.0" and os.environ.get("ULTRON_TELEOP_ISOLATED") != "1":
@@ -616,6 +621,7 @@ def serve(controller: TeleopController, *, host: str = "127.0.0.1", port: int = 
 
 
 def main(argv: list[str] | None = None) -> int:
+    """CLI: run local simulated B2 teleoperation and evidence capture."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kit-root", type=Path, default=Path("/opt/unitree_mujoco"))
     parser.add_argument("--output", type=Path, default=Path("/sessions/teleop"))

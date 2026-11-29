@@ -372,6 +372,7 @@ def add_arguments(parser, prefix=""):
 
 
 def recorder_from_args(root, args, prefix=""):
+    """BagRecorder built from parsed arguments (optionally with a name prefix)."""
     get = lambda name: getattr(args, (prefix + name).replace("-", "_"))
     return BagRecorder(
         root,
@@ -386,6 +387,7 @@ def recorder_from_args(root, args, prefix=""):
 
 
 def main(argv=None):
+    """CLI: record the B2's topics into a ROS 2 bag until Ctrl-C."""
     parser = argparse.ArgumentParser(description="Record the B2's topics into a ROS 2 bag until Ctrl-C.")
     parser.add_argument("--out", required=True, help="folder for recording sessions")
     add_arguments(parser)

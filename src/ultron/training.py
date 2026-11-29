@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 def validate_training_dataset(root):
+    """Check a training dataset's metadata and images and return a summary; raises on problems."""
     root = Path(root).resolve()
     counts = {}
     groups = {}
@@ -60,6 +61,7 @@ def validate_training_dataset(root):
 
 
 def train_detector(root, output, *, weights, epochs=10, device="cpu", allow_download=False, dry_run=False):
+    """Train (or with `dry_run`, only plan) a detector on a validated dataset from local weights."""
     plan = validate_training_dataset(root)
     if epochs < 1:
         raise ValueError("epochs must be positive")

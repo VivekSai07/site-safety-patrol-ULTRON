@@ -16,6 +16,7 @@ def decide(
     missing_expected=(),
     base=(1.5, 1.5),
 ):
+    """Next mission action from known assets, coverage and position; deterministic, never model-driven."""
     pending = [a for a in assets if a["id"] not in inspected_ids]
     reachable = []
     for asset in pending:

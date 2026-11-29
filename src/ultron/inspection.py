@@ -11,6 +11,7 @@ REQUIRED = {
 
 
 def fuse(previous, new):
+    """Merge component states across views: FAIL dominates, then UNKNOWN_CONFLICT, then PASS."""
     result = dict(previous)
     for component, state in new.items():
         old = result.get(component, "UNKNOWN")
@@ -26,6 +27,10 @@ def fuse(previous, new):
 
 
 def verdict(checks, required, label_status):
+    """Scoped prescreening verdict (FLAGGED, MANUAL_REVIEW or AUTOMATED_PASS); never safe-to-use.
+
+    AUTOMATED_PASS still leaves tactile checks and human sign-off pending.
+    """
     required = tuple(required)
     failures = [k for k, v in checks.items() if v == "FAIL"]
     missing = [k for k in required if checks.get(k) != "PASS"]

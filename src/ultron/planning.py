@@ -5,6 +5,8 @@ import math
 
 
 class Grid:
+    """Bounded 2D occupancy grid with footprint inflation and A* paths."""
+
     def __init__(self, bounds, obstacles, radius=0.65, resolution=0.2):
         self.bounds = bounds
         self.obstacles = obstacles

@@ -18,6 +18,7 @@ from .assessment import (
 
 
 def record_manifest(record, root, *, pack="inspection_v1"):
+    """Build an assessment manifest for one inspection record's evidence under `root`."""
     from .assessment import LADDER_PACKS
 
     if pack not in LADDER_PACKS:

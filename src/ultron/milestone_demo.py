@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_server_command(python, port):
+    """Command line that starts the milestone dashboard app with uvicorn on `port`."""
     return [
         python,
         "-m",
@@ -32,6 +33,7 @@ def build_server_command(python, port):
 
 
 def choose_model(available, explicit=None):
+    """The explicit model, else the first preferred model that is available."""
     if explicit:
         return explicit
     # These model contracts were checked in official OpenAI documentation.
@@ -44,6 +46,7 @@ def choose_model(available, explicit=None):
 
 
 def select_manifest(requested):
+    """The requested evidence manifest, or the default 360 capture; raises if a requested one is missing."""
     if requested is not None:
         path = Path(requested)
         if not path.is_file():
@@ -72,6 +75,7 @@ def create_milestone_app():
 
 
 def socket_check():
+    """Return a free loopback port, raising TransportError if sockets cannot be bound."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", 0))
@@ -83,6 +87,7 @@ def socket_check():
 
 
 def main():
+    """CLI: start the dashboard and run the first live assessment."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--model")

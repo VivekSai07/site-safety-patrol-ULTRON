@@ -27,6 +27,8 @@ from .assessment import (
 
 
 class TransportError(RuntimeError):
+    """An HTTP call to the model API or the dashboard failed."""
+
     pass
 
 
@@ -97,6 +99,8 @@ def _http(url, *, body=None, raw=None, key=None, timeout=15):
 
 
 class DashboardClient:
+    """Standard-library JSON client for the dashboard API; rejects URLs with credentials or queries."""
+
     def __init__(self, url, timeout=15):
         parts = urllib.parse.urlsplit(url)
         if (
@@ -133,6 +137,7 @@ class DashboardClient:
 
 
 def openai_call(body, key, timeout=120):
+    """POST a Responses API body to the official OpenAI host; raises TransportError unless HTTP 200."""
     # Hardcoded official host: a dashboard/custom URL can never receive this key.
     code, result = _http("https://api.openai.com/v1/responses", body=body, key=key, timeout=timeout)
     if code != 200:
@@ -148,6 +153,7 @@ def _save(path, value):
 def run_milestone(
     manifest_path, output, *, model, api_call, dashboard, site_id="ultron-sim", _live_mode=False
 ):
+    """Run one assessment for a manifest: call the model, validate the record, post it to the dashboard."""
     manifest_path = Path(manifest_path).resolve()
     source_root = manifest_path.parent
     manifest = json.loads(manifest_path.read_text())
@@ -341,6 +347,7 @@ def run_milestone(
 
 
 def main():
+    """CLI: run one live assessment and post the validated record to the dashboard."""
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)

@@ -5,6 +5,7 @@ import time
 
 
 def select_evidence(frames, required, *, asset_id, budget_s=1.0, max_nodes=100000):
+    """Pick a small set of accepted frames of one asset that still covers every required component, within a time and node budget."""
     if not math.isfinite(budget_s) or budget_s <= 0 or max_nodes < 1:
         raise ValueError("Positive selection budget required")
     required = set(required)

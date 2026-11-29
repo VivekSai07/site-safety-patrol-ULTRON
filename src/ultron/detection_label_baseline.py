@@ -81,6 +81,7 @@ def yellow_boxes(rgb):
 
 
 def predict(manifest, image_root):
+    """Apply the fixed yellow-card pixel heuristic to every manifest image under `image_root`."""
     images = image_index(manifest)
     root = Path(image_root).resolve()
     if not root.is_dir():
@@ -100,6 +101,7 @@ def predict(manifest, image_root):
 
 
 def main(argv=None):
+    """CLI: write the heuristic baseline's predictions to a new JSON file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--ground-truth", required=True, help="COCO manifest; annotation contents are ignored"

@@ -119,6 +119,7 @@ def checklist_record(inspection):
 
 
 def export_checklist(run, output):
+    """Write a nesseler ladder-form hand-off from a run's protocol; a qualified person completes it."""
     run = Path(run)
     protocol = json.loads((run / "protocol.json").read_text())
     result = {

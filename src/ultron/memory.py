@@ -15,10 +15,13 @@ from datetime import datetime, timezone
 
 
 def now():
+    """Current UTC time as an ISO-8601 string."""
     return datetime.now(timezone.utc).isoformat()
 
 
 class Registry:
+    """SQLite asset registry and append-only inspection history used by the MuJoCo mission."""
+
     def __init__(self, path, *, check_same_thread=True):
         self.db = sqlite3.connect(str(path), check_same_thread=check_same_thread)
         self.db.row_factory = sqlite3.Row

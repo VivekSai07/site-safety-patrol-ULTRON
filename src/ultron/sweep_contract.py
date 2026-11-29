@@ -6,11 +6,15 @@ from dataclasses import asdict, dataclass
 
 
 class SweepStopped(RuntimeError):
+    """The evidence sweep stopped: deadline, frame or recovery budget spent, or a repeated station."""
+
     pass
 
 
 @dataclass(frozen=True)
 class SweepConfig:
+    """Simulation capture geometry and budgets of the evidence sweep (not hardware limits)."""
+
     radius: float = 2.2
     pitch_limit_deg: float = 35.0
     pitch_step_deg: float = 3.0
@@ -67,6 +71,8 @@ class SweepConfig:
 
 
 class SweepBudget:
+    """Tracks deadline, frames, stations and recoveries; raises SweepStopped when a limit is hit."""
+
     def __init__(self, config, clock=time.monotonic):
         self.config, self.clock = config, clock
         self.started = clock()

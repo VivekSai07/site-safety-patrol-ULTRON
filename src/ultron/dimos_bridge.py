@@ -6,6 +6,7 @@ from pathlib import Path
 
 
 def ingest(run, destination):
+    """Append a run's world objects and inspection history to a DimOS SqliteStore (optional dependency)."""
     try:
         from dimos.memory.store.sqlite import SqliteStore
     except ImportError as exc:

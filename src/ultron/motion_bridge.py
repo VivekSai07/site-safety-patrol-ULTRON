@@ -55,6 +55,8 @@ def clamp(vx, vy, wz, max_linear=MAX_LINEAR, max_yaw=MAX_YAW):
 
 @dataclass
 class Settings:
+    """Timeouts, deadband and speed limits of the motion bridge decision logic."""
+
     enable_freshness: float = 0.5  # controller state at most this old to accept an enable
     run_freshness: float = 0.2  # ... and to keep moving (motion.B2SdkTransport refuses 0.25 s; margin)
     cmd_timeout: float = 0.3  # a /cmd_vel older than this is stale: one StopMove

@@ -12,6 +12,8 @@ from .planning import Grid
 
 @dataclass(frozen=True)
 class ObstacleSnapshot:
+    """One map-frame obstacle observation with the localization and operator state at that time."""
+
     stamp: float
     map_id: str
     rectangles: tuple
@@ -20,6 +22,8 @@ class ObstacleSnapshot:
 
 
 class MotionGuard:
+    """Simulation-only check that a motion segment stays clear of fresh observed obstacles."""
+
     def __init__(self, grid, map_id, max_age=0.3, deceleration=0.6, latency=0.2):
         self.grid, self.map_id = grid, map_id
         self.max_age, self.deceleration, self.latency = max_age, deceleration, latency

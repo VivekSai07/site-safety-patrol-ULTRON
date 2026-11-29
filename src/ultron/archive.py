@@ -5,6 +5,7 @@ from pathlib import Path
 
 
 def export_history(assets, output):
+    """Copy each history event's evidence files into `output/history/<run_id>/` and rewrite their paths."""
     output = Path(output).resolve()
     for asset in assets:
         for event in asset["history"]:

@@ -7,6 +7,7 @@ from PIL import Image
 
 
 def export_dataset(run, output, *, split="train"):
+    """Export a run's synthetic annotation stream as detector labels for one split."""
     if split not in ("train", "val", "test"):
         raise ValueError("split must be train, val or test")
     run = Path(run)

@@ -40,6 +40,7 @@ CAMERA_ONLY = ("camera",)
 
 
 def all_topics():
+    """Every topic of every sensor group, without duplicates, in group order."""
     return list(dict.fromkeys(t for g in GROUPS.values() for t in g["topics"]))
 
 
@@ -67,6 +68,7 @@ def evaluate(rates, required=REQUIRED, missing_types=()):
 
 
 def table(rows):
+    """Human-readable table of the preflight rows."""
     lines = []
     for row in rows:
         mark = "OK  " if row["passed"] else ("FAIL" if row["required"] else "--  ")

@@ -12,6 +12,8 @@ from .scene import make_scene
 
 
 class Simulation:
+    """Rendered MuJoCo scene with a kinematically placed B2 and oracle segmentation."""
+
     def __init__(
         self,
         ladders,

@@ -23,6 +23,8 @@ def zoom_crop(image, factor):
 
 
 class DrawSchedule:
+    """Rate limiter deciding when the viewer may draw next (at most `fps` per second)."""
+
     def __init__(self, fps=5):
         if not math.isfinite(fps) or not 0 < fps <= 30:
             raise ValueError("Viewer FPS must be finite and in (0,30]")

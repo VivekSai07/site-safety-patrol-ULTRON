@@ -62,6 +62,7 @@ def decode_image(image, enhance=False):
 
 
 def search_frames(frames: Iterable[tuple[str, object]], enhance=False):
+    """Decode barcodes in (frame_id, image) pairs; returns (codes, frames seen), or (None, seen) without a decoder."""
     codes, seen = [], 0
     for frame_id, image in frames:
         seen += 1
@@ -165,6 +166,7 @@ def search_run(run_dir, request_more: Callable[[str], list] | None = None, retry
 
 
 def main(argv=None):
+    """CLI: run the label search over a run folder and write `label_search.json`."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)
     parser.add_argument("--asset-id")

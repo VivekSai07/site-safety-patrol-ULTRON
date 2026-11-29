@@ -39,6 +39,7 @@ def run_demo(
     dynamic_obstacles="off",
     assessment_pack="inspection_v1",
 ):
+    """Run the simulated patrol, inspection and recovery demo and export its protocol to `output`."""
     output = Path(output)
     # Evidence runs are immutable; refuse reuse BEFORE loading any model weights.
     if output.exists():
@@ -821,6 +822,7 @@ def run_demo(
 
 
 def write_report(data, output):
+    """Write `report.html` summarising the missions of an exported protocol."""
     from html import escape
 
     cards = []

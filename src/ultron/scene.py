@@ -7,6 +7,7 @@ ASSETS = Path(__file__).resolve().parent / "assets" / "b2"
 
 
 def scenarios():
+    """The demo's ladder placements with their types, due dates and simulated defects."""
     return [
         dict(key="ladder_a", position=[3.0, 6.0, 0.0], type="LEANING_SINGLE", due="2027-12-31", defect=None),
         dict(
@@ -19,6 +20,7 @@ def scenarios():
 
 
 def safety_assets():
+    """The demo's non-ladder safety assets and people."""
     return [
         dict(key="ext_01", kind="extinguisher", position=[10.8, 8.4, 0.0]),
         dict(key="fa_01", kind="firstaid", position=[1.2, 8.4, 0.0]),
@@ -29,6 +31,7 @@ def safety_assets():
 
 
 def box(parent, name, pos, size, color):
+    """Add a box geom to an MJCF element."""
     return ET.SubElement(
         parent,
         "geom",
@@ -41,6 +44,7 @@ def box(parent, name, pos, size, color):
 
 
 def make_scene(ladders, clear_clutter=False, safety_assets=None):
+    """Build the MJCF scene XML from the B2 model, the ladders and optional safety assets."""
     root = ET.parse(ASSETS / "upstream.xml").getroot()
     root.set("model", "ULTRON_B2_inspection_sim")
     root.find("compiler").attrib.pop("meshdir", None)
