@@ -4,6 +4,15 @@ A 5-minute pitch for the nesseler Site Safety Patrol challenge (Construction Rob
 
 Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 
+**Current deck (29 Nov): `../ULTRON pitch v4.pptx`.** It is the version to present: a hackathon showcase (the problem, then the features), 10 slides plus the two appendix slides. It replaces `ULTRON Dashboard the 5-minute pitch.pptx`, which is removed. Against the HTML source below it differs on purpose:
+
+- no `proof` slide (test-result numbers) and no `pilot` slide (KPIs and the ask): the team is not proposing a pilot;
+- slide titles name the feature instead of a slogan, and the body lines are reworded plainly;
+- the closing slide says "Questions";
+- its speaker notes still carry the earlier wording.
+
+The HTML source (`deck/`) has **not** been brought in line with v4 yet: it still has `proof`, `pilot` and the earlier wording. It does have the new `recon` slide and the sourced figure on `problem`. Bring it in line before republishing the Claude deck.
+
 ## What's here
 
 | Path | What it is |
@@ -76,7 +85,7 @@ From BG BAU (the `problem` slide; checked on 29 Nov 2026):
 
 - `recon`: the clip is `demo_reconstruction.mp4` (16:9, 1280x720, 30 fps, 20 s), made by `python -m ultron.recon3d.splat_video` on branch `om/room-recon3d` from a real B2 recording (lidar odometry, depth-camera surface, computed after the walk, no loop closure). It is embedded on slide 8 of the .pptx (click to play), re-encoded from 70 MB to 21 MB; the Claude deck shows a frame for it. Which recording it was made from is not noted here: add it before quoting a path length or room size. The slide does not claim the digital twin was built from this scan.
 
-- `twin`: the clip is `ultron_isaac_explore_30s.mp4` (16:9, 1920x1080, 30 fps, simulation). It is embedded on slide 9 of `ULTRON Dashboard the 5-minute pitch.pptx` (click to play); the Claude deck shows a frame for it, since slides there cannot hold a video.
+- `twin`: the clip is `ultron_isaac_explore_30s.mp4` (16:9, 1920x1080, 30 fps, simulation). It is embedded on slide 9 of the .pptx (click to play); the Claude deck shows a frame for it, since slides there cannot hold a video.
 
 - `video`: the clip itself (about 30 s: robot walks the round, photographs a ladder, ladder turns red, "I took it away"). Slides can't hold a video element; drop it into the exported .pptx or play it separately.
 
