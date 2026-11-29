@@ -320,3 +320,22 @@ class SurveyEvidenceTest(unittest.TestCase):
         np.save(self.keyframes.root / first.depth, np.full((240, 320), 1.0, dtype=np.float16))  # now shows a wall
         self.assertIn(first.id, self.survey.recheck_evidence())
         self.assertNotIn(first.id, [k.id for k in self.keyframes.for_object(found.id)])
+
+
+class SwitchTest(unittest.TestCase):
+    def test_objects_2d_keeps_the_footprint_matching(self):
+        try:
+            from test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+        except ImportError:
+            from tests.test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+        from ultron.pipeline.keyframes import KeyframeStore
+        from ultron.pipeline.survey import Survey
+        from ultron.protocol.store import Store
+        with tempfile.TemporaryDirectory() as root:
+            objects = ObjectMap(root)
+            survey = Survey(Rendered(), objects, KeyframeStore(root), Store(root), cal, interval=0, voxels=False)
+            for stamp in range(3):
+                survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [rectangle(5.0, 5.0, 0.3, 1.0)], float(stamp)))
+            [found] = objects.all()
+            self.assertEqual(found.sightings, 3)
+            self.assertIsNone(objects.voxels.get(found.id))
