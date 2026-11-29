@@ -241,15 +241,31 @@ places points about right.
 | sightings | 19 / 53 / 91 / 28 / 32 | same | same |
 | LAD-001 (ladder B) footprint cells | 252 | 229 | 190 |
 | LAD-002 (ladder A) footprint cells | 196 | 180 | 169 |
-| LAD-001 position | (-4.40, -1.95) | | (-4.24, -1.95) |
-| FEX-001 position | (-1.49, -5.13) | | (-1.54, -5.19) |
-| footprint cells off lidar structure (all objects) | 12 | | 1 |
+| LAD-001 position | (-4.40, -1.95) | (-4.40, -1.95) | (-4.24, -1.95) |
+| FEX-001 position | (-1.49, -5.13) | (-1.49, -5.13) | (-1.54, -5.19) |
+| footprint cells off lidar structure (all objects) | 12 | 1 | 1 |
 
 Association is unchanged: the same objects, each with the same number of sightings. The ladder
 footprints get thinner. Nearly every cell of every footprint lies on or next to a 10 cm cell that
 the lidar sees as structure (0.55-1.8 m high, whole bag, KISS-ICP poses). On main, LAD-002 has 10
 cells off structure (95 %); on the branch it has 1 (99 %). The default run is identical to an
 explicit `--camera-mount config/robot/camera_mount.json`.
+
+What the replay shows and what it does not:
+
+- The cleaner footprints come from the new depth logic: config off already has 1 cell off
+  structure.
+- The config cannot be told apart at this level: on and off both have 1 cell off structure.
+- The footprint check is coarse. Its tolerance is ±15 cm, and pipeline odometry and lidar poses
+  drift apart by up to 0.3 m.
+- With the config, LAD-001 (5-7 m away) moves 16 cm towards where the robot stood. That matches the
+  13-25 cm the uncorrected depth reads long at that range.
+- The config's benefit is measured per detection against the lidar (Results: on ladder 92.2 % to
+  95.6 %, the far-range bias removed).
+- The mount alone hardly moves 2D placement on this robot: the two-pass shift is 2.7 cm with it and
+  2.5 cm without. It is on by default because it comes in the same file as the range bias, and
+  map3d needs it for height and pitch. To turn off the mount but keep the bias, use a config file
+  whose `T_base_cam` is the legacy level camera.
 
 Full suite after the merge: `python3 -m unittest discover -s tests` runs 693 tests with 3 errors and
 119 skipped. The 3 errors (test_model_safety, test_patrol_assessment,
@@ -280,7 +296,12 @@ origin/main, which runs 677 tests.
 8. **One config for every real recording.** The mount was fitted on the hall recording (B2 with
    its lidar). The ladderWithSticker recording fits 8 cm further left (sd 3.6 cm). Default loading
    applies the hall mount to every bag and to the relay. A remounted camera needs a new
-   `depth_eval.py extrinsic` + `mount` run.
+   `depth_eval.py extrinsic` + `mount` run. Only `bag:` and `relay` are wrapped; `ros2`,
+   `unitree` and a hand-built `Calibration` get no default and need `apply_camera_config`.
+   Through the relay the pose is TF `map <- base_link`, but the mount is relative to a level frame
+   under `lidar_link`. That is no worse than before, but the relay path itself was not replayed
+   with the config. A simulated recording read with `bag:` would be corrected too; pass
+   `--camera-mount none`.
 9. **bag.LidarOdometry drifts** 0.31 m between the hall's two passes; deskewed KISS-ICP drifts
    0.06 m. The eval uses KISS-ICP; the pipeline's odometry is unchanged.
 

@@ -7,6 +7,7 @@ range and a reason when the result is empty or degraded. lift.py and the object 
 
 numpy and OpenCV only: it runs on the robot's CPU next to SLAM and Nav2.
 """
+import functools
 import math
 import os
 from pathlib import Path
@@ -449,13 +450,20 @@ def camera_to_base(points, mount=None):
 def apply_camera_config(calibration, path):
     """Attach the robot's measured camera config (config/robot/camera_mount.json) to a colour
     camera `Calibration`: `mount` (T_base_cam, used by lift) and `range_bias` (used by
-    object_points). Returns the calibration."""
+    object_points). Returns the calibration. The file is read once per change (real sources call
+    this on every frame)."""
+    mount, bias = _camera_config(str(path), os.path.getmtime(path))
+    calibration.mount = mount.copy()
+    calibration.range_bias = bias
+    return calibration
+
+
+@functools.lru_cache(maxsize=8)
+def _camera_config(path, mtime):
     import json
     with open(path) as handle:
         config = json.load(handle)
-    calibration.mount = np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4)
-    calibration.range_bias = float(config.get("depth_range_bias", 0.0))
-    return calibration
+    return np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4), float(config.get("depth_range_bias", 0.0))
 
 
 ROBOT_CAMERA_CONFIG = Path(__file__).resolve().parents[3] / "config" / "robot" / "camera_mount.json"

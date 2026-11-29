@@ -159,6 +159,19 @@ class MountTest(unittest.TestCase):
             plain = robot_camera(Calibration([500, 500, 320, 240], [640, 480]))
             self.assertFalse(hasattr(plain, "range_bias"))
 
+    def test_simulated_cameras_never_get_the_real_camera_config(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from ultron.protocol import sim
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ULTRON_CAMERA_CONFIG", None)
+            (Path(folder) / "sensors").mkdir()
+            rig = {"camera_info": {"color": {"K": [500, 0, 320, 0, 500, 240, 0, 0, 1], "width": 640, "height": 480}}}
+            (Path(folder) / "sensors" / "rig.json").write_text(json.dumps(rig))
+            camera = sim.calibration(folder)
+            self.assertFalse(hasattr(camera, "range_bias") or hasattr(camera, "mount"))
+
 
     def test_lift_places_depth_points_through_the_mount(self):
         import copy
