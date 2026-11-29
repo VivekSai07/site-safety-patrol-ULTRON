@@ -9,6 +9,8 @@ import json
 from pathlib import Path
 import threading
 
+import numpy as np
+
 from .catalog import KINDS
 from .types import Keyframe
 
@@ -53,9 +55,34 @@ class KeyframeStore:
         """Forget an object's keyframes (it was merged into another or discarded)."""
         with self._lock:
             for keyframe in self.for_object(object_id):
-                (self.root / keyframe.file).unlink(missing_ok=True)
-                self._frames.remove(keyframe)
+                self._delete(keyframe)
             self._save()
+
+    def _delete(self, keyframe):
+        (self.root / keyframe.file).unlink(missing_ok=True)
+        if keyframe.depth:
+            (self.root / keyframe.depth).unlink(missing_ok=True)
+        self._frames.remove(keyframe)
+
+    def remove(self, keyframe):
+        """Forget one keyframe (its photo turned out not to show its object)."""
+        with self._lock:
+            if keyframe in self._frames:
+                self._delete(keyframe)
+                self._save()
+
+    def rebox(self, keyframe, box):
+        """The object's box in the photo, as its voxels project there now."""
+        with self._lock:
+            if box and box != keyframe.box:
+                keyframe.box = list(box)
+                self._save()
+
+    def depth_of(self, keyframe):
+        """The small depth copy kept with a keyframe, or None."""
+        if not keyframe.depth or not (self.root / keyframe.depth).is_file():
+            return None
+        return np.load(self.root / keyframe.depth).astype(np.float32)
 
     def reassign(self, object_id, new_id):
         """Hand an object's keyframes to another id (the object was relabelled)."""
@@ -68,30 +95,41 @@ class KeyframeStore:
         """The single best frame of an object, or None."""
         return max(self.for_object(object_id), key=quality, default=None)
 
-    def offer(self, frame, site_object, sighting, sharpness, any_range=False):
+    def offer(self, frame, site_object, sighting, sharpness, any_range=False, evidence=None):
         """Keep this frame if it beats what its cell already holds. Returns the Keyframe or None.
 
         A frame too close or too far for any view is kept only with `any_range`: for an object
         with no other frame (one the vision-model sweep found), so that it can be checked at all.
-        It serves no view: the robot is still sent to take them."""
+        It serves no view: the robot is still sent to take them.
+
+        `evidence` (survey.evidence: the photo was checked to show the object in 3D) gives the
+        object's box in the photo (its voxels projected), the camera pose and a small depth copy,
+        kept so that the photo can be checked again after merges."""
         view = view_name(site_object.kind, sighting.distance)
         if view is None and not any_range:
             return None
         with self._lock:
-            candidate = Keyframe(f"KF-{self._count + 1:05}", site_object.id, "", frame.stamp, sighting.detection.box,
+            box = sighting.detection.box
+            if evidence and evidence.get("box"):
+                box = list(evidence["box"])
+            candidate = Keyframe(f"KF-{self._count + 1:05}", site_object.id, "", frame.stamp, box,
                                  list(frame.pose) if frame.pose else None, sighting.distance,
-                                 sighting.side(frame.pose), round(sharpness, 1), sighting.detection.score)
+                                 sighting.side(frame.pose), round(sharpness, 1), sighting.detection.score,
+                                 detected=list(sighting.detection.box) if evidence else None)
             cell = [k for k in self.for_object(site_object.id)
                     if k.side == candidate.side and view_name(site_object.kind, k.distance) == view]
             if len(cell) >= self.per_cell:
                 worst = min(cell, key=quality)
                 if quality(candidate) <= quality(worst):
                     return None
-                (self.root / worst.file).unlink(missing_ok=True)
-                self._frames.remove(worst)
+                self._delete(worst)
             self._count += 1
             candidate.file = f"keyframes/{candidate.id}.jpg"
             frame.image.save(self.root / candidate.file, "JPEG", quality=90)
+            if evidence and evidence.get("camera") is not None:
+                candidate.camera = [round(float(v), 5) for v in np.asarray(evidence["camera"])[:3].ravel()]
+                candidate.depth = f"keyframes/{candidate.id}.npy"
+                np.save(self.root / candidate.depth, evidence["depth"])
             self._frames.append(candidate)
             self._save()
             return candidate

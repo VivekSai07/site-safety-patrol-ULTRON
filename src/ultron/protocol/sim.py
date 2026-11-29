@@ -63,6 +63,25 @@ def camera_pose(base, rig):
     return float(position[0]), float(position[1]), math.atan2(forward[1], forward[0])
 
 
+def camera_matrix(base, rig):
+    """4x4 T_world_optical of the colour camera (optical axes: x right, y down, z forward), from the
+    full body pose: what `camera_pose` flattens to (x, y, yaw)."""
+    x, y, z, roll, pitch, yaw = base
+    body = _rotation(roll, pitch, yaw)
+    head = rig["frames"]["head_link"]
+    head_rotation = body @ _quaternion(*head["q_wxyz"])
+    out = np.eye(4)
+    out[:3, 3] = np.array([x, y, z]) + body @ np.asarray(head["xyz"]) + head_rotation @ np.asarray(rig["color_in_head"])
+    out[:3, :3] = head_rotation @ np.array([[0.0, 0.0, 1.0], [-1.0, 0.0, 0.0], [0.0, -1.0, 0.0]])
+    return out
+
+
+def _misplace_matrix(matrix, error):
+    angle = math.radians(error[0])
+    c, s = math.cos(angle), math.sin(angle)
+    return np.array([[c, -s, 0, error[1]], [s, c, 0, error[2]], [0, 0, 1, 0], [0, 0, 0, 1.0]]) @ matrix
+
+
 def _misplace(pose, error):
     angle, dx, dy = math.radians(error[0]), error[1], error[2]
     c, s = math.cos(angle), math.sin(angle)
@@ -96,10 +115,12 @@ def frames(path, rate=2.0, error=None, depth_folder="depth", lidar=False):
             registered = register_depth(depth, _k(depth_info), _k(color), (color["width"], color["height"]),
                                         np.eye(3), translation)
             pose = camera_pose(record["base_render"], rig)
+            matrix = camera_matrix(record["base_render"], rig)
             if error:
-                pose = _misplace(pose, error)
+                pose, matrix = _misplace(pose, error), _misplace_matrix(matrix, error)
             frame = Frame(image, name=f"sim-{k:06d}", stamp=stamp, pose=pose, pose_frame="map",
                           depth=registered, camera=camera)
+            frame.camera_matrix = matrix  # the full 6-DoF camera pose: the 3D object layer uses it
             if lidar and record.get("lidar"):
                 from ..pipeline.discover import world_cloud
                 sweep = np.load(path / "sensors" / "lidar" / f"{k:06d}.npz")["xyz"]

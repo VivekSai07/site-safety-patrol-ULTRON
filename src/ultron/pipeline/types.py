@@ -27,6 +27,7 @@ class Sighting:
     zband: tuple = None      # (low, high) metres above (+) or below (-) the camera that the box spans
     lying: bool = False      # flat on the floor (lift.py): zband is then measured floor to top, not the box
     doubt: str = None        # why it is likely not an object in the room (lift.doubt): seen on or through glass
+    solid: object = None     # voxels.Solid: the object's depth points as map voxels, with the pose they were seen from
 
     def side(self, robot_pose):
         """Viewing direction as a 45 degree step, 0..7: the map bearing from object to camera."""
@@ -72,6 +73,9 @@ class Keyframe:
     side: int = None
     sharpness: float = 0.0
     score: float = 1.0       # detector confidence
+    detected: list = None    # the detector's box, when `box` is the object's voxels projected into the photo
+    camera: list = None      # T_map_optical of the photo, 3x4 row-major: for re-checking what it shows
+    depth: str = None        # small depth copy (.npy, float16) beside the JPEG, for the same
 
     def to_json(self):
         return asdict(self)

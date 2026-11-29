@@ -12,7 +12,12 @@ from PIL import Image
 
 from .anchor import Anchoring
 from .catalog import KINDS
-from .lift import lift, lying
+from .lift import frame_floor, lift, lying
+from . import voxels as v3
+try:  # the depth module's interface; the stand-in reuses lift.py's logic until it lands
+    from .depth_points import load_camera_mount, object_points
+except ImportError:
+    from .points_adapter import load_camera_mount, object_points
 from .moved import look_through
 from .objects import AMBIGUOUS, MIN_SHARE, footprint, offset, touching
 from .sweep import rectangle
@@ -61,6 +66,11 @@ SWEEP_DISPUTE = 0.5     # intersection over union
 # object under another name (hall recording: an "extinguisher" in the hose cabinet).
 SWEEP_ON_OTHER = 0.5    # share of its floor cells within a cell of the other object's footprint
 SWEEP_AGREE = 2
+# Camera height above the floor is measured by the floor plane where one is seen; frames without a
+# floor (a wall filling the view) use the median of the heights measured so far.
+HEIGHTS = 50            # floor-plane heights remembered
+# A localisation correction (map <- odom moved) of more than this re-places stored sightings.
+CORRECTION = (0.05, math.radians(1.0))
 
 
 def new_look(last, pose):
@@ -132,7 +142,7 @@ def distinct(detections):
 
 class Survey:
     def __init__(self, detector, objects, keyframes, store, calibration=None, interval=1.0, min_sharpness=0.0,
-                 verifier=None, map_id=None, sweep=None):
+                 verifier=None, map_id=None, sweep=None, mount=None):
         self.detector, self.objects, self.keyframes, self.store = detector, objects, keyframes, store
         self.verifier = verifier            # optional second opinion from the vision model, one call per object
         self.sweep = sweep                  # optional vision-model sweep for objects the detector misses
@@ -158,6 +168,11 @@ class Survey:
         self.seen_now = {}  # object id -> sightings in this run: a patrol reports what it saw itself
         self.doubted = {}   # reason -> detections dropped as seen on or through glass
         self._dropped_seen = {}  # reason -> the detector's dropped count last announced
+        # 3D: T_base_camera for sources whose pose is the robot's base (identity: the pose is the camera's)
+        self.mount = load_camera_mount(None) if mount is None else mount
+        self._heights = []      # camera heights over the floor planes seen
+        self.unseen = {}        # reason -> keyframes not kept because the photo does not show the object
+        self._map_odom = None   # the localisation correction last applied to stored sightings
 
     def feed(self, frame, force=False):
         """Process one frame. Returns the objects seen in it (empty if skipped or nothing found)."""
@@ -202,6 +217,8 @@ class Survey:
             if not plausible(sighting):  # too far to place, or the wrong size for its kind
                 continue
             measured = sighting.position is not None and not sighting.approximate
+            if measured:
+                sighting.solid = self.solid(frame, detection)
             create, landmark = True, None
             if self.anchoring:
                 if self.anchoring.state == Anchoring.SUSPECT:
@@ -235,7 +252,9 @@ class Survey:
                 self.store.emit("object_back", object=site_object.id, position=site_object.position)
             if detection.track is not None:
                 self._tracks[detection.track] = site_object.id
-            self.keyframes.offer(frame, site_object, sighting, sharpness)
+            evidence = self.evidence(frame, site_object)
+            if evidence is not False:
+                self.keyframes.offer(frame, site_object, sighting, sharpness, evidence=evidence)
             self.seen_now[site_object.id] = self.seen_now.get(site_object.id, 0) + 1
             seen.append(site_object)
         for kind in {o.kind for o in seen}:
@@ -243,6 +262,7 @@ class Survey:
             if len(together) > 1:
                 self.objects.seen_together(together)
         self.check_moved(frame, seen)
+        self.correct(frame)
         self.announce()
         self.store.save_live(frame)
         best = max(detections, key=lambda d: d.score, default=None)
@@ -251,6 +271,100 @@ class Survey:
                         view=None, box=best.box if best else None, pose=frame.pose,
                         note=", ".join(known) or ("nothing confirmed yet" if seen else "nothing found"))
         return seen
+
+    # --- 3D ------------------------------------------------------------------------------------
+    def camera(self, frame):
+        """T_map_optical of the frame's colour camera, computed once per frame (voxels.camera_matrix)."""
+        cached = getattr(frame, "_camera_matrix", None)
+        if cached is not None and cached[0] == frame.pose:  # a copy with a lined-up pose computes its own
+            return cached[1]
+        depth = getattr(frame, "depth", None)
+        plane = None
+        if depth is not None and self.calibration is not None and getattr(frame, "camera_matrix", None) is None:
+            plane = frame_floor(frame, np.asarray(depth, dtype=float), self.calibration)
+            if plane is not None:
+                self._heights = (self._heights + [plane[2] / math.sqrt(1 + plane[0] ** 2 + plane[1] ** 2)])[-HEIGHTS:]
+        height = float(np.median(self._heights)) if self._heights else v3.DEFAULT_HEIGHT
+        matrix = v3.camera_matrix(frame, plane, self.mount, height)
+        try:
+            frame._camera_matrix = (frame.pose, matrix)
+        except AttributeError:
+            pass
+        return matrix
+
+    def solid(self, frame, detection):
+        """The detection's depth points as map voxels (voxels.Solid), or None without depth."""
+        depth = getattr(frame, "depth", None)
+        if depth is None or frame.pose is None or self.calibration is None or not detection.outline:
+            return None
+        found = object_points(depth, detection.outline, self.calibration, detection.kind)
+        if found.points is None or len(found.points) < 5:
+            return None
+        return v3.solid(found.points, found.weights, self.camera(frame), frame.pose, frame.stamp,
+                        getattr(frame, "odom_pose", None), found.reason)
+
+    def evidence(self, frame, site_object):
+        """Does this photo show the object? Its voxels must project into it and the depth image must
+        agree with their range there (not hidden by something nearer, not empty space): then
+        {"box": the seen voxels' extent, "camera", "depth"} for the keyframe; False if not; None
+        when it cannot be told (no voxels or depth): the frame is kept as before."""
+        voxels = self.objects.voxels.get(site_object.id)
+        depth = getattr(frame, "depth", None)
+        if voxels is None or not voxels.counts or depth is None or frame.pose is None or self.calibration is None:
+            return None
+        keys, counts = voxels.core(site_object.sightings)
+        matrix = self.camera(frame)
+        view = v3.visible(keys, counts, matrix, self.calibration, depth)
+        if not view.member:
+            self.unseen[view.reason] = self.unseen.get(view.reason, 0) + 1
+            return False
+        return {"box": view.box, "camera": matrix, "depth": v3.thumbnail(depth)}
+
+    def recheck_evidence(self):
+        """After merges and corrections: each keyframe still has to show its object (with the
+        object's final voxels), and its box becomes theirs in the photo. Returns the dropped ids."""
+        dropped = []
+        if self.calibration is None:
+            return dropped
+        for site_object in self.objects.all():
+            voxels = self.objects.voxels.get(site_object.id)
+            if voxels is None or not voxels.counts:
+                continue
+            keys, counts = voxels.core(site_object.sightings)
+            for keyframe in self.keyframes.for_object(site_object.id):
+                depth = self.keyframes.depth_of(keyframe)
+                if depth is None or not keyframe.camera:
+                    continue
+                matrix = np.vstack([np.asarray(keyframe.camera, dtype=float).reshape(3, 4), [0, 0, 0, 1]])
+                view = v3.visible(keys, counts, matrix, self.calibration, depth)
+                if view.member:
+                    self.keyframes.rebox(keyframe, view.box)
+                else:
+                    self.keyframes.remove(keyframe)
+                    dropped.append(keyframe.id)
+        if dropped:
+            self.store.emit("keyframes_dropped", keyframes=dropped, reason="photo does not show the object")
+        return dropped
+
+    def correct(self, frame):
+        """When the source sends each frame's odometry pose too, map <- odom is known per frame; a jump
+        in it (SLAM corrected its map, a loop closed) re-places every stored sighting that carries
+        an odometry pose with the newest correction."""
+        odom = getattr(frame, "odom_pose", None)
+        if odom is None or frame.pose is None:
+            return
+        map_odom = v3.compose(frame.pose, v3.inverse(odom))
+        last = self._map_odom
+        if last is None:
+            self._map_odom = map_odom
+            return
+        if (math.dist(map_odom[:2], last[:2]) < CORRECTION[0]
+                and abs(math.remainder(map_odom[2] - last[2], math.tau)) < CORRECTION[1]):
+            return
+        self._map_odom = map_odom
+        changed = self.objects.correct_poses(lambda stamp, chunk: v3.compose(map_odom, chunk.odom) if chunk.odom else None)
+        if changed:
+            self.store.emit("objects_replaced", objects=changed, correction=[round(v, 3) for v in map_odom])
 
     def check_moved(self, frame, seen):
         """Count the objects whose place this frame has in clear view, and judge stored ones not
@@ -391,6 +505,7 @@ class Survey:
             self._replace(removed, target)
             self.store.emit("object_merged", object=removed, into=target, announced=removed in self.announced)
             self.announced.discard(removed)
+        self.recheck_evidence()
         self.apply_sweep()
         self.judge_missed()
         self.announce(min_sightings, settled=True)
@@ -425,6 +540,7 @@ class Survey:
                 sighting = lift(frame, rectangle(detection), self.calibration)
                 if sighting.position is None or sighting.approximate or not plausible(sighting):
                     continue
+                sighting.solid = self.solid(frame, rectangle(detection))
                 if getattr(sighting, "doubt", None):
                     continue  # on or through glass (lift.doubt): the model may have seen a reflection
                 match = self.objects.find(sighting)
@@ -465,7 +581,9 @@ class Survey:
                 if found is None or site_object and found.id != site_object.id:
                     continue
                 site_object = found
-                self.keyframes.offer(frame, site_object, sighting, frame.sharpness(), any_range=True)
+                evidence = self.evidence(frame, site_object)
+                if evidence is not False:
+                    self.keyframes.offer(frame, site_object, sighting, frame.sharpness(), any_range=True, evidence=evidence)
                 self.seen_now[site_object.id] = self.seen_now.get(site_object.id, 0) + 1
             if site_object and site_object.id not in added:  # two groups may join one object
                 self.swept.add(site_object.id)
