@@ -31,6 +31,7 @@ Open `deck/preview.html` in a browser to see every slide with its speaker notes.
 | 8 | `proof` | Where it stands today. | 0:25 |
 | 9 | `pilot` | What we measure, and the ask. | 0:35 |
 | 10 | `close` | Watch it live. Act on it. File it. | 0:05 |
+| A1 | `appendix-chat` | Appendix: Ask a question. Get the robot’s proof. (how the Ask tab answers from the site’s memory) | Q&A only |
 
 Revision 29 Nov (Claude Code): construction wording instead of technical terms. The architecture diagram, test count and loop-closure figure are gone; the slides now use the Kontrollblatt parts and points (`src/ultron/nesseler.py`), the Prüfplakette states, nesseler's BG BAU checklists and the dashboard's own button and status words (`src/ultron/dashboard/static/i18n.js`). New `video` slide: a 16:9 frame and a shot list to replace with the clip, or to play the clip from at that point.
 

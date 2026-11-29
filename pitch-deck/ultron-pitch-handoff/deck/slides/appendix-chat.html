@@ -1,0 +1,30 @@
+<section id="appendix-chat" class="light">
+<div class="eyebrow"><p class="tag">A1</p><p class="label">Appendix · Ask the site</p></div>
+<h2 class="rise" style="font-size:80px">Ask a question. Get the robot’s proof.</h2>
+<div class="row" style="flex:1;gap:56px">
+<div style="flex:1;display:flex;flex-direction:column;gap:18px">
+<div class="rise d1" style="display:flex;gap:20px;align-items:baseline"><p class="mono" style="font-size:24px;color:#585c62;width:40px">01</p><p style="font-size:24px"><b>Remember.</b> Every round adds a line to the site’s memory: each object’s place on the plan, whether it is new, seen again, moved or missing, its photos, its checklist points, and the path walked.</p></div>
+<div class="rise d2" style="display:flex;gap:20px;align-items:baseline"><p class="mono" style="font-size:24px;color:#585c62;width:40px">02</p><p style="font-size:24px"><b>Understand.</b> The question picks what to look for. Fire: extinguishers, hose cabinets, alarms. Injuries: first-aid kits, with ladders as the fall risk. German or English.</p></div>
+<div class="rise d3" style="display:flex;gap:20px;align-items:baseline"><p class="mono" style="font-size:24px;color:#585c62;width:40px">03</p><p style="font-size:24px"><b>Look it up.</b> Exact lookup, no guessing: where each one is, first and last round it was seen, what is still open. For anything not found: how many rounds and metres were searched.</p></div>
+<div class="rise d4" style="display:flex;gap:20px;align-items:baseline"><p class="mono" style="font-size:24px;color:#585c62;width:40px">04</p><p style="font-size:24px"><b>Answer.</b> Every evidence line comes straight from the memory. The AI only writes the short summary, from those lines and the robot’s photos. A summary that calls the site safe, names something not found, or praises an item with an open point is thrown away.</p></div>
+<div class="rise d4" style="margin-top:auto;display:flex;gap:24px">
+<div style="flex:1;background:#ffffff;border-top:8px solid #3e5c76;padding:16px 24px"><p style="font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:700;font-size:56px;line-height:1;color:#3e5c76">~1 s</p><p style="font-size:24px">per answer (local model)</p></div>
+<div style="flex:1;background:#ffffff;border-top:8px solid #3e5c76;padding:16px 24px"><p style="font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:700;font-size:56px;line-height:1;color:#3e5c76">12 / 18</p><p style="font-size:24px">kept, correct · real B2 data</p></div>
+<div style="flex:1;background:#ffffff;border-top:8px solid #3e5c76;padding:16px 24px"><p style="font-family:'Barlow Condensed','Arial Narrow',Arial,sans-serif;font-weight:700;font-size:56px;line-height:1;color:#3e5c76">6 / 18</p><p style="font-size:24px">thrown away, rightly</p></div>
+</div>
+</div>
+<div class="fadein d2" style="width:640px;display:flex;flex-direction:column;gap:14px">
+<p style="font-size:24px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:#585c62">Example · simulated site, 29 Nov</p>
+<div style="background:#ffffff;border-top:8px solid #3e5c76;padding:24px 28px;display:flex;flex-direction:column;gap:14px">
+<p style="font-size:24px;font-weight:600">“Is the site safe against fire?”</p>
+<div class="chips"><div class="chip" style="background:#f2f0eb;border:1px solid #d9d5cc"><x-shape kind="ellipse" class="dot" style="background:#e0700f"></x-shape><p>Partly found</p></div></div>
+<p style="font-size:24px;line-height:1.3"><span class="mono">HYD-001</span> hose cabinet · <span class="mono">FEX-001</span>, <span class="mono">FEX-002</span> extinguishers, each with 2 photos. Open: inspection date not readable.</p>
+<p style="font-size:24px;line-height:1.3">No fire alarm seen in <span class="mono">1</span> round (<span class="mono">33.9 m</span> walked).</p>
+<p style="font-size:24px;line-height:1.3;color:#585c62">“Are there safety measures for worker injuries?” → first-aid kit <span class="mono">AID-002</span>, checklist in order.</p>
+</div>
+<p style="font-size:24px;line-height:1.3;color:#585c62">It never says “safe”. It says what the robot found, and a qualified person decides.</p>
+</div>
+</div>
+<div class="foot"><p>ULTRON · Construction Robotics Hackathon 2026</p><p class="mono">A1</p></div>
+<aside>Appendix, for questions about the Ask tab. The dashboard has a fourth tab where the site manager types a question, like “Is the site safe against fire?”. Four steps. One, remember: every round adds a line to the site’s memory, with each object’s place on the plan, whether it is new, seen again, moved or missing, its photos, its checklist points, and the path walked. That is a map-anchored, time-stamped memory, the idea behind spatio-temporal memory systems like STaR. Two, understand: the question is turned into the kinds of equipment to look for, with fixed keywords in German and English; fire means extinguishers, hose cabinets and alarms; injuries means first-aid kits, with ladders as the fall risk. Three, look it up: an exact lookup over the memory, no search engine and no guessing; for anything not found it says how many rounds and metres were searched. Four, answer: the evidence lines come straight from the memory; the AI only writes the short summary from those lines and the robot’s own photos, and a summary that calls the site safe, names something that wasn’t found, or praises an item with an open checklist point is thrown away and a plain template answers instead. The badge, found, partly found or not found, is counted, never the AI’s opinion. The example is from today’s simulated run in the demo room: the hose cabinet and two extinguishers with their photos, their inspection dates open, and no fire alarm, because the room has none. Measured: answers in about a second with the local model; in 18 test questions on the real hall recording, 12 summaries were used and correct, and 6 were rightly thrown away. It never says safe: a qualified person decides.</aside>
+</section>
