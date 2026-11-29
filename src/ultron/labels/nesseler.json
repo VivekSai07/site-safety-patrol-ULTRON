@@ -1,0 +1,23 @@
+{
+ "_note": "Photo groups (one ladder each) and hand-checked expected values for nesseler-data/photos. Only values a person could read in the photos are listed; any other field is not scored. Status rules: an unpunched round sticker gives ILLEGIBLE, an empty Layher grid gives MISSING, and the factory Endkontrolle year is never the next inspection.",
+ "groups": {
+  "haca_schiebeleiter": ["lables/PXL_20261128_145116721.jpg", "lables/PXL_20261128_145118237.jpg",
+                         "lables/PXL_20261128_145121141.jpg", "lables/PXL_20261128_145124508.jpg",
+                         "lables/PXL_20261128_145125895.jpg"],
+  "euroline_3257708": ["ladder_05.jpg", "ladder_13.jpg"]
+ },
+ "expected": {
+  "haca_schiebeleiter": {"hersteller": "HACA", "artikel_typ_nr": "8275050006", "aufstiegsart": "Schiebeleiter",
+                         "inventar_nr": "E122/001950", "plakette_status": "ILLEGIBLE"},
+  "ladder_01": {"hersteller": "Layher", "artikel_typ_nr": "1043.010", "aufstiegsart": "Stehleiter",
+                "anzahl_stufen": 10, "leiterlaenge_m": "2,50", "plakette_status": "EXPIRED",
+                "naechste_pruefung_mm_yyyy": ["03/2026", "04/2026"]},
+  "euroline_3257708": {"hersteller": "euroline", "artikel_typ_nr": "3257708", "aufstiegsart": "Stehleiter",
+                       "anzahl_stufen": 8, "leiterlaenge_m": "2,65", "inventar_nr": "Nr. 1"},
+  "ladder_06": {"hersteller": "euroline", "artikel_typ_nr": "3017818", "aufstiegsart": "Anlegeleiter",
+                "anzahl_stufen": 18, "leiterlaenge_m": "4,85"},
+  "ladder_10": {"hersteller": "Layher", "artikel_typ_nr": "1042.018", "aufstiegsart": "Anlegeleiter",
+                "leiterlaenge_m": "4,75", "plakette_status": "MISSING"},
+  "ladder_11": {"hersteller": "euroline", "inventar_nr": "Nr. 1"}
+ }
+}

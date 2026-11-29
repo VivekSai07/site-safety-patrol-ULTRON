@@ -60,6 +60,8 @@ pip install -U pip && pip install -e '.[protocol,dashboard,bags,detector]'
 
 Details: [docs/ONLINE.md](docs/ONLINE.md) (online mode), [docs/EXPLORATION_CONTRACT.md](docs/EXPLORATION_CONTRACT.md) (who drives, no-cross lines).
 
+> **Om's B2 ROS 2 stack (`ros2_ws/`)** is a separate, switchable stack (MOLA-LO/KISS-ICP odometry, slam_toolbox, Nav2, ladder perception) for simulation and bag replay; see [B2_STACK_HANDOFF.md](B2_STACK_HANDOFF.md). Its full autonomous simulation gate remains incomplete and it is not hardware-ready. The robot demo above uses the team stack.
+
 A Unitree B2 walks a construction site, finds every ladder and the fire and first-aid equipment, and fills in nesseler's checklists with a photo as evidence for each point. Results arrive on a live dashboard while the robot is still walking.
 
 ```
