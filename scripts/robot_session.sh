@@ -10,7 +10,7 @@ REPO="$(dirname "$SCRIPTS")"
 RUNS="${ULTRON_RUNS_DIR:-$REPO/runs}"
 PORT="${DASHBOARD_PORT:-8000}"
 
-motion=0 operator='' rc_ok=0 estop_ok=0 zone_ok=0 sim_time=0 save=1 name='' map='' pose=''
+motion=0 operator='' rc_ok=0 estop_ok=0 zone_ok=0 sim_time=0 standin=0 save=1 name='' map='' pose=''
 
 die() { echo "$*" >&2; exit 2; }
 
@@ -24,6 +24,7 @@ parse_args() {  # parse_args USAGE_FUNCTION "$@"
             --confirm-estop) estop_ok=1 ;;
             --confirm-clear-zone) zone_ok=1 ;;
             --bag-test) sim_time=1 ;;
+            --standin) standin=1 ;;
             --no-save) save=0 ;;
             --name) name=${2:?--name NAME}; shift ;;
             --map) map=${2:?--map NAME}; shift ;;
@@ -68,6 +69,13 @@ preflight() {
             -c 'import unitree_sdk2py' >/dev/null 2>&1 ||
             die "REFUSING --motion: the robot image has no Unitree SDK (unitree_sdk2py), so the motion bridge cannot run in it."
     fi
+    if ((standin)); then
+        ((motion)) && die "REFUSING: --standin with --motion (the stand-in replaces the robot)."
+        ((sim_time)) && die "--standin runs on the wall clock: drop --bag-test."
+        [[ ${ROS_DOMAIN_ID:-0} != 0 && ${ROS_LOCALHOST_ONLY:-0} == 1 ]] ||
+            die "--standin publishes a lidar topic: export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1 (never the robot network)"
+    fi
+    export ULTRON_STANDIN=$standin
     if ((sim_time)); then
         export ULTRON_SIM_TIME=1
         [[ ${ROS_DOMAIN_ID:-0} != 0 && ${ROS_LOCALHOST_ONLY:-0} == 1 ]] ||
@@ -82,6 +90,7 @@ session() {  # session ROBOT_MODE SAVE_MAP(0|1)
     export ULTRON_MOTION=$motion
     stop_session() {
         trap - INT TERM EXIT
+        [[ -n ${tail_pid:-} ]] && kill "$tail_pid" 2>/dev/null
         echo
         if ((save_map && save)); then
             local n=${name:-$(date +%Y%m%d-%H%M%S)}
@@ -113,10 +122,16 @@ session() {  # session ROBOT_MODE SAVE_MAP(0|1)
         echo "             Enable (in a second terminal):   scripts/robot.sh motion enable"
         echo "             Disable:                         scripts/robot.sh motion disable"
         echo "             Touching the remote takes over. To stop everything: Ctrl+C here."
+    elif ((standin)); then
+        echo " STAND-IN:   no robot. A simulated B2 on the saved map follows Nav2 (only while localisation is VALID)."
+        echo "             Set a goal on the dashboard map."
     else
         echo " MOTION:     OFF. Nothing here can move the robot; drive it with the remote."
     fi
     echo " Ctrl+C:     $( ((save_map && save)) && echo 'save the map, then ' )stop everything."
     echo "=============================================================="
-    tail -n 5 -F "$RUNS/robot/logs/launch.log"
+    # in the background + wait: a trapped signal interrupts `wait` at once, but not a foreground command
+    tail -n 5 -F "$RUNS/robot/logs/launch.log" &
+    tail_pid=$!
+    wait "$tail_pid"
 }

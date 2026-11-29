@@ -64,6 +64,19 @@ Limits of this path:
   dashboard has no "set initial pose".
 - The dashboard listens on all interfaces without a login.
 
+**Without the robot** (a recording, then goals on its map):
+`scripts/replay_demo.sh BAG [--name NAME] [--rate R]`, run on the laptop from the repo root, not in the container.
+1. The dashboard (`http://localhost:8000`) shows the map building live as the recording plays, with the
+   recording's colour and depth images.
+2. When the recording ends, the map is saved.
+3. The stack restarts in `nav` mode with a stand-in B2 (`scripts/robot/standin_robot.py`): a simulated robot
+   on that map that follows Nav2 and publishes lidar clouds cast against the map. Reload the dashboard and
+   set goals.
+
+It is isolated on ROS domain 77, localhost only. The stand-in refuses any other network, because it
+publishes a lidar topic. Without the OpenAI pipeline the launcher starts a dashboard mission itself, so the
+robot pose shows, and `scripts/robot/camera_frames.py` sends the camera images.
+
 `scripts/robot.sh savemap NAME` saves the map of a running `map` or `auto` session by hand. Testing on a
 recording: `export ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1`, add `--bag-test`, then `scripts/robot.sh play BAG`.
 

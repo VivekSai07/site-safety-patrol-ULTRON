@@ -59,3 +59,4 @@ services:
       ULTRON_MAP_POSE: ${ULTRON_MAP_POSE:-0.0,0.0,0.0} # mode nav: x,y,yaw where the robot starts in it
       ULTRON_SIM_TIME: ${ULTRON_SIM_TIME:-0}
       ULTRON_LOCALIZATION: ${ULTRON_LOCALIZATION:-team_kiss}   # team_kiss | om_mola | om_kiss | om_b2
+      ULTRON_STANDIN: ${ULTRON_STANDIN:-0}           # mode nav without the robot: scripts/robot/standin_robot.py

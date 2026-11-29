@@ -5,16 +5,20 @@
 #       DRY RUN: goals are planned and /cmd_vel published, nothing turns it into motion.
 #   scripts/navigation.sh [--map NAME] --motion --operator NAME --confirm-rc-priority --confirm-estop \
 #                         --confirm-clear-zone
+#   scripts/navigation.sh [--map NAME] --standin
+#       NO ROBOT: a stand-in B2 on the saved map follows Nav2 (scripts/robot/standin_robot.py); needs an
+#       isolated network (ROS_DOMAIN_ID=77 ROS_LOCALHOST_ONLY=1). scripts/replay_demo.sh uses it.
 #
 # --map   a map saved by mapping.sh or explore.sh under runs/maps/ (default: latest)
 # --pose  where the robot stands in that map, metres and radians (default 0,0,0: the spot and heading
 #         where the mapping run STARTED). There is no "set initial pose" on the dashboard: put the robot
 #         there, or give the pose.
-# IMPORTANT: nothing on this real-robot path stops motion when localisation is wrong. Check on the
-# dashboard that the robot sits where it really is BEFORE enabling motion, and keep watching.
+# Goals are refused, and motion disabled, unless the scan-to-map localisation check is VALID
+# (docs/ROBOT_CONTAINER.md). It measures agreement with the map, not accuracy: check on the dashboard that
+# the robot sits where it really is BEFORE enabling motion, and keep watching.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/robot_session.sh"
-usage() { sed -n 2,15p "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n 2,19p "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 parse_args usage "$@"
 [[ -z $name ]] || die "--name belongs to mapping.sh / explore.sh"
 map=${map:-latest}

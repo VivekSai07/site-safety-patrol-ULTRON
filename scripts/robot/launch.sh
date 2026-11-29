@@ -110,6 +110,10 @@ if [[ $DRIVES == 1 && ${ULTRON_MOTION:-0} == 1 ]]; then
     else
         log "ULTRON_MOTION=1 but scripts/b2_motion_bridge.py is missing: Nav2's /cmd_vel moves nothing"
     fi
+elif [[ $MODE == nav && ${ULTRON_STANDIN:-0} == 1 ]]; then
+    # no robot: a stand-in B2 on the saved map follows /cmd_vel and publishes the lidar (refuses the robot network)
+    run standin python scripts/robot/standin_robot.py --map "$ULTRON_MAP" --pose "${ULTRON_MAP_POSE:-0.0,0.0,0.0}" \
+        --cloud "${CLOUD_TOPIC:-/scan_cloud}" --log "$LOGS/standin_poses.csv"
 elif [[ $DRIVES == 1 ]]; then
     log "$MODE without ULTRON_MOTION=1: Nav2 plans and publishes /cmd_vel, nothing turns it into motion"
 fi
@@ -117,6 +121,15 @@ fi
 # 4. the pipeline (needs the vision model: OPENAI_API_KEY, or OPENAI_BASE_URL for a local server)
 if [[ -z ${OPENAI_API_KEY:-} && -z ${OPENAI_BASE_URL:-} ]]; then
     log "no OPENAI_API_KEY (nor OPENAI_BASE_URL): pipeline NOT started. Export the key and run: scripts/robot.sh up $MODE"
+    if [[ $MODE != manual ]]; then  # the dashboard draws the robot only during a mission: start one for the map
+        MISSION="$MISSION-$MODE-$(date +%H%M%S)"
+        curl -fs -m 5 -H 'Content-Type: application/json' -o /dev/null "http://127.0.0.1:$PORT/api/missions" \
+            -d "{\"mission_id\": \"$MISSION\", \"site_id\": \"$SITE\", \"synthetic\": false}" &&
+            log "mission $MISSION started (robot pose on the dashboard, no pipeline)" ||
+            log "could not start a mission: the dashboard shows the map without the robot"
+    fi
+    # the camera and depth images on the dashboard (the pipeline would send them; it is not running)
+    run frames python scripts/robot/camera_frames.py --dashboard "http://127.0.0.1:$PORT"
 else
     navigator=operator
     [[ $DRIVES == 1 ]] && navigator=dashboard

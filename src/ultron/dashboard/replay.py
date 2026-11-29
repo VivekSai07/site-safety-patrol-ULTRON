@@ -44,8 +44,13 @@ class Api:
 
 def depth_jpeg(path):
     import numpy as np
+    return depth_array_jpeg(np.load(path))
+
+
+def depth_array_jpeg(depth):
+    """Depth in metres (H, W) -> colour-mapped JPEG bytes, as the dashboard's depth panel shows it."""
+    import numpy as np
     from PIL import Image
-    depth = np.load(path)
     near, far = DEPTH_RANGE_M
     valid = (depth > near) & (depth < far)
     t = np.clip((depth - near) / (far - near), 0, 1)
