@@ -25,18 +25,28 @@ NULLABLE_INT = {"type": ["integer", "null"]}
 NULLABLE_BOX = {"type": ["array", "null"], "items": {"type": "integer"}}
 
 
-def bounded_boxes(schema):
-    """A copy of `schema` with every box (an array of integers) held to exactly four. For local hosts: a
-    model under a JSON grammar was seen writing integers into a box until its context ran out (qwen3-vl
-    8b, part crops of a lying ladder). Not sent to OpenAI, where the bound is untested here."""
+LOCAL_STRING = 400   # characters: a free-text field longer than this is a model repeating itself
+LOCAL_ARRAY = 24     # items: no answer here needs more
+
+
+def bounded(schema):
+    """A copy of `schema` for local hosts with every box (an array of integers) held to exactly four, every
+    free-text string to LOCAL_STRING characters and every other array to LOCAL_ARRAY items. A model under
+    a JSON grammar was seen writing integers into a box, or one paragraph over and over into a string,
+    until its context ran out (qwen3-vl 8b on part crops). Not sent to OpenAI, where it is untested here."""
     if isinstance(schema, list):
-        return [bounded_boxes(item) for item in schema]
+        return [bounded(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    out = {key: bounded_boxes(value) for key, value in schema.items()}
+    out = {key: bounded(value) for key, value in schema.items()}
     kinds = out.get("type")
-    if (kinds == "array" or (isinstance(kinds, list) and "array" in kinds)) and out.get("items") == {"type": "integer"}:
+    kinds = kinds if isinstance(kinds, list) else [kinds]
+    if "array" in kinds and out.get("items") == {"type": "integer"}:
         out.update(minItems=4, maxItems=4)
+    elif "array" in kinds:
+        out.setdefault("maxItems", LOCAL_ARRAY)
+    elif "string" in kinds and "enum" not in out:
+        out.setdefault("maxLength", LOCAL_STRING)
     return out
 
 
@@ -243,7 +253,7 @@ class OpenAIVlm:
             for jpeg in jpegs]
         content.append({"type": "text", "text": prompt})
         if self.local:
-            schema = bounded_boxes(schema)
+            schema = bounded(schema)
         body = {"model": model, "messages": [{"role": "user", "content": content}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": name, "strict": True, "schema": schema}}}

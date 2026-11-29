@@ -29,7 +29,7 @@ Section {number}: {title}. Criteria, each with the detail it needs in pixels per
 {criteria}
 
 Work in two steps.
-1. observations: for each image you use, say literally which part of the ladder it shows and what is on it
+1. observations: for each image you use, one or two short sentences: which part of the ladder it shows and what is on it
    (rails, rungs or steps, spreader strap or bar, hinges, feet and caps, labels; bends, gaps, cracks, missing or
    hanging pieces). Describe only; no verdicts here. For this section, say in particular: {look}
 2. criteria: answer every criterion exactly once, consistent with your observations.
