@@ -54,7 +54,9 @@ trap 'log "stopping"; trap - TERM INT; kill 0; wait; exit 0' TERM INT
 log "mode $MODE$([[ $SIM == 1 ]] && echo ' (SIM TIME: recordings only)'), mission $MISSION, dashboard :$PORT, relay :$RELAY, ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}, RMW=${RMW_IMPLEMENTATION:-default}"
 
 # 1. dashboard and its ROS bridge (map, pose, goals, exploration, obstacle cloud)
-run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUNS/dashboard.sqlite" --media "$RUNS/media"
+# --memory: the pipeline's object maps (its --data below; with --map-id they live in --sites, runs/sites under $MODELS) for the Ask tab
+run dashboard python -m ultron.dashboard --goals --lan --port "$PORT" --db "$RUNS/dashboard.sqlite" --media "$RUNS/media" \
+    --memory "$RUNS/data" --memory "$MODELS/runs/sites"
 for _ in $(seq 50); do curl -fs "http://127.0.0.1:$PORT/api/sites" >/dev/null 2>&1 && break; sleep 0.2; done
 EXPLORE=${EXPLORE_COMMAND:-ros2 run explore_lite explore --ros-args -p use_sim_time:=$SIMBOOL -p costmap_topic:=/map_fenced -p costmap_updates_topic:=/map_fenced_updates -p return_to_init:=false -p min_frontier_size:=0.4 -p progress_timeout:=40.0 -p transform_tolerance:=1.0}
 run bridge python scripts/dashboard_bridge.py --ros-args -p use_sim_time:=$SIMBOOL -p dashboard_url:="http://127.0.0.1:$PORT" \

@@ -103,24 +103,41 @@ class RecallTest(Patrols):
         self.assertIn("Gefunden", answer["answer"])
         self.assertIn("befähigte Person", answer["answer"])
 
-    def test_model_answer_keeps_only_ids_it_was_given_and_coverage_is_counted(self):
+    def test_the_model_writes_the_summary_and_the_points_stay_the_checked_facts(self):
         class Model:
             model = "fake-model"
 
-            def __init__(self):
-                self.calls = []
+            def __init__(self, text):
+                self.text, self.calls = text, []
 
             def ask(self, prompt, frames, name, schema, quick=True):
-                self.calls.append((name, [f.name for f in frames]))
-                return {"answer": "An extinguisher hangs at the gate.", "coverage": "covered",
-                        "points": [{"text": "FEX", "objects": ["FEX-001", "HYD-009"]}]}
-        model = Model()
+                self.calls.append((name, prompt, [f.name for f in frames]))
+                return {"answer": self.text}
+        model = Model("FEX-001 hangs at the gate; no hydrant or alarm was seen.")
         answer = recall.ask(self.memory, FIRE, vlm=model)
         self.assertEqual("fake-model", answer["by"])
-        self.assertEqual(["FEX-001"], answer["points"][0]["objects"])
-        self.assertEqual("partly", answer["coverage"])       # the model said covered: two kinds were never seen
-        self.assertEqual("recall", model.calls[0][0])
-        self.assertTrue(model.calls[0][1])                    # photos went with the question
+        self.assertEqual(model.text, answer["answer"])
+        self.assertEqual(recall.ask(self.memory, FIRE)["points"], answer["points"])
+        self.assertEqual("partly", answer["coverage"])       # counted: two kinds were never seen
+        name, prompt, photos = model.calls[0]
+        self.assertEqual("recall", name)
+        self.assertIn("FEX-001", prompt)
+        self.assertTrue(photos)                               # photos went with the question
+
+    def test_a_summary_naming_unknown_objects_or_calling_the_site_safe_is_not_used(self):
+        class Model:
+            model = "fake-model"
+
+            def __init__(self, text):
+                self.text = text
+
+            def ask(self, *args, **kwargs):
+                return {"answer": self.text}
+        for text in ("HYD-009 covers the north wall.", "The site is safe against fire.", "Die Baustelle ist sicher."):
+            answer = recall.ask(self.memory, FIRE, vlm=Model(text))
+            self.assertEqual("template", answer["by"], text)
+            self.assertNotEqual(text, answer["answer"])
+            self.assertTrue(answer["model_error"])
 
     def test_a_failing_model_falls_back_to_the_template(self):
         class Down:
@@ -131,6 +148,12 @@ class RecallTest(Patrols):
         answer = recall.ask(self.memory, INJURY, vlm=Down())
         self.assertEqual("template", answer["by"])
         self.assertTrue(answer["points"])
+
+    def test_what_changed_lists_the_latest_patrols_changes(self):
+        answer = recall.ask(self.memory, "What changed since the last patrol?")
+        self.assertIn("P2", answer["answer"])
+        texts = [p["text"] for p in answer["points"]]
+        self.assertTrue(any("AID-001" in t and "new" in t for t in texts), texts)
 
     def test_no_memory_says_so(self):
         with tempfile.TemporaryDirectory() as empty:

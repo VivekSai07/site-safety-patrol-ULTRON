@@ -2,7 +2,8 @@
 // The panel is built once and kept: the sidebar re-renders on every live update, and a rebuilt
 // text box would lose what is being typed. Only the conversation part is redrawn, when it changes.
 
-A.ask = {thread: [], busy: false, memory: null, version: 0, drawn: -1, panel: null, focus: null};
+A.ask = {thread: [], busy: false, memory: null, version: 0, drawn: -1, panel: null, focus: null,
+  first: new URLSearchParams(location.search).get('q')};   // /?tab=ask&q=...: asked on opening (read before start-up rewrites the URL)
 
 const ASK_SUGGEST = {
   de: ['Ist die Baustelle gegen Feuer gesichert?', 'Gibt es Vorkehrungen für Verletzungen von Arbeitern?', 'Was hat sich seit der letzten Runde geändert?'],
@@ -24,7 +25,7 @@ async function askQuestion(text) {
   scheduleRender();
   try {
     const response = await fetch('/api/ask', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({question: text, site: A.site, lang: LANG})});
+      body: JSON.stringify({question: text, site: A.site})});
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     entry.a = await response.json();
     A.ask.focus = null;
@@ -49,7 +50,10 @@ function askPath() {
 }
 
 function askView(body) {
-  if (!A.ask.panel) buildAskPanel();
+  if (!A.ask.panel) {
+    buildAskPanel();
+    if (A.ask.first) { const q = A.ask.first; A.ask.first = null; setTimeout(() => askQuestion(q), 0); }
+  }
   if (A.ask.memory === null && !A.ask.loading) { A.ask.loading = true; loadMemory(); }
   if (A.ask.drawn !== A.ask.version || A.ask.lang !== LANG) { drawThread(); A.ask.drawn = A.ask.version; A.ask.lang = LANG; }
   if (body.firstChild !== A.ask.panel || body.childNodes.length !== 1) body.replaceChildren(A.ask.panel);
@@ -92,7 +96,7 @@ function kindName(k) { return k === 'ladder' ? t('ladder.kind') : t(`kind.${k}`)
 function where(p) { return p ? `${p[0].toFixed(1)} / ${p[1].toFixed(1)} m` : ''; }
 
 function answerCard(a) {
-  const cover = h('span', {class: `ask-cover c-${a.coverage}`}, icon(COVER_ICON[a.coverage] || 'minus'), t(`ask.cover.${a.coverage}`));
+  const cover = a.coverage ? h('span', {class: `ask-cover c-${a.coverage}`}, icon(COVER_ICON[a.coverage] || 'minus'), t(`ask.cover.${a.coverage}`)) : null;
   const points = a.points.length ? h('ul', {class: 'ask-points'}, a.points.map(p => h('li', {},
     p.objects.length ? h('button', {type: 'button', class: 'ask-point', onclick: () => focusObject(p.objects[0])}, p.text) : h('span', {}, p.text)))) : null;
   const cards = a.evidence.length ? h('div', {class: 'objects ask-evidence'}, a.evidence.map(o => evidenceCard(o))) : null;
@@ -116,8 +120,8 @@ function evidenceCard(o) {
       h('span', {}, where(o.position)),
       seen ? h('span', {class: 'muted'}, seen) : null,
       state ? h('span', {class: 'ask-state'}, state) : null,
-      openRows.map(r => h('span', {class: 'ask-open'}, icon('alert'), `${r.code}${r.remark ? ': ' + r.remark : ''}`,
-        r.url ? h('button', {type: 'button', class: 'linkish', onclick: () => view(`${o.id} ${r.code}`, r.text || '', r.url)}, t('ask.evidence')) : null)),
+      openRows.map(r => h('span', {class: 'ask-open'}, icon('alert'), h('span', {}, `${r.code}${r.remark ? ': ' + r.remark : ''} `,
+        r.url ? h('button', {type: 'button', class: 'linkish', onclick: () => view(`${o.id} ${r.code}`, r.text || '', r.url)}, t('ask.evidence')) : null))),
       h('button', {type: 'button', class: 'linkish', onclick: () => focusObject(o.id)}, icon('pin'), t('ask.onplan'))));
 }
 

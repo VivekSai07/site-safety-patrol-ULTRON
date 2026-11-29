@@ -291,9 +291,12 @@ table.nsheet td.na { color: var(--text-2); }
 .c-partly { background: var(--amber-soft); color: var(--amber-text); }
 .c-not_covered { background: var(--red-soft); color: var(--red-text); }
 .c-unknown { background: var(--sheet-solid); color: var(--text-2); }
-.ask-points { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
-.ask-point { text-align: left; padding: 0; color: var(--text); text-decoration: underline dotted var(--text-2); text-underline-offset: 3px; font: inherit; }
+.ask-points { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
+.ask-points li { padding-left: 10px; border-left: 2px solid var(--line); text-wrap: pretty; }
+.ask-point { display: inline; text-align: left; padding: 0; color: inherit; font: inherit; }
+.ask-point:hover { text-decoration: underline; }
 .ask-point:hover { color: var(--blue-text); }
+.ask-open .linkish { display: inline; font-size: 12.5px; }
 .ask-evidence { display: grid; grid-template-columns: 1fr; gap: 8px; }
 .ask-obj { display: grid; grid-template-columns: 116px 1fr; gap: 10px; align-items: start; padding: 6px; border-radius: 12px; background: var(--sheet-solid); }
 .ask-obj.focus { outline: 2px solid var(--blue); }

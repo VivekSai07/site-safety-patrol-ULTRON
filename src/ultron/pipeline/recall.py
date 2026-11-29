@@ -248,8 +248,9 @@ def facts(memory_map, query, lang="en"):
                "path_m": round(sum(_length(p.get("path", [])) for p in patrols), 1)}
     changes = []
     if latest:
+        shown = {o["id"] for o in objects}
         for entry in latest["objects"]:
-            if entry["kind"] in wanted and entry["state"] in ("new", "moved", "back", "not_seen"):
+            if entry["id"] in shown and entry["state"] in ("new", "moved", "back", "not_seen"):
                 changes.append({"id": entry["id"], "kind": entry["kind"], "state": entry["state"],
                                 "position": _round(entry.get("position")), "moved_to": entry.get("moved_to")})
     return {"site": memory_map.site, "patrols": [_patrol_ref(p) | {"frames": p.get("frames", 0),
@@ -276,30 +277,24 @@ def _length(path):
     return sum(math.dist(a, b) for a, b in zip(path, path[1:]))
 
 
-ANSWER_PROMPT = """You answer a site manager's question about a construction site, using only the robot patrols' \
-memory below. The photos are the robot's own keyframes; each is labelled with the object it shows.
+ANSWER_PROMPT = """A site manager asks about a construction site: "{question}"
 
-Question: "{question}"
+What the patrolling robot's memory says (checked facts, one per line):
+{facts}
 
-Memory (JSON): {facts}
+The photos are the robot's own, labelled: {photos}.
 
-Rules:
-- Answer in {language}, in 2 to 5 short sentences, then list the evidence points.
-- Use only these facts and photos. Name objects by their id (e.g. FEX-001) with their position in metres.
-- Say when each object was first and last seen (patrol ids), and what the latest patrol made of it.
-- An object in "not_found" was not seen in any patrol: say "not seen in the patrols", never "not present".
-- Say what is still open (checklist rows answered "offen"/"nein"/unreadable) and what the photos show.
-- Never say the site is safe or certified: say what the robot found; a qualified person decides.
-- coverage: "covered" when every deciding kind was found, "partly" when some were, "not_covered" when none was.
-- Each point cites the object ids it is about (empty list for absence or coverage points)."""
-ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer", "coverage", "points"],
-                 "properties": {
-                     "answer": {"type": "string"},
-                     "coverage": {"type": "string", "enum": ["covered", "partly", "not_covered", "unknown"]},
-                     "points": {"type": "array", "items": {
-                         "type": "object", "additionalProperties": False, "required": ["text", "objects"],
-                         "properties": {"text": {"type": "string"},
-                                        "objects": {"type": "array", "items": {"type": "string"}}}}}}}
+Write the answer in {language}: 2 to 4 short sentences a site worker understands. Use only the facts \
+above (you may add what a photo plainly shows). Name objects by their id. Say what is still open. \
+Something not seen was not seen in the patrols: do not say it is absent. Never say the site is safe or \
+certified: a qualified person decides.{changes}"""
+CHANGES_RULE = (" The question is about changes: report only the changes listed above, with the words used there "
+                "(new is new, not moved); anything not listed did not change.")
+ANSWER_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["answer"],
+                 "properties": {"answer": {"type": "string"}}}
+OBJECT_ID = re.compile(r"\b[A-Z]{3}-\d{3}\b")
+CERTIFIES = re.compile(r"\b(is|are) (completely |fully )?safe\b|\bist (vollständig |komplett )?sicher\b|"
+                       r"\bsind (vollständig |komplett )?sicher\b|certif|zertifiz", re.I)
 
 
 class Photo:
@@ -333,52 +328,60 @@ def ask(memory, question, site=None, vlm=None, lang=None):
         return {"answer": text, "coverage": "unknown", "points": [], "evidence": [], "query": query.__dict__, "by": "memory",
                 "site": site, "patrols": []}
     found = facts(memory_map, query, lang)
-    result, by = None, "template"
-    if vlm is not None:
+    result, by = template(found, lang, query), "template"
+    if vlm is not None:  # the model writes the summary; the evidence points stay the checked facts
         try:
-            result = _model_answer(vlm, memory_map, question, found, lang)
-            by = getattr(vlm, "model", "model")
+            summary = _model_answer(vlm, memory_map, question, found, lang, result, query.changes)
+            if summary:
+                result["answer"], by = summary, getattr(vlm, "model", "model")
+            else:
+                found["model_error"] = "summary named an object it was not given, or called the site safe"
         except Exception as error:  # an unreachable or confused model: the template answers
             found["model_error"] = str(error)[:200]
-    if result is None:
-        result = template(found, lang, query)
     known = {o["id"] for o in found["objects"]}
     for point in result["points"]:
         point["objects"] = [i for i in point.get("objects", []) if i in known]
-    result["coverage"] = coverage(found)  # counted, not the model's word
+    result["coverage"] = None if query.changes else coverage(found)  # counted, not the model's word
     cited = {i for p in result["points"] for i in p["objects"]}
     evidence = [o for o in found["objects"] if o["id"] in cited or o["deciding"]]
     return {**result, "evidence": evidence, "not_found": found["not_found"], "query": query.__dict__, "by": by,
             "site": found["site"], "map": memory_map.index, "patrols": found["patrols"],
             "coverage_detail": found["coverage"], "changes": found["changes_in_latest_patrol"],
-            "path": memory_map.patrols[-1].get("path", []) if memory_map.patrols else []}
+            "path": memory_map.patrols[-1].get("path", []) if memory_map.patrols else [],
+            "model_error": found.get("model_error")}
 
 
-def _model_answer(vlm, memory_map, question, found, lang):
+def _model_answer(vlm, memory_map, question, found, lang, written, changes=False):
+    """The model's summary of the template's facts, or None if it names an object it was not
+    given or calls the site safe (the template's own summary is kept then)."""
     photos, labelled = [], []
     for site_object in sorted(found["objects"], key=lambda o: not o["deciding"]):
         for photo in site_object["photos"][:1]:
             if len(photos) < MAX_PHOTOS:
                 photos.append(Photo(memory_map.folder / photo["file"], photo["id"]))
-                labelled.append(f"photo {len(photos)}: {site_object['id']} ({site_object['label']})")
-    compact = {k: v for k, v in found.items() if k not in ("patrols",)}
-    compact["objects"] = [{k: v for k, v in o.items() if k not in ("photos",)} | {"checklist": _short(o["checklist"])}
-                          for o in found["objects"]]
-    compact["photos"] = labelled
-    prompt = ANSWER_PROMPT.format(question=question, facts=json.dumps(compact, ensure_ascii=False),
-                                  language={"de": "German", "en": "English"}[lang])
+                labelled.append(f"photo {len(photos)} shows {site_object['id']} ({site_object['label']})")
+    lines = [written["answer"]] + [point["text"] for point in written["points"]]
+    prompt = ANSWER_PROMPT.format(question=question, facts="\n".join(f"- {line}" for line in lines),
+                                  photos="; ".join(labelled) or "none",
+                                  language={"de": "German", "en": "English"}[lang],
+                                  changes=CHANGES_RULE if changes else "")
     answer = vlm.ask(prompt, photos, "recall", ANSWER_SCHEMA, quick=False)
-    if not isinstance(answer, dict) or not answer.get("answer"):
+    text = (answer or {}).get("answer", "").strip() if isinstance(answer, dict) else ""
+    if not text:
         raise ValueError("empty answer")
-    return {"answer": answer["answer"], "coverage": answer.get("coverage", "unknown"),
-            "points": [{"text": p.get("text", ""), "objects": list(p.get("objects", []))} for p in answer.get("points", [])]}
-
-
-def _short(checklist):
-    if not checklist:
+    known = {o["id"] for o in found["objects"]}
+    if set(OBJECT_ID.findall(text)) - known or CERTIFIES.search(text):
         return None
-    return {"status": checklist["status"], "open": checklist["open"], "remarks": checklist.get("remarks"),
-            "rows": [{k: r[k] for k in ("code", "text", "answer", "remark")} for r in checklist["rows"]]}
+    return text
+
+
+def _when(ref, lang):
+    """A patrol as its id and local start time: "HALL-2 (14:05)"."""
+    started = stamp(ref.get("started"))
+    if started is None:
+        return ref["patrol"]
+    local = started.astimezone()
+    return f"{ref['patrol']} ({local:%d.%m. %H:%M})" if lang == "de" else f"{ref['patrol']} ({local:%d %b %H:%M})"
 
 
 def _where(position):
@@ -394,11 +397,11 @@ def template(found, lang, query):
         if de:
             text = f"{o['label']} {o['id']} bei {_where(o['position'])}"
             if first:
-                text += f", zuerst gesehen in {first['patrol']}" + (f", zuletzt in {last['patrol']}" if last and last != first else "")
+                text += f", zuerst gesehen in {_when(first, lang)}" + (f", zuletzt in {_when(last, lang)}" if last and last != first else "")
         else:
             text = f"{o['label'].capitalize()} {o['id']} at {_where(o['position'])}"
             if first:
-                text += f", first seen in {first['patrol']}" + (f", last seen in {last['patrol']}" if last and last != first else "")
+                text += f", first seen in {_when(first, lang)}" + (f", last seen in {_when(last, lang)}" if last and last != first else "")
         state = o["latest_patrol_state"]
         if state:
             text += {"en": {"new": " (new in the latest patrol)", "moved": " (gone from its place in the latest patrol)",
@@ -415,7 +418,8 @@ def template(found, lang, query):
         elif sheet and sheet["status"]:
             text += (f". Prüfliste: {sheet['status']}" if de else f". Checklist: {sheet['status']}")
         if not o["deciding"]:
-            text += (" (Kontext)" if de else " (context)")
+            text += (" (Bezug: Absturzgefahr)" if de and o["kind"] == "ladder" else " (Bezug)" if de
+                     else " (related: fall risk)" if o["kind"] == "ladder" else " (related)")
         points.append({"text": text + ".", "objects": [o["id"]]})
     cover = found["coverage"]
     for kind in found["not_found"]:
@@ -428,6 +432,8 @@ def template(found, lang, query):
                 if de else f"No {label} seen in {cover['patrols']} patrol(s) ({cover['frames']} frames, {cover['path_m']} m walked).")
         points.append({"text": text, "objects": []})
     deciding = [o for o in found["objects"] if o["deciding"]]
+    if query.changes:
+        return _changes(found, lang, points)
     labels = ", ".join(sorted({o["label"] for o in deciding}))
     missing = ", ".join(found["kinds"][k] for k in found["not_found"])
     if de:
@@ -445,3 +451,36 @@ def template(found, lang, query):
             answer += " Some checklist items are still open."
         answer += " Whether that is enough is for a qualified person to decide."
     return {"answer": answer, "coverage": "unknown", "points": points}
+
+
+CHANGE_WORDS_OUT = {
+    "en": {"new": "new", "moved": "gone from its place", "back": "back in its place", "not_seen": "not seen"},
+    "de": {"new": "neu", "moved": "nicht mehr an seinem Platz", "back": "wieder an seinem Platz", "not_seen": "nicht gesehen"},
+}
+
+
+def _changes(found, lang, points):
+    """Template answer to "what changed": the latest patrol against the ones before."""
+    de, latest = lang == "de", found["latest_patrol"]
+    changes = found["changes_in_latest_patrol"]
+    if not latest:
+        return {"answer": "Noch keine Patrouille." if de else "No patrol yet.", "coverage": "unknown", "points": []}
+    if len(found["patrols"]) < 2:
+        text = (f"{latest['patrol']} ist die erste Patrouille: alles ist neu." if de
+                else f"{latest['patrol']} is the first patrol: everything in it is new.")
+        return {"answer": text, "coverage": "unknown", "points": points}
+    labels = {o["id"]: o["label"] for o in found["objects"]}
+    change_points = []
+    for change in changes:
+        label = labels.get(change["id"], LABELS[lang][change["kind"]])
+        text = f"{label} {change['id']}: {CHANGE_WORDS_OUT[lang][change['state']]} ({_where(change['position'])})"
+        if change.get("moved_to"):
+            text += (f", jetzt bei {_where(change['moved_to'])}" if de else f", now at {_where(change['moved_to'])}")
+        change_points.append({"text": text + ".", "objects": [change["id"]]})
+    if de:
+        answer = (f"In {latest['patrol']} hat sich {len(changes)} Mal etwas geändert gegenüber den Runden davor."
+                  if changes else f"In {latest['patrol']} war alles wie in den Runden davor.")
+    else:
+        answer = (f"{latest['patrol']} found {len(changes)} change(s) against the patrols before."
+                  if changes else f"In {latest['patrol']} everything was as in the patrols before.")
+    return {"answer": answer, "coverage": "unknown", "points": change_points or points}
