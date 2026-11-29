@@ -110,6 +110,7 @@ def backend(name, cache_dir):
 
 
 def annotate(image, detections, view_crops):
+    """Return a copy of `image` with detections and view crops drawn on it."""
     image = image.copy()
     draw = ImageDraw.Draw(image)
     width = max(3, image.width // 300)

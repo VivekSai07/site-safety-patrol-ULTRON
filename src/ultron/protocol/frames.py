@@ -13,6 +13,8 @@ SHARPNESS_SIDE = 480  # long side used for the blur measure
 
 @dataclass
 class Frame:
+    """A camera image with its source name and capture timestamp."""
+
     image: Image.Image
     name: str = ""
     stamp: float = field(default_factory=time.time)

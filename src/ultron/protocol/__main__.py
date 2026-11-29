@@ -22,6 +22,7 @@ from .vlm import TRIAGE_PROMPT, TRIAGE_SCHEMA, OpenAIVlm, ReplayVlm, VlmError, l
 
 
 def build_vlm(args):
+    """Return the replay VLM when --replay is set, otherwise the live client."""
     if args.replay:
         return ReplayVlm(args.replay)
     load_env()  # OPENAI_API_KEY etc. from a git-ignored .env (ULTRON_ENV_FILE), if not set already
@@ -54,6 +55,7 @@ def connect_dashboard(store, args, mission):
 
 
 def command_run(args):
+    """Run the full ladder-inspection patrol (`ultron-protocol run`)."""
     store = Store(args.data)
     patrol = Patrol(
         build_vlm(args),
@@ -76,6 +78,7 @@ def command_run(args):
 
 
 def command_inspect(args):
+    """Inspect a single ladder from the given images (`ultron-protocol inspect`)."""
     store, vlm = Store(args.data), build_vlm(args)
     mission = args.mission or "MANUAL-" + uuid.uuid4().hex[:6]
     publisher = connect_dashboard(store, args, mission)
@@ -103,6 +106,7 @@ def command_inspect(args):
 
 
 def command_check(args):
+    """Smoke-test the VLM connection (`ultron-protocol check`)."""
     vlm = build_vlm(args)
     import time
 
@@ -117,6 +121,7 @@ def command_check(args):
 
 
 def main(argv=None):
+    """Entry point for the `ultron-protocol` console script."""
     parser = argparse.ArgumentParser(prog="ultron-protocol", description=__doc__.splitlines()[0])
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--data", default="runs/protocol", help="folder holding the ladder sheets")

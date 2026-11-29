@@ -51,6 +51,8 @@ def identity_key(text):
 
 
 class Store:
+    """Filesystem store for ladder records and their images under a root directory."""
+
     def __init__(self, root):
         self.root = Path(root)
         (self.root / "ladders").mkdir(parents=True, exist_ok=True)

@@ -18,6 +18,8 @@ BOX_CORE = 0.6  # use the middle of the box, where the ladder is rather than the
 
 
 class Calibration:
+    """Camera intrinsics and lidar-to-camera/base extrinsics used to project lidar points."""
+
     def __init__(self, intrinsics, image_size, T_cam_lidar=None, T_base_lidar=None):
         self.fx, self.fy, self.cx, self.cy = map(float, intrinsics)
         self.width, self.height = image_size

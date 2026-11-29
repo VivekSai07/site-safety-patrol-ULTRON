@@ -79,6 +79,7 @@ def objectmap_ladders(root, max_photos=3, only=None):
 
 
 def main(argv=None):
+    """Entry point for `python -m ultron.labels`."""
     parser = argparse.ArgumentParser(prog="python -m ultron.labels", description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--photos", type=Path, help="nesseler-data/photos")

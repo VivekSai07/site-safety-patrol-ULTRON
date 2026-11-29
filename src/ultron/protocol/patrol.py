@@ -16,6 +16,8 @@ VIEW_ORDER = ("overview", "detail", "label")
 
 
 class Patrol:
+    """Drives ladder inspections: collects frames, queries the VLM and records results in the store."""
+
     def __init__(
         self,
         vlm,

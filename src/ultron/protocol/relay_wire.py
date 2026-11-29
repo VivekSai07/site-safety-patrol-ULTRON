@@ -78,6 +78,7 @@ def frame_message(stamp, color, depth_mm, color_k, depth_k, rotation, translatio
 
 
 def cloud_message(stamp, points, frame="sensor"):
+    """Pack an Nx3 float32 point cloud into a relay wire message."""
     points = np.ascontiguousarray(points, np.float32).reshape(-1, 3)
     return pack(
         {"kind": "cloud", "stamp": float(stamp), "count": len(points), "frame": frame},

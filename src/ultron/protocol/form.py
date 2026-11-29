@@ -53,6 +53,8 @@ READING = 1500  # text on the label, the date on the inspection sticker
 
 @dataclass(frozen=True)
 class Criterion:
+    """One checklist criterion of the ladder inspection form."""
+
     id: str
     section: str
     label: str

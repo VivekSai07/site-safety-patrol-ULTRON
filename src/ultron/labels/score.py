@@ -17,6 +17,7 @@ def _number(value):
 
 
 def match(field, got, want):
+    """True if the extracted value `got` equals `want` (or any of its options) for `field`."""
     options = want if isinstance(want, list) else [want]
     if got is None:
         return False

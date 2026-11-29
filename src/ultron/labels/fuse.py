@@ -35,6 +35,7 @@ def _distance(a, b):
 
 
 def year4(year):
+    """Expand a two-digit year to 20xx; pass four-digit ints through, None for non-ints."""
     if not isinstance(year, int) or isinstance(year, bool):
         return None
     return 2000 + year if 0 <= year < 100 else year
