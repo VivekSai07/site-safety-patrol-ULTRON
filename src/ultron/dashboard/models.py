@@ -25,6 +25,7 @@ class CheckResult(str, Enum):
 
 
 def safe_id(value):
+    """Return `value` if it uses only letters, digits, ".", "_" and "-"; raise ValueError otherwise."""
     if not SAFE_ID.match(value):
         raise ValueError('ids may use letters, digits, ".", "_" and "-" only')
     return value
