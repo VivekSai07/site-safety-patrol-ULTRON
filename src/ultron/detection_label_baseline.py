@@ -56,7 +56,7 @@ def yellow_boxes(rgb):
     joined = np.zeros_like(mask)
     for dy in range(5):
         for dx in range(5):
-            joined |= padded[dy:dy + height, dx:dx + width]
+            joined |= padded[dy : dy + height, dx : dx + width]
     visited = np.zeros_like(mask)
     boxes = []
     for y, x in zip(*np.nonzero(joined)):
@@ -76,8 +76,7 @@ def yellow_boxes(rgb):
                         visited[ny, nx] = True
                         stack.append((ny, nx))
         if len(xs) >= 9:
-            boxes.append([int(min(xs)), int(min(ys)),
-                          int(max(xs) - min(xs) + 1), int(max(ys) - min(ys) + 1)])
+            boxes.append([int(min(xs)), int(min(ys)), int(max(xs) - min(xs) + 1), int(max(ys) - min(ys) + 1)])
     return boxes
 
 
@@ -102,7 +101,9 @@ def predict(manifest, image_root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--ground-truth", required=True, help="COCO manifest; annotation contents are ignored")
+    parser.add_argument(
+        "--ground-truth", required=True, help="COCO manifest; annotation contents are ignored"
+    )
     parser.add_argument("--image-root", required=True)
     parser.add_argument("--out", required=True, help="New prediction JSON path; never overwritten")
     args = parser.parse_args(argv)
@@ -112,8 +113,10 @@ def main(argv=None):
         with Path(args.out).open("x", encoding="utf-8") as file:
             json.dump(predictions, file, indent=2, allow_nan=False)
             file.write("\n")
-        print(f"Wrote {len(predictions)} yellow-card heuristic predictions to {args.out}; "
-              "score=1 is a fixed inclusion marker, not confidence")
+        print(
+            f"Wrote {len(predictions)} yellow-card heuristic predictions to {args.out}; "
+            "score=1 is a fixed inclusion marker, not confidence"
+        )
     except (OSError, ValueError, UnicodeError, RecursionError) as exc:
         parser.exit(2, f"label baseline error: {exc}\n")
 

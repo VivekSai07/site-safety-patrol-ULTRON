@@ -15,19 +15,20 @@ A photo shows an object only if the object's voxels project into it and the dept
 with their range there (`visible`): not hidden behind something nearer, not empty space.
 Heights are metres above the floor (map z).
 """
+
 import math
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
-import time
 
 import numpy as np
 
-VOXEL = 0.1           # metres; equal to the floor cell (lift.CELL), so voxel columns are footprint cells
-COARSE = 3            # voxels per coarse voxel: "near" tests work at 0.3 m without a 7x7x7 neighbourhood
-MAX_CHUNK = 400       # voxels kept per sighting (strongest first)
-MAX_CHUNKS = 240      # sighting chunks kept per object; beyond, the two oldest are folded into one
-MAX_VOXELS = 3000     # voxels kept per object; beyond, the weakest go (they come back on a rebuild)
-SAVE_EVERY = 5.0      # seconds between sidecar writes (forced on merges and at the end of a survey)
+VOXEL = 0.1  # metres; equal to the floor cell (lift.CELL), so voxel columns are footprint cells
+COARSE = 3  # voxels per coarse voxel: "near" tests work at 0.3 m without a 7x7x7 neighbourhood
+MAX_CHUNK = 400  # voxels kept per sighting (strongest first)
+MAX_CHUNKS = 240  # sighting chunks kept per object; beyond, the two oldest are folded into one
+MAX_VOXELS = 3000  # voxels kept per object; beyond, the weakest go (they come back on a rebuild)
+SAVE_EVERY = 5.0  # seconds between sidecar writes (forced on merges and at the end of a survey)
 _OFF = 1 << 20
 _MASK = (1 << 21) - 1
 
@@ -136,11 +137,12 @@ def to_map(points, matrix):
 class Solid:
     """A sighting in 3D: its voxels in the map and the same relative to the planar pose it was seen
     from, so that a corrected pose re-places it."""
-    keys: np.ndarray          # int64 voxel keys in the map, unique
-    weights: np.ndarray       # float32 per key (depth points in it), for scoring
-    pose: tuple               # planar pose (x, y, yaw) the frame carried
+
+    keys: np.ndarray  # int64 voxel keys in the map, unique
+    weights: np.ndarray  # float32 per key (depth points in it), for scoring
+    pose: tuple  # planar pose (x, y, yaw) the frame carried
     stamp: float
-    odom: tuple = None        # the same moment's pose in the odometry frame, when the source sends it
+    odom: tuple = None  # the same moment's pose in the odometry frame, when the source sends it
     reason: str = ""
 
     def local(self):
@@ -174,13 +176,24 @@ def solid(points, weights, matrix, pose, stamp, odom=None, reason=""):
     if len(points) < 5:
         return None
     keys, inverse = np.unique(keys_of(to_map(points, matrix)), return_inverse=True)
-    w = np.bincount(inverse.ravel(), weights=np.asarray(weights, dtype=np.float64).ravel()
-                    if weights is not None and len(weights) == len(points) else None, minlength=len(keys))
+    w = np.bincount(
+        inverse.ravel(),
+        weights=np.asarray(weights, dtype=np.float64).ravel()
+        if weights is not None and len(weights) == len(points)
+        else None,
+        minlength=len(keys),
+    )
     if len(keys) > MAX_CHUNK:
         keep = np.sort(np.argsort(-w, kind="stable")[:MAX_CHUNK])
         keys, w = keys[keep], w[keep]
-    return Solid(keys, w.astype(np.float32), tuple(float(v) for v in pose), float(stamp),
-                 tuple(float(v) for v in odom) if odom is not None else None, reason)
+    return Solid(
+        keys,
+        w.astype(np.float32),
+        tuple(float(v) for v in pose),
+        float(stamp),
+        tuple(float(v) for v in odom) if odom is not None else None,
+        reason,
+    )
 
 
 # --- the per-object store ------------------------------------------------------------------------
@@ -188,14 +201,15 @@ def solid(points, weights, matrix, pose, stamp, odom=None, reason=""):
 class Chunk:
     stamp: float
     pose: tuple
-    local: np.ndarray         # int16 centimetres, Nx3, relative to `pose`
-    counts: np.ndarray        # int16: sightings of this chunk covering each point (folded chunks > 1)
+    local: np.ndarray  # int16 centimetres, Nx3, relative to `pose`
+    counts: np.ndarray  # int16: sightings of this chunk covering each point (folded chunks > 1)
     odom: tuple = None
 
 
 @dataclass
 class Voxels:
     """One object's voxels: {key: sightings covering it}, plus the chunks they were built from."""
+
     counts: dict = field(default_factory=dict)
     chunks: list = field(default_factory=list)
     _cache: tuple = None
@@ -217,8 +231,15 @@ class Voxels:
         counts = np.concatenate([first.counts, second.counts]).astype(np.int64)
         keys, inverse = np.unique(keys_of(points), return_inverse=True)
         summed = np.bincount(inverse.ravel(), weights=counts, minlength=len(keys))
-        self.chunks[:2] = [Chunk(first.stamp, first.pose, relative(centres(keys), first.pose),
-                                 np.minimum(summed, 32767).astype(np.int16), first.odom)]
+        self.chunks[:2] = [
+            Chunk(
+                first.stamp,
+                first.pose,
+                relative(centres(keys), first.pose),
+                np.minimum(summed, 32767).astype(np.int16),
+                first.odom,
+            )
+        ]
 
     def _prune(self):
         ranked = sorted(self.counts.items(), key=lambda item: -item[1])[:MAX_VOXELS]
@@ -300,9 +321,11 @@ def reach(sight, voxels, margin):
     return bool(np.all(ijk.min(axis=0) <= hi + margin) and np.all(ijk.max(axis=0) >= lo - margin))
 
 
-SHIFTS = np.round(np.arange(-0.6, 0.6001, 0.1), 2)   # metres, each of x and y (hall: 0.55-0.65 m between passes)
-TURNS = np.radians([-6.0, -3.0, 0.0, 3.0, 6.0])       # about the sighting's own middle
-SAMPLE = 200                                          # sighting voxels used in the search
+SHIFTS = np.round(
+    np.arange(-0.6, 0.6001, 0.1), 2
+)  # metres, each of x and y (hall: 0.55-0.65 m between passes)
+TURNS = np.radians([-6.0, -3.0, 0.0, 3.0, 6.0])  # about the sighting's own middle
+SAMPLE = 200  # sighting voxels used in the search
 
 
 def pivot_of(sight):
@@ -342,8 +365,14 @@ def drift(dx, dy, turn, pivot):
     """4x4 rigid map transform of a revisit's alignment: turn about `pivot`, then shift."""
     c, s_ = math.cos(turn), math.sin(turn)
     px, py = pivot
-    return np.array([[c, -s_, 0, px - c * px + s_ * py + dx], [s_, c, 0, py - s_ * px - c * py + dy],
-                     [0, 0, 1, 0], [0, 0, 0, 1.0]])
+    return np.array(
+        [
+            [c, -s_, 0, px - c * px + s_ * py + dx],
+            [s_, c, 0, py - s_ * px - c * py + dy],
+            [0, 0, 1, 0],
+            [0, 0, 0, 1.0],
+        ]
+    )
 
 
 def moved(sight, transform):
@@ -353,24 +382,30 @@ def moved(sight, transform):
     weights = np.bincount(inverse.ravel(), weights=sight.weights.astype(np.float64), minlength=len(keys))
     x, y, yaw = sight.pose
     p = transform @ np.array([x, y, 0.0, 1.0])
-    return Solid(keys, weights.astype(np.float32), (float(p[0]), float(p[1]), yaw + math.atan2(transform[1, 0], transform[0, 0])),
-                 sight.stamp, sight.odom, sight.reason)
+    return Solid(
+        keys,
+        weights.astype(np.float32),
+        (float(p[0]), float(p[1]), yaw + math.atan2(transform[1, 0], transform[0, 0])),
+        sight.stamp,
+        sight.odom,
+        sight.reason,
+    )
 
 
 # --- evidence: does a photo show the object? ------------------------------------------------------
-VISIBLE_TOL = (0.15, 0.03)   # metres + share of range: depth this close to a voxel's range sees it
-MIN_VISIBLE = 5              # voxels seen
-VISIBLE_SHARE = 0.25         # of the in-view voxel weight seen (ladders are mostly gaps)
-HIDDEN_SHARE = 0.6           # of the in-view voxel weight behind something nearer: hidden
+VISIBLE_TOL = (0.15, 0.03)  # metres + share of range: depth this close to a voxel's range sees it
+MIN_VISIBLE = 5  # voxels seen
+VISIBLE_SHARE = 0.25  # of the in-view voxel weight seen (ladders are mostly gaps)
+HIDDEN_SHARE = 0.6  # of the in-view voxel weight behind something nearer: hidden
 
 
 @dataclass
 class View:
     member: bool
-    box: list = None          # [x0, y0, x1, y1] thousandths: the seen voxels' extent in the photo
+    box: list = None  # [x0, y0, x1, y1] thousandths: the seen voxels' extent in the photo
     seen: int = 0
-    share: float = 0.0        # seen / in view (weights)
-    hidden: float = 0.0       # behind something nearer / in view
+    share: float = 0.0  # seen / in view (weights)
+    hidden: float = 0.0  # behind something nearer / in view
     in_view: int = 0
     reason: str = ""
 
@@ -413,10 +448,12 @@ def visible(keys, counts, matrix, calibration, depth):
     box = None
     if seen.any():
         pad = half[seen] / sx
-        box = [max(0, int(1000 * (u[seen] - pad).min() / calibration.width)),
-               max(0, int(1000 * (v[seen] - pad).min() / calibration.height)),
-               min(1000, int(math.ceil(1000 * (u[seen] + pad).max() / calibration.width))),
-               min(1000, int(math.ceil(1000 * (v[seen] + pad).max() / calibration.height)))]
+        box = [
+            max(0, int(1000 * (u[seen] - pad).min() / calibration.width)),
+            max(0, int(1000 * (v[seen] - pad).min() / calibration.height)),
+            min(1000, int(math.ceil(1000 * (u[seen] + pad).max() / calibration.width))),
+            min(1000, int(math.ceil(1000 * (v[seen] + pad).max() / calibration.height))),
+        ]
     reason = "" if member else ("hidden" if behind >= HIDDEN_SHARE else "not seen")
     return View(member, box, int(seen.sum()), share, behind, len(u), reason)
 
@@ -425,7 +462,7 @@ def thumbnail(depth, width=320):
     """A small float16 copy of a depth image, kept with a keyframe for later membership checks."""
     depth = np.asarray(depth, dtype=np.float32)
     step = max(1, int(round(depth.shape[1] / width)))
-    small = depth[step // 2::step, step // 2::step]
+    small = depth[step // 2 :: step, step // 2 :: step]
     return np.where(np.isfinite(small), small, 0).astype(np.float16)
 
 
@@ -447,7 +484,9 @@ class VoxelMap:
 
     def add(self, object_id, sight):
         voxels = self.objects.setdefault(object_id, Voxels())
-        voxels.add(Chunk(sight.stamp, sight.pose, sight.local(), np.ones(len(sight.keys), np.int16), sight.odom))
+        voxels.add(
+            Chunk(sight.stamp, sight.pose, sight.local(), np.ones(len(sight.keys), np.int16), sight.odom)
+        )
         self._touch()
         return voxels
 
@@ -476,8 +515,10 @@ class VoxelMap:
                 if pose is None:
                     continue
                 pose = tuple(float(v) for v in pose)
-                if (math.dist(pose[:2], chunk.pose[:2]) > 1e-3
-                        or abs(math.remainder(pose[2] - chunk.pose[2], math.tau)) > 1e-4):
+                if (
+                    math.dist(pose[:2], chunk.pose[:2]) > 1e-3
+                    or abs(math.remainder(pose[2] - chunk.pose[2], math.tau)) > 1e-4
+                ):
                     chunk.pose, moved = pose, True
             if moved:
                 voxels.rebuild()
@@ -503,9 +544,13 @@ class VoxelMap:
                 local.append(chunk.local)
                 counts.append(chunk.counts)
         temporary = self.path.with_name(self.path.stem + ".tmp.npz")
-        np.savez(temporary, ids=np.array(ids, dtype=str), table=np.array(table, dtype=np.float64).reshape(-1, 9),
-                 local=np.concatenate(local) if local else np.zeros((0, 3), np.int16),
-                 counts=np.concatenate(counts) if counts else np.zeros(0, np.int16))
+        np.savez(
+            temporary,
+            ids=np.array(ids, dtype=str),
+            table=np.array(table, dtype=np.float64).reshape(-1, 9),
+            local=np.concatenate(local) if local else np.zeros((0, 3), np.int16),
+            counts=np.concatenate(counts) if counts else np.zeros(0, np.int16),
+        )
         temporary.replace(self.path)
         self._saved_at, self._dirty = time.monotonic(), False
 
@@ -516,7 +561,13 @@ class VoxelMap:
         for row in table:
             n = int(row[8])
             odom = None if np.isnan(row[5]) else tuple(float(v) for v in row[5:8])
-            chunk = Chunk(float(row[1]), tuple(float(v) for v in row[2:5]), local[start:start + n], counts[start:start + n], odom)
+            chunk = Chunk(
+                float(row[1]),
+                tuple(float(v) for v in row[2:5]),
+                local[start : start + n],
+                counts[start : start + n],
+                odom,
+            )
             start += n
             self.objects.setdefault(str(ids[int(row[0])]), Voxels()).chunks.append(chunk)
         for voxels in self.objects.values():

@@ -31,25 +31,32 @@ SDK (unitree_sdk2_python, read from source, master as of 2026-11-28):
 
   python3 scripts/b2_motion_bridge.py --iface eth0 [--domain 0] [--dashboard http://127.0.0.1:8000] [--enable]
 """
+
 import argparse
 import json
 import math
-from pathlib import Path
 import signal
 import sys
 import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from ultron.motion_bridge import (DISABLED, ENABLED, NO_CONTROLLER, TAKEN_OVER, MotionBridgeLogic,  # noqa: E402
-                                  Settings, parse_wireless_remote)
+from ultron.motion_bridge import (
+    DISABLED,
+    ENABLED,
+    TAKEN_OVER,
+    MotionBridgeLogic,  # noqa: E402
+    Settings,
+    parse_wireless_remote,
+)
 
 
 def http_post(url, body, timeout=2.0):
-    request = urllib.request.Request(url, json.dumps(body).encode(), {'Content-Type': 'application/json'})
+    request = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.status
 
@@ -64,7 +71,7 @@ class Dashboard:
     an HTTP hiccup must never delay a StopMove."""
 
     def __init__(self, url, log):
-        self.url, self.log = url.rstrip('/') if url else None, log
+        self.url, self.log = url.rstrip("/") if url else None, log
 
     def takeover(self, reason):
         if self.url:
@@ -72,23 +79,30 @@ class Dashboard:
 
     def _takeover(self, reason):
         try:  # pause the explorer as the operator: the pipeline stands down too
-            http_post(self.url + '/api/exploration', {'action': 'pause', 'by': 'operator', 'reason': reason[:200]})
+            http_post(
+                self.url + "/api/exploration", {"action": "pause", "by": "operator", "reason": reason[:200]}
+            )
         except urllib.error.HTTPError as error:
-            self.log(f'dashboard pause: HTTP {error.code} (nothing to pause is fine)')
+            self.log(f"dashboard pause: HTTP {error.code} (nothing to pause is fine)")
         except (urllib.error.URLError, OSError) as error:
-            self.log(f'dashboard pause failed: {error}')
+            self.log(f"dashboard pause failed: {error}")
         try:  # the running goal, marked CANCELED: the dashboard bridge cancels it in Nav2
-            goal = http_get(self.url + '/api/goal')
-            if goal and goal.get('status') in ('SENT', 'ACCEPTED'):
-                http_post(self.url + '/api/goal/status', {'seq': goal['seq'], 'status': 'CANCELED',
-                                                          'detail': f'operator took over: {reason}'[:200]})
+            goal = http_get(self.url + "/api/goal")
+            if goal and goal.get("status") in ("SENT", "ACCEPTED"):
+                http_post(
+                    self.url + "/api/goal/status",
+                    {
+                        "seq": goal["seq"],
+                        "status": "CANCELED",
+                        "detail": f"operator took over: {reason}"[:200],
+                    },
+                )
         except (urllib.error.URLError, OSError, ValueError, KeyError) as error:
-            self.log(f'dashboard goal cancel failed: {error}')
+            self.log(f"dashboard goal cancel failed: {error}")
 
 
 class Bridge:
     def __init__(self, args):
-        import rclpy
         from action_msgs.srv import CancelGoal
         from geometry_msgs.msg import Twist
         from rclpy.node import Node
@@ -96,31 +110,45 @@ class Bridge:
         from std_msgs.msg import Bool, String
 
         self.args, self.String = args, String
-        self.logic = MotionBridgeLogic(Settings(cmd_timeout=args.cmd_timeout, deadband=args.deadband,
-                                                max_linear=args.max_linear, max_yaw=args.max_yaw,
-                                                dt=1.0 / args.rate))
+        self.logic = MotionBridgeLogic(
+            Settings(
+                cmd_timeout=args.cmd_timeout,
+                deadband=args.deadband,
+                max_linear=args.max_linear,
+                max_yaw=args.max_yaw,
+                dt=1.0 / args.rate,
+            )
+        )
         self.lock = threading.Lock()  # SDK callbacks arrive on the SDK's threads
-        self.node = Node('ultron_b2_motion_bridge')
+        self.node = Node("ultron_b2_motion_bridge")
         self.dashboard = Dashboard(args.dashboard, self.log)
-        latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.state_pub = self.node.create_publisher(String, '/ultron/motion/state', latched)
+        latched = QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
+        )
+        self.state_pub = self.node.create_publisher(String, "/ultron/motion/state", latched)
         self.node.create_subscription(Twist, args.cmd_vel, self.on_cmd, 10)
-        self.node.create_subscription(Bool, '/ultron/motion/enable', self.on_enable, 10)
-        self.cancel_nav = self.node.create_client(CancelGoal, args.nav_action + '/_action/cancel_goal')
+        self.node.create_subscription(Bool, "/ultron/motion/enable", self.on_enable, 10)
+        self.cancel_nav = self.node.create_client(CancelGoal, args.nav_action + "/_action/cancel_goal")
         self.CancelGoal = CancelGoal
         self.transport = self.connect()
         self.state_pub.publish(String(data=self.logic.state))
         self.node.create_timer(1.0 / args.rate, self.tick)
         self.enable_timer = self.node.create_timer(1.0, self.enable_once) if args.enable else None
-        self.log(f'bridging {args.cmd_vel} -> B2 SportClient on {args.iface} (domain {args.domain}); '
-                 f'limits {self.logic.settings.max_linear} m/s, {self.logic.settings.max_yaw} rad/s')
+        self.log(
+            f"bridging {args.cmd_vel} -> B2 SportClient on {args.iface} (domain {args.domain}); "
+            f"limits {self.logic.settings.max_linear} m/s, {self.logic.settings.max_yaw} rad/s"
+        )
 
     # --- robot ------------------------------------------------------------------------------------
     def connect(self):
         from ultron.motion import connect_b2
-        transport = connect_b2(network_interface=self.args.iface, domain_id=self.args.domain, operator_authorized=True)
+
+        transport = connect_b2(
+            network_interface=self.args.iface, domain_id=self.args.domain, operator_authorized=True
+        )
         from unitree_sdk2py.core.channel import ChannelSubscriber
         from unitree_sdk2py.idl.unitree_go.msg.dds_ import LowState_
+
         self.subscribers = []
         for topic in self.args.lowstate_topics:
             sub = ChannelSubscriber(topic, LowState_)
@@ -128,18 +156,19 @@ class Bridge:
             self.subscribers.append(sub)
         try:
             from unitree_sdk2py.idl.unitree_go.msg.dds_ import WirelessController_
+
             sub = ChannelSubscriber(self.args.controller_topic, WirelessController_)
             sub.Init(self.on_wireless, 10)
             self.subscribers.append(sub)
         except ImportError:
-            self.log('no WirelessController_ in this SDK: remote read from LowState only')
+            self.log("no WirelessController_ in this SDK: remote read from LowState only")
         return transport
 
     def on_lowstate(self, msg):
         try:
             lx, ly, rx, ry, keys = parse_wireless_remote(msg.wireless_remote)
         except (ValueError, TypeError) as error:
-            self.log(f'wireless_remote unreadable: {error}')
+            self.log(f"wireless_remote unreadable: {error}")
             return
         self.controller(lx, ly, rx, ry, keys)
 
@@ -182,25 +211,28 @@ class Bridge:
         """Carry out the logic's actions, in order. Called with the lock held."""
         for action in actions:
             kind = action[0]
-            if kind == 'stop':  # a stop always goes out, whatever the state's age
+            if kind == "stop":  # a stop always goes out, whatever the state's age
                 try:
                     result = self.transport.client.StopMove()
                     if result != 0:
-                        self.log(f'StopMove returned {result}')
+                        self.log(f"StopMove returned {result}")
                 except Exception as error:
-                    self.log(f'StopMove failed: {error}')
-            elif kind == 'move':
+                    self.log(f"StopMove failed: {error}")
+            elif kind == "move":
                 try:  # B2SdkTransport refuses controller state older than 0.25 s itself
-                    self.transport.send(action[1], state_age_s=self.logic.controller_age(time.monotonic()),
-                                        operator_enabled=True)
+                    self.transport.send(
+                        action[1],
+                        state_age_s=self.logic.controller_age(time.monotonic()),
+                        operator_enabled=True,
+                    )
                 except Exception as error:  # B2SdkTransport already sent StopMove
-                    self.log(f'{kind} failed: {error}')
+                    self.log(f"{kind} failed: {error}")
                     for follow in self.logic.fault(time.monotonic(), str(error)):
-                        if follow[0] == 'state':
+                        if follow[0] == "state":
                             self.publish_state(follow[1], follow[2])
-            elif kind == 'state':
+            elif kind == "state":
                 self.publish_state(action[1], action[2])
-            elif kind == 'takeover':
+            elif kind == "takeover":
                 self.cancel_nav_goals()
                 self.dashboard.takeover(action[1])
 
@@ -209,14 +241,14 @@ class Bridge:
         if self.cancel_nav.service_is_ready():
             self.cancel_nav.call_async(self.CancelGoal.Request())
         else:
-            self.log(f'{self.args.nav_action} cancel service not available')
+            self.log(f"{self.args.nav_action} cancel service not available")
 
     def publish_state(self, state, why):
-        self.log(f'state {state}: {why}')
+        self.log(f"state {state}: {why}")
         try:
             self.state_pub.publish(self.String(data=state))
         except Exception as error:  # shutting down: the state is logged, a stop must never wait on this
-            print(f'state not published: {error}', file=sys.stderr)
+            print(f"state not published: {error}", file=sys.stderr)
 
     def log(self, text):
         try:
@@ -227,34 +259,40 @@ class Bridge:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument('--iface', required=True, help="the B2's internal network interface (e.g. eth0)")
-    parser.add_argument('--domain', type=int, default=0, help='Unitree DDS domain id')
-    parser.add_argument('--cmd-vel', default='/cmd_vel')
-    parser.add_argument('--rate', type=float, default=20.0, help='Move calls per second while driving (>= 5)')
-    parser.add_argument('--cmd-timeout', type=float, default=0.3)
-    parser.add_argument('--deadband', type=float, default=0.1, help='stick deflection that counts as a takeover')
-    parser.add_argument('--max-linear', type=float, default=0.3, help='m/s (never above 0.5)')
-    parser.add_argument('--max-yaw', type=float, default=0.5, help='rad/s (never above 0.8)')
-    parser.add_argument('--dashboard', default='http://127.0.0.1:8000', help="'' for none")
-    parser.add_argument('--nav-action', default='/navigate_to_pose')
-    parser.add_argument('--lowstate-topics', nargs='+', default=['rt/lf/lowstate', 'rt/lowstate'])
-    parser.add_argument('--controller-topic', default='rt/wirelesscontroller')
-    parser.add_argument('--enable', action='store_true', help='enable once the remote is seen (supervised test only)')
+    parser.add_argument("--iface", required=True, help="the B2's internal network interface (e.g. eth0)")
+    parser.add_argument("--domain", type=int, default=0, help="Unitree DDS domain id")
+    parser.add_argument("--cmd-vel", default="/cmd_vel")
+    parser.add_argument("--rate", type=float, default=20.0, help="Move calls per second while driving (>= 5)")
+    parser.add_argument("--cmd-timeout", type=float, default=0.3)
+    parser.add_argument(
+        "--deadband", type=float, default=0.1, help="stick deflection that counts as a takeover"
+    )
+    parser.add_argument("--max-linear", type=float, default=0.3, help="m/s (never above 0.5)")
+    parser.add_argument("--max-yaw", type=float, default=0.5, help="rad/s (never above 0.8)")
+    parser.add_argument("--dashboard", default="http://127.0.0.1:8000", help="'' for none")
+    parser.add_argument("--nav-action", default="/navigate_to_pose")
+    parser.add_argument("--lowstate-topics", nargs="+", default=["rt/lf/lowstate", "rt/lowstate"])
+    parser.add_argument("--controller-topic", default="rt/wirelesscontroller")
+    parser.add_argument(
+        "--enable", action="store_true", help="enable once the remote is seen (supervised test only)"
+    )
     args = parser.parse_args(argv)
     if not 5 <= args.rate <= 50:
-        parser.error('--rate must be 5..50 (motion.Command needs 0 < dt <= 0.2)')
+        parser.error("--rate must be 5..50 (motion.Command needs 0 < dt <= 0.2)")
     if not all(math.isfinite(v) and v > 0 for v in (args.cmd_timeout, args.max_linear, args.max_yaw)):
-        parser.error('timeouts and limits must be positive numbers')
+        parser.error("timeouts and limits must be positive numbers")
 
     import rclpy
     import rclpy.executors
     from rclpy.signals import SignalHandlerOptions
+
     # Our own SIGINT / SIGTERM handling: rclpy's would invalidate the context before the StopMove below.
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
     bridge = Bridge(args)
 
     def stop(*_):
         raise KeyboardInterrupt
+
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
     try:
@@ -267,5 +305,5 @@ def main(argv=None):
         rclpy.try_shutdown()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

@@ -21,16 +21,27 @@ with the keyframes this patrol added and the checklist it read, if any. Patrols 
 Wall-clock times are what a person asks about ("since yesterday"); frame stamps stay in the
 keyframes. Read by `recall.py`.
 """
-from datetime import datetime, timezone
+
 import json
 import math
-from pathlib import Path
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 
-PATH_STEP = 0.5   # metres between kept path points
+PATH_STEP = 0.5  # metres between kept path points
 LIVE_EVERY = 5.0  # seconds between rewrites of the running patrol's record (history-live.json)
-TRACKED = {"object_moved", "object_back", "object_rejected", "object_relabelled", "object_merged",
-           "object_verified", "checklist", "protocol", "localisation_suspect", "localisation_anchored"}
+TRACKED = {
+    "object_moved",
+    "object_back",
+    "object_rejected",
+    "object_relabelled",
+    "object_merged",
+    "object_verified",
+    "checklist",
+    "protocol",
+    "localisation_suspect",
+    "localisation_anchored",
+}
 
 
 def now():
@@ -39,8 +50,11 @@ def now():
 
 def valid(row):
     """A patrol record as written here (a hand-edited or foreign line is skipped, never fatal)."""
-    return (isinstance(row, dict) and isinstance(row.get("objects"), list)
-            and all(isinstance(o, dict) and {"id", "kind", "state"} <= o.keys() for o in row["objects"]))
+    return (
+        isinstance(row, dict)
+        and isinstance(row.get("objects"), list)
+        and all(isinstance(o, dict) and {"id", "kind", "state"} <= o.keys() for o in row["objects"])
+    )
 
 
 def read(folder, live=False):
@@ -48,7 +62,7 @@ def read(folder, live=False):
     (history-live.json, marked "live": true) as the latest."""
     path = Path(folder) / "history.jsonl"
     rows = []
-    for line in (path.read_text().splitlines() if path.is_file() else []):
+    for line in path.read_text().splitlines() if path.is_file() else []:
         try:
             row = json.loads(line)
         except ValueError:
@@ -79,7 +93,7 @@ class PatrolHistory:
         self.mission, self.site, self.map_id = mission, site, map_id
         self.folder = objects.path.parent
         self.started = now()
-        self.known = {o.id for o in objects.all()}      # objects from earlier patrols
+        self.known = {o.id for o in objects.all()}  # objects from earlier patrols
         self.had_keyframes = {k.id for k in self._keyframes()}
         self.path, self.frames, self.events = [], 0, []
         self.closed = False
@@ -146,19 +160,36 @@ class PatrolHistory:
                 state = "seen"
             else:
                 state = "not_seen"
-            entry = {"id": site_object.id, "kind": site_object.kind, "position": site_object.position,
-                     "state": state, "seen": seen, "status": site_object.status,
-                     "verified": site_object.verified, "keyframes": added.get(site_object.id, [])}
+            entry = {
+                "id": site_object.id,
+                "kind": site_object.kind,
+                "position": site_object.position,
+                "state": state,
+                "seen": seen,
+                "status": site_object.status,
+                "verified": site_object.verified,
+                "keyframes": added.get(site_object.id, []),
+            }
             if site_object.id in moved and moved[site_object.id].get("seen_at"):
                 entry["moved_to"] = moved[site_object.id]["seen_at"]  # where it was seen instead
             result = site_object.result or {}
             if self.mission and result.get("mission") == self.mission:
-                entry["checklist"] = {k: result[k] for k in ("form", "status", "open", "sheet") if k in result}
+                entry["checklist"] = {
+                    k: result[k] for k in ("form", "status", "open", "sheet") if k in result
+                }
                 entry["checklist"]["data"] = str(Path(self.store.root).resolve())
             objects.append(entry)
-        return {"patrol": self.mission, "site": self.site, "map": self.map_id, "started": self.started,
-                "ended": now(), "frames": self.frames, "path": self.path, "objects": objects,
-                "events": self.events}
+        return {
+            "patrol": self.mission,
+            "site": self.site,
+            "map": self.map_id,
+            "started": self.started,
+            "ended": now(),
+            "frames": self.frames,
+            "path": self.path,
+            "objects": objects,
+            "events": self.events,
+        }
 
     def close(self):
         """Append this patrol to history.jsonl; never raises (the patrol's own end comes after it)."""
@@ -234,6 +265,11 @@ def merge(first, second):
                 entry["checklist"] = old["checklist"]
             if "moved_to" in old and "moved_to" not in entry:
                 entry["moved_to"] = old["moved_to"]
-    return {**second, "seq": first.get("seq", second.get("seq")), "started": first.get("started", second.get("started")),
-            "frames": first.get("frames", 0) + second.get("frames", 0), "path": first.get("path", []) + second.get("path", []),
-            "events": first.get("events", []) + second.get("events", [])}
+    return {
+        **second,
+        "seq": first.get("seq", second.get("seq")),
+        "started": first.get("started", second.get("started")),
+        "frames": first.get("frames", 0) + second.get("frames", 0),
+        "path": first.get("path", []) + second.get("path", []),
+        "events": first.get("events", []) + second.get("events", []),
+    }

@@ -1,4 +1,5 @@
 """Stage 3: deterministic barcode reading with zxing-cpp on raw and enhanced crops, four rotations."""
+
 import numpy as np
 
 

@@ -1,4 +1,5 @@
 """ultron.recording without ROS: a stub `ros2` stands in for `ros2 bag record`."""
+
 import json
 import os
 import shutil
@@ -178,8 +179,10 @@ class RecordingTest(unittest.TestCase):
     def test_cli_exits_cleanly_on_sigterm(self):
         self.stub()
         env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")}
-        cli = subprocess.Popen([sys.executable, "-m", "ultron.recording", "--out", str(self.tmp / "cli"),
-                                "--min-free-gb", "0"], env=env)
+        cli = subprocess.Popen(
+            [sys.executable, "-m", "ultron.recording", "--out", str(self.tmp / "cli"), "--min-free-gb", "0"],
+            env=env,
+        )
         time.sleep(1.5)
         cli.terminate()
         self.assertEqual(cli.wait(30), 0)

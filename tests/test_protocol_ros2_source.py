@@ -24,9 +24,13 @@ class RosSourceContextTest(unittest.TestCase):
         executors.ExternalShutdownException = type("ExternalShutdownException", (Exception,), {})
         utilities = types.ModuleType("rosidl_runtime_py.utilities")
         utilities.get_message = Mock(return_value=object)
-        modules = {"rclpy": rclpy, "rclpy.qos": qos, "rclpy.executors": executors,
-                   "rosidl_runtime_py": types.ModuleType("rosidl_runtime_py"),
-                   "rosidl_runtime_py.utilities": utilities}
+        modules = {
+            "rclpy": rclpy,
+            "rclpy.qos": qos,
+            "rclpy.executors": executors,
+            "rosidl_runtime_py": types.ModuleType("rosidl_runtime_py"),
+            "rosidl_runtime_py.utilities": utilities,
+        }
 
         with patch.dict(sys.modules, modules), patch("ultron.protocol.sources.threading.Thread") as thread:
             mailbox = sources.ros2("/camera")

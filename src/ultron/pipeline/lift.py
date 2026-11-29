@@ -3,28 +3,42 @@
 Needs the robot pose on the frame and a `Calibration` measured on the real robot. Without a
 range sensor hit the object is placed at an assumed range and marked approximate.
 """
+
 import math
 
 import numpy as np
 
-from .catalog import KINDS
-from .depth_points import (COLUMN_BAND, FLOOR_BAND, LYING_FAR, LYING_HIGH, LYING_RAY, LYING_TOP, NEARER,  # noqa: F401
-                           RAISED, _camera_points, _mask, _outline_range, _peaks, camera_to_base, floor_height,
-                           floor_plane, lying_rays, object_points)
-from .types import Sighting
 from ..protocol.lidar import BOX_CORE, MIN_POINTS, MIN_RANGE, NEAR_PERCENTILE, locate
+from .catalog import KINDS
+from .depth_points import (
+    FLOOR_BAND,
+    NEARER,  # noqa: F401
+    _mask,
+    _outline_range,
+    camera_to_base,
+    floor_height,
+    floor_plane,
+    lying_rays,
+    object_points,
+)
+from .types import Sighting
 
 ASSUMED_RANGE = 2.5  # metres, used only when neither depth nor lidar hits the box
-CELL = 0.1          # metres: floor grid of object footprints
+CELL = 0.1  # metres: floor grid of object footprints
 # The depth logic (floor plane, depth peaks, lying-ladder constants) lives in depth_points.py.
 
 
 def _depth_range(depth, box):
     """Range to the object from an aligned depth image: the near surface in the middle of the box."""
     height, width = depth.shape
-    x0, y0, x1, y1 = box[0] * width / 1000, box[1] * height / 1000, box[2] * width / 1000, box[3] * height / 1000
+    x0, y0, x1, y1 = (
+        box[0] * width / 1000,
+        box[1] * height / 1000,
+        box[2] * width / 1000,
+        box[3] * height / 1000,
+    )
     mx, my = (x1 - x0) * (1 - BOX_CORE) / 2, (y1 - y0) * (1 - BOX_CORE) / 2
-    core = depth[int(y0 + my):int(math.ceil(y1 - my)), int(x0 + mx):int(math.ceil(x1 - mx))]
+    core = depth[int(y0 + my) : int(math.ceil(y1 - my)), int(x0 + mx) : int(math.ceil(x1 - mx))]
     valid = core[np.isfinite(core) & (core > MIN_RANGE)]
     return float(np.percentile(valid, NEAR_PERCENTILE)) if valid.size >= MIN_POINTS else None
 
@@ -104,14 +118,14 @@ def lying(site_object):
 # in front of glass that gives no depth 0.42-0.50 (rails, rungs and floor); a reflection on such glass
 # about none. Far ladders are mostly gaps, hence the margin.
 MIN_VALID = 0.15
-DEPTH_WORKS = 0.5   # share of the whole image with depth for that test to apply: else the sensor failed
+DEPTH_WORKS = 0.5  # share of the whole image with depth for that test to apply: else the sensor failed
 # A window or glass wall starts above a sill (wall, radiator band). Seen from the robot's camera
 # (0.75 m up) through glass that starts higher, a reflected or a far object shows only its upper
 # part, and right below its outline is the sill: an upright surface clearly nearer than it. Below
 # a real object is floor, its own feet, or the wall it hangs on at its own range.
-SILL_BAND = 0.3     # metres below the outline's bottom, at the object's range, that are looked at
-SILL_SHARE = 0.5    # share of that band's measured pixels that are upright and nearer
-SILL_GAP = 0.5      # metres nearer at least (and SILL_GAP_SHARE of the range)
+SILL_BAND = 0.3  # metres below the outline's bottom, at the object's range, that are looked at
+SILL_SHARE = 0.5  # share of that band's measured pixels that are upright and nearer
+SILL_GAP = 0.5  # metres nearer at least (and SILL_GAP_SHARE of the range)
 SILL_GAP_SHARE = 0.15
 
 
@@ -161,8 +175,10 @@ def _zband(box, calibration, distance):
     at the top or bottom of the image, which shows only part of the object."""
     if box[1] <= 10 or box[3] >= 990:
         return None
-    return tuple(round((calibration.cy - v / 1000 * calibration.height) / calibration.fy * distance, 3)
-                 for v in (box[3], box[1]))
+    return tuple(
+        round((calibration.cy - v / 1000 * calibration.height) / calibration.fy * distance, 3)
+        for v in (box[3], box[1])
+    )
 
 
 def _box_height(box, calibration, distance):
@@ -184,7 +200,9 @@ def _lift(frame, detection, calibration):
         position = locate(frame.points, detection.box, calibration, frame.pose)
         if position:
             distance = math.dist(position, frame.pose[:2])
-            return Sighting(detection, position, distance, height=_box_height(detection.box, calibration, distance))
+            return Sighting(
+                detection, position, distance, height=_box_height(detection.box, calibration, distance)
+            )
     depth = getattr(frame, "depth", None)
     distance = None
     if depth is not None:
@@ -204,9 +222,21 @@ def _lift(frame, detection, calibration):
         if found is not None and len(found) and distance:
             cells, centre = _cells(found.points, calibration, frame.pose)
             # The middle of the visible surface, not a point along the box's centre ray.
-            return Sighting(detection, centre, distance, height=_box_height(detection.box, calibration, distance),
-                            cells=cells, zband=_zband(detection.box, calibration, distance))
+            return Sighting(
+                detection,
+                centre,
+                distance,
+                height=_box_height(detection.box, calibration, distance),
+                cells=cells,
+                zband=_zband(detection.box, calibration, distance),
+            )
     if distance:
-        return Sighting(detection, _along_bearing(frame, detection.box, calibration, distance), distance,
-                        height=_box_height(detection.box, calibration, distance))
-    return Sighting(detection, _along_bearing(frame, detection.box, calibration, ASSUMED_RANGE), ASSUMED_RANGE, True)
+        return Sighting(
+            detection,
+            _along_bearing(frame, detection.box, calibration, distance),
+            distance,
+            height=_box_height(detection.box, calibration, distance),
+        )
+    return Sighting(
+        detection, _along_bearing(frame, detection.box, calibration, ASSUMED_RANGE), ASSUMED_RANGE, True
+    )

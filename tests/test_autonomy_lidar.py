@@ -1,4 +1,5 @@
 """Phase 1: simulated Helios-32 lidar and test hall (no ROS)."""
+
 import dataclasses
 import math
 import os
@@ -14,11 +15,11 @@ except ImportError:  # pragma: no cover
 
 if mujoco is not None:
     from ultron.autonomy.config import load_sim_slam_config
-    from ultron.autonomy.hall_scene import HallSim, LIDAR_HOUSING_GROUP
+    from ultron.autonomy.hall_scene import LIDAR_HOUSING_GROUP, HallSim
     from ultron.autonomy.lidar import SimLidar, rotate
 
 
-@unittest.skipIf(mujoco is None, 'MuJoCo/NumPy/PyYAML not installed')
+@unittest.skipIf(mujoco is None, "MuJoCo/NumPy/PyYAML not installed")
 class LidarTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -34,16 +35,24 @@ class LidarTest(unittest.TestCase):
         cls.exact.close()
 
     def geoms(self, scan, prefix):
-        names = [mujoco.mj_id2name(self.sim.model, mujoco.mjtObj.mjOBJ_GEOM, int(g)) or '' for g in scan.eval_geom_id]
+        names = [
+            mujoco.mj_id2name(self.sim.model, mujoco.mjtObj.mjOBJ_GEOM, int(g)) or ""
+            for g in scan.eval_geom_id
+        ]
         return np.array([n.startswith(prefix) for n in names])
 
     def test_hall_contents(self):
         kinds = [o.kind for o in self.sim.objects]
-        ladders = [k for k in kinds if 'LADDER' in k or k == 'TRESTLE']
+        ladders = [k for k in kinds if "LADDER" in k or k == "TRESTLE"]
         self.assertEqual(len(ladders), 7)
-        for kind in ('LAYHER_A_FRAME_STEPLADDER', 'COMBINATION_LADDER_A_FRAME', 'LEANING_COMBINATION_LADDER', 'TRESTLE'):
+        for kind in (
+            "LAYHER_A_FRAME_STEPLADDER",
+            "COMBINATION_LADDER_A_FRAME",
+            "LEANING_COMBINATION_LADDER",
+            "TRESTLE",
+        ):
             self.assertIn(kind, kinds)
-        housing = mujoco.mj_name2id(self.sim.model, mujoco.mjtObj.mjOBJ_GEOM, 'lidar_housing')
+        housing = mujoco.mj_name2id(self.sim.model, mujoco.mjtObj.mjOBJ_GEOM, "lidar_housing")
         self.assertEqual(self.sim.model.geom_group[housing], LIDAR_HOUSING_GROUP)
 
     def test_beam_pattern_matches_profile(self):
@@ -67,10 +76,10 @@ class LidarTest(unittest.TestCase):
         self.sim.place(10.0, 3.0, 0.0)  # facing the east wall face at x = 12.0
         scan = self.exact.scan(0.0)
         world = self.exact.lidar_to_world(scan.points.astype(np.float64))
-        wall = self.geoms(scan, 'wall_east_a')
+        wall = self.geoms(scan, "wall_east_a")
         self.assertGreater(wall.sum(), 100)
         np.testing.assert_allclose(world[wall, 0], 12.0, atol=1e-4)
-        floor = self.geoms(scan, 'floor')
+        floor = self.geoms(scan, "floor")
         self.assertGreater(floor.sum(), 1000)
         np.testing.assert_allclose(world[floor, 2], 0.0, atol=1e-4)
 
@@ -78,7 +87,7 @@ class LidarTest(unittest.TestCase):
         self.sim.place(10.0, 3.0, 0.0)
         scan = self.lidar.scan(0.0)
         world = self.lidar.lidar_to_world(scan.points.astype(np.float64))
-        wall = self.geoms(scan, 'wall_east_a')
+        wall = self.geoms(scan, "wall_east_a")
         # Range noise projects onto x through the beam direction cosine.
         directions = scan.points[wall] / np.linalg.norm(scan.points[wall], axis=1, keepdims=True)
         origin_x = self.sim.data.site_xpos[self.sim.lidar_site][0]
@@ -96,7 +105,8 @@ class LidarTest(unittest.TestCase):
         try:
             np.testing.assert_array_equal(a.scan(0).points, b.scan(0).points)
         finally:
-            a.close(); b.close()
+            a.close()
+            b.close()
 
     def test_robot_self_occlusion_and_filter(self):
         for pose in ((6.0, 4.6, 0.4), (1.6, 1.5, math.pi / 2)):
@@ -104,7 +114,7 @@ class LidarTest(unittest.TestCase):
             scan = self.exact.scan(0.0)
             base = rotate(scan.points.astype(np.float64), self.exact.mount_R) + self.exact.mount_t
             inside = np.all((base >= self.exact.crop_min) & (base <= self.exact.crop_max), axis=1)
-            self.assertFalse(inside.any(), 'self-filter crop box must remove robot returns')
+            self.assertFalse(inside.any(), "self-filter crop box must remove robot returns")
             self.assertGreater(scan.self_filtered, 1000)
             azimuth = np.degrees(np.arctan2(scan.points[:, 1], scan.points[:, 0]))
             # Rear is blocked by the compute box; front is open.
@@ -123,17 +133,22 @@ class LidarTest(unittest.TestCase):
             self.sim.place(*pose)
             self.exact.scan(0.0)
             lidar = self.exact
-            combined = np.where((lidar._robot_geom >= 0) & ((lidar._geomid < 0) | (lidar._robot_dist <= lidar._dist)),
-                                lidar._robot_geom, lidar._geomid)
+            combined = np.where(
+                (lidar._robot_geom >= 0) & ((lidar._geomid < 0) | (lidar._robot_dist <= lidar._dist)),
+                lidar._robot_geom,
+                lidar._geomid,
+            )
             origin = self.sim.data.site_xpos[self.sim.lidar_site].copy()
-            world = rotate(lidar.directions, np.array(self.sim.data.site_xmat[self.sim.lidar_site].reshape(3, 3)))
+            world = rotate(
+                lidar.directions, np.array(self.sim.data.site_xmat[self.sim.lidar_site].reshape(3, 3))
+            )
             for i in range(0, lidar.rays, 23):
                 mujoco.mj_ray(self.sim.model, self.sim.data, origin, world[i], group, 1, -1, out)
                 total += 1
                 mismatches += int(out[0] != combined[i])
-        self.assertLessEqual(mismatches / total, 0.001, f'{mismatches}/{total} rays disagree')
+        self.assertLessEqual(mismatches / total, 0.001, f"{mismatches}/{total} rays disagree")
 
-    @unittest.skipUnless(os.environ.get('ULTRON_PERF_TESTS') == '1', 'set ULTRON_PERF_TESTS=1 for timing')
+    @unittest.skipUnless(os.environ.get("ULTRON_PERF_TESTS") == "1", "set ULTRON_PERF_TESTS=1 for timing")
     def test_scan_time_budget(self):
         times = []
         for i in range(30):
@@ -142,9 +157,9 @@ class LidarTest(unittest.TestCase):
             self.lidar.scan(0.1 * i)
             times.append(time.perf_counter() - start)
         median = float(np.median(times[1:]))
-        print(f'scan median {1e3 * median:.1f} ms, p95 {1e3 * np.percentile(times[1:], 95):.1f} ms')
+        print(f"scan median {1e3 * median:.1f} ms, p95 {1e3 * np.percentile(times[1:], 95):.1f} ms")
         self.assertLessEqual(median, 0.050)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

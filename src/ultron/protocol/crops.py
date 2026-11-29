@@ -4,36 +4,40 @@ A crop is cut from a photo at the camera's native resolution and upscaled for th
 pixels per metre it is judged on are the camera's. A box the model gives in an image is mapped back
 to the photo it came from (`to_photo`), so evidence always points at a stored photo.
 """
+
 from dataclasses import dataclass
 
 from PIL import Image
 
 from .frames import Frame
 
-VIEW_SIDE = 896          # crops are upscaled (Lanczos) until their long side reaches this, never shrunk
-OVERVIEW_SIDE = 1024     # the context overview is sent at this long side
+VIEW_SIDE = 896  # crops are upscaled (Lanczos) until their long side reaches this, never shrunk
+OVERVIEW_SIDE = 1024  # the context overview is sent at this long side
 
 
 @dataclass
 class Crop:
     """A part of the ladder cut from one photo. `box` is where, in thousandths of that photo."""
-    photo: int               # index into the reading's photos
+
+    photo: int  # index into the reading's photos
     part: str
     box: list
-    image: Image.Image       # native pixels
-    detail: float            # pixels per metre on the part, from the camera (not from upscaling)
-    distance: float          # horizontal range to the part, metres
+    image: Image.Image  # native pixels
+    detail: float  # pixels per metre on the part, from the camera (not from upscaling)
+    distance: float  # horizontal range to the part, metres
     side: int = None
     score: float = 0.0
     caption: str = ""
-    rows: tuple = ()          # form rows this part can answer (empty: any); an OK citing it for another row is refused
+    rows: tuple = ()  # form rows this part can answer (empty: any); an OK citing it for another row is refused
 
     def view(self, side=VIEW_SIDE):
         """The crop as sent to the model: upscaled to `side` (never shrunk)."""
         scale = side / max(self.image.size)
         if scale <= 1:
             return self.image
-        return self.image.resize((round(self.image.width * scale), round(self.image.height * scale)), Image.LANCZOS)
+        return self.image.resize(
+            (round(self.image.width * scale), round(self.image.height * scale)), Image.LANCZOS
+        )
 
 
 def job_images(crops, frames, overview=0, parts=None, limit=5):
@@ -52,11 +56,19 @@ def job_images(crops, frames, overview=0, parts=None, limit=5):
         if parts is not None and crop.part.split("-")[0] not in parts:
             continue
         index = len(images)
-        images.append(Frame(crop.view(), name=f"{frames[crop.photo].name}#{crop.part}", stamp=frames[crop.photo].stamp,
-                            pose=frames[crop.photo].pose))
+        images.append(
+            Frame(
+                crop.view(),
+                name=f"{frames[crop.photo].name}#{crop.part}",
+                stamp=frames[crop.photo].stamp,
+                pose=frames[crop.photo].pose,
+            )
+        )
         sources.append((crop.photo, crop.box, crop))
-        lines.append(f"Image {index}: close crop of the ladder's {crop.part} band (photo {crop.photo}), taken from "
-                     f"{crop.distance:.1f} m, about {crop.detail} pixels per metre on the ladder.")
+        lines.append(
+            f"Image {index}: close crop of the ladder's {crop.part} band (photo {crop.photo}), taken from "
+            f"{crop.distance:.1f} m, about {crop.detail} pixels per metre on the ladder."
+        )
     base = frames[overview]
     view = base.image.copy()
     scale = min(1.0, OVERVIEW_SIDE / max(view.size))
@@ -64,8 +76,10 @@ def job_images(crops, frames, overview=0, parts=None, limit=5):
         view.thumbnail((OVERVIEW_SIDE, OVERVIEW_SIDE))
     images.append(Frame(view, name=f"{base.name}#overview", stamp=base.stamp, pose=base.pose))
     sources.append((overview, None, scale))
-    lines.append(f"Image {len(images) - 1}: overview of the whole ladder (photo {overview}), downscaled, for context only"
-                 + ("; cite the crops, not this image." if len(images) > 1 else "."))
+    lines.append(
+        f"Image {len(images) - 1}: overview of the whole ladder (photo {overview}), downscaled, for context only"
+        + ("; cite the crops, not this image." if len(images) > 1 else ".")
+    )
     return images, lines, sources
 
 
@@ -82,8 +96,12 @@ def to_photo(source, box):
         return photo, None
     if len(bx) != 4:
         return photo, None
-    return photo, [round(x0 + bx[0] * w / 1000), round(y0 + bx[1] * h / 1000),
-                   round(x0 + bx[2] * w / 1000), round(y0 + bx[3] * h / 1000)]
+    return photo, [
+        round(x0 + bx[0] * w / 1000),
+        round(y0 + bx[1] * h / 1000),
+        round(x0 + bx[2] * w / 1000),
+        round(y0 + bx[3] * h / 1000),
+    ]
 
 
 def source_detail(source, nominal):

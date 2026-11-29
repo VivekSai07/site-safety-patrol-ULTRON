@@ -10,17 +10,16 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Protocol
 import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Protocol
 
 from .capture_session import CaptureSession
 from .kit_sim import KitSimulation, encode_png
-
 
 _ACTIONS = frozenset({"forward", "back", "turn_left", "turn_right"})
 _CAPTURE_KINDS = frozenset({"OVERVIEW", "LABEL", "INSPECTION_STICKER", "DETAIL"})
@@ -69,9 +68,7 @@ class TeleopController:
             not isinstance(session_id, str) or not _SESSION_ID.fullmatch(session_id)
         ):
             raise ValueError("session ID must be a safe path-component identifier")
-        if operator_id is not None and (
-            not isinstance(operator_id, str) or not operator_id.strip()
-        ):
+        if operator_id is not None and (not isinstance(operator_id, str) or not operator_id.strip()):
             raise ValueError("operator ID must be empty or non-empty text")
         with self._capture_lock, self._lock:
             self.armed = False
@@ -225,15 +222,10 @@ class TeleopController:
     def _crop_rgb(rgb: bytes, width: int, bounds: tuple[int, int, int, int]) -> bytes:
         x1, y1, x2, y2 = bounds
         stride = width * 3
-        return b"".join(
-                rgb[y * stride + x1 * 3 : y * stride + x2 * 3]
-                for y in range(y1, y2)
-        )
+        return b"".join(rgb[y * stride + x1 * 3 : y * stride + x2 * 3] for y in range(y1, y2))
 
     def _write_adaptive_manifest(self, session: CaptureSession) -> None:
-        records = sorted(
-            session.list_evidence(), key=lambda record: record["captured_at"]
-        )
+        records = sorted(session.list_evidence(), key=lambda record: record["captured_at"])
         crops_by_parent: dict[str, list[dict[str, Any]]] = {}
         for record in records:
             if record["kind"] != "DERIVED_CROP":
@@ -321,8 +313,7 @@ class TeleopController:
     def status(self) -> dict[str, Any]:
         with self._lock:
             evidence_count = (
-                sum(1 for _ in (self.session.path / "records").glob("*.json"))
-                if self.session else 0
+                sum(1 for _ in (self.session.path / "records").glob("*.json")) if self.session else 0
             )
             return {
                 "mode": "SIMULATED KINEMATIC POSITIONING — NOT WALKING",
@@ -336,9 +327,7 @@ class TeleopController:
                 "ladder_id": self.session.metadata["ladder_id"] if self.session else None,
                 "session_path": str(self.session.path) if self.session else None,
                 "adaptive_manifest_template_path": (
-                    str(self.session.path / "adaptive_manifest.template.json")
-                    if self.session
-                    else None
+                    str(self.session.path / "adaptive_manifest.template.json") if self.session else None
                 ),
                 "evidence_count": evidence_count,
             }
@@ -587,9 +576,7 @@ def make_handler(controller: TeleopController, port: int):
                 elif self.path == "/api/move":
                     result = controller.move(payload)
                 elif self.path == "/api/capture":
-                    result = controller.capture(
-                        kind=payload.get("kind"), roi=payload.get("roi")
-                    )
+                    result = controller.capture(kind=payload.get("kind"), roi=payload.get("roi"))
                 elif self.path == "/api/view":
                     result = controller.set_view(payload.get("view"))
                 else:
@@ -604,9 +591,7 @@ def make_handler(controller: TeleopController, port: int):
     return Handler
 
 
-def serve(
-    controller: TeleopController, *, host: str = "127.0.0.1", port: int = 8765
-) -> None:
+def serve(controller: TeleopController, *, host: str = "127.0.0.1", port: int = 8765) -> None:
     if host not in {"127.0.0.1", "0.0.0.0"}:
         raise ValueError("UI host must be 127.0.0.1 or 0.0.0.0")
     if host == "0.0.0.0" and os.environ.get("ULTRON_TELEOP_ISOLATED") != "1":

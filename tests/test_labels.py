@@ -1,16 +1,17 @@
 """Label reader: Prüfplakette status rules, barcode cross-check, crop geometry and one offline run."""
+
 import hashlib
 import json
-from pathlib import Path
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 try:
     import cv2  # noqa: F401
     import numpy as np
-    from PIL import Image, ImageDraw
     import zxingcpp  # noqa: F401
+    from PIL import Image, ImageDraw
 except ImportError:
     raise unittest.SkipTest("labels extra (Pillow, numpy, opencv, zxing-cpp) not installed")
 
@@ -23,8 +24,18 @@ TODAY = (2026, 11)
 
 
 def sticker(**kw):
-    base = {"kind": "round_sticker", "marked": True, "month": 3, "year": 2027, "legible": True,
-            "damaged": False, "confidence": 0.9, "literal_text": "", "image": 0, "box": [100, 100, 600, 600]}
+    base = {
+        "kind": "round_sticker",
+        "marked": True,
+        "month": 3,
+        "year": 2027,
+        "legible": True,
+        "damaged": False,
+        "confidence": 0.9,
+        "literal_text": "",
+        "image": 0,
+        "box": [100, 100, 600, 600],
+    }
     base.update(kw)
     return base
 
@@ -53,7 +64,9 @@ class StatusTest(unittest.TestCase):
         self.assertIn(fuse.FLAG_UNMARKED, flags)
 
     def test_empty_grid_is_missing(self):
-        self.assertEqual(self.status(kind="handwritten_grid", marked=False, month=None, year=None)[0], fuse.MISSING)
+        self.assertEqual(
+            self.status(kind="handwritten_grid", marked=False, month=None, year=None)[0], fuse.MISSING
+        )
 
     def test_none_seen_with_label_is_missing_without_label_illegible(self):
         self.assertEqual(self.status(kind="none_seen")[0], fuse.MISSING)
@@ -68,14 +81,24 @@ class StatusTest(unittest.TestCase):
 
 class FuseTest(unittest.TestCase):
     def reading(self, **fields):
-        return {"fields": {k: {"value": v, "confidence": 0.9, "image": 0, "box": [100, 100, 900, 300]}
-                           for k, v in fields.items()},
-                "plakette": sticker(), "endkontrolle_seen": True, "notes": ""}
+        return {
+            "fields": {
+                k: {"value": v, "confidence": 0.9, "image": 0, "box": [100, 100, 900, 300]}
+                for k, v in fields.items()
+            },
+            "plakette": sticker(),
+            "endkontrolle_seen": True,
+            "notes": "",
+        }
 
     def test_barcode_corrects_near_miss_and_confirms_exact(self):
-        page = fuse.fuse(self.reading(inventar_nr="LE734Z55", artikel_typ_nr="3257708"),
-                         [{"text": "LE734255", "format": "Code128"}, {"text": "3257708", "format": "EAN8"}],
-                         [{"photo": "a.jpg", "cls": "type_instruction_label", "box": [0, 0, 10, 10]}], True, TODAY)
+        page = fuse.fuse(
+            self.reading(inventar_nr="LE734Z55", artikel_typ_nr="3257708"),
+            [{"text": "LE734255", "format": "Code128"}, {"text": "3257708", "format": "EAN8"}],
+            [{"photo": "a.jpg", "cls": "type_instruction_label", "box": [0, 0, 10, 10]}],
+            True,
+            TODAY,
+        )
         self.assertEqual(page["inventar_nr"], "LE734255")
         self.assertEqual(page["evidence"]["inventar_nr"]["method"], "barcode")
         self.assertEqual(page["evidence"]["artikel_typ_nr"]["method"], "barcode+vlm")
@@ -91,14 +114,23 @@ class FuseTest(unittest.TestCase):
         self.assertEqual(page["evidence"]["hersteller"]["dropped"], "HACA")
 
     def test_master_data_keys(self):
-        page = fuse.fuse(self.reading(hersteller="HACA", anzahl_stufen=8), [], [{"photo": "a.jpg"}], True, TODAY)
+        page = fuse.fuse(
+            self.reading(hersteller="HACA", anzahl_stufen=8), [], [{"photo": "a.jpg"}], True, TODAY
+        )
         master = fuse.to_master_data(page)
-        self.assertEqual((master["hersteller"], master["anzahl_sprossen"], master["naechste_pruefung"]),
-                         ("HACA", 8, "03/2027"))
+        self.assertEqual(
+            (master["hersteller"], master["anzahl_sprossen"], master["naechste_pruefung"]),
+            ("HACA", 8, "03/2027"),
+        )
 
     def test_valid_date_still_requires_human_review(self):
-        page = fuse.fuse({"fields": {}, "plakette": sticker(), "endkontrolle_seen": False},
-                         [], [{"photo": "a.jpg"}], True, TODAY)
+        page = fuse.fuse(
+            {"fields": {}, "plakette": sticker(), "endkontrolle_seen": False},
+            [],
+            [{"photo": "a.jpg"}],
+            True,
+            TODAY,
+        )
         self.assertEqual(page["plakette_status"], fuse.VALID)
         self.assertTrue(page["needs_manual_review"])
 
@@ -110,7 +142,10 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual((x0, y0, x1, y1), (370, 370, 630, 630))
 
     def test_qwen_pixel_boxes_converted(self):
-        self.assertEqual(locate.to_thousandths([100, 200, 1200, 1400], (1500, 2000)), [66.66666666666667, 100.0, 800.0, 700.0])
+        self.assertEqual(
+            locate.to_thousandths([100, 200, 1200, 1400], (1500, 2000)),
+            [66.66666666666667, 100.0, 800.0, 700.0],
+        )
         self.assertEqual(locate.to_thousandths([100, 200, 300, 400], (1500, 2000)), [100, 200, 300, 400])
 
     def test_score_normalisation(self):
@@ -122,20 +157,39 @@ class GeometryTest(unittest.TestCase):
 
 class FakeVlm:
     """Answers locate and read like a model would; records what it was sent."""
+
     def __init__(self):
         self.calls = []
 
     def ask(self, prompt, frames, name, schema, quick=True):
         self.calls.append((name, len(frames)))
         if name == "locate":
-            return {"detections": [
-                {"cls": "type_instruction_label", "box": [300, 100, 700, 900], "confidence": 0.9, "note": ""},
-                {"cls": "pruefplakette", "box": [400, 700, 600, 850], "confidence": 0.8, "note": ""},
-                {"cls": "pruefplakette", "box": [5000, 1, 2, 3], "confidence": 0.8, "note": "bad box"}]}
-        return {"fields": {"hersteller": {"value": "HACA", "confidence": 0.95, "image": 0},
-                           "artikel_typ_nr": {"value": "8275050006", "confidence": 0.9, "image": 0,
-                                              "box": [100, 400, 900, 500]}},
-                "plakette": sticker(month=6, year=2027, image=2), "endkontrolle_seen": False, "notes": ""}
+            return {
+                "detections": [
+                    {
+                        "cls": "type_instruction_label",
+                        "box": [300, 100, 700, 900],
+                        "confidence": 0.9,
+                        "note": "",
+                    },
+                    {"cls": "pruefplakette", "box": [400, 700, 600, 850], "confidence": 0.8, "note": ""},
+                    {"cls": "pruefplakette", "box": [5000, 1, 2, 3], "confidence": 0.8, "note": "bad box"},
+                ]
+            }
+        return {
+            "fields": {
+                "hersteller": {"value": "HACA", "confidence": 0.95, "image": 0},
+                "artikel_typ_nr": {
+                    "value": "8275050006",
+                    "confidence": 0.9,
+                    "image": 0,
+                    "box": [100, 400, 900, 500],
+                },
+            },
+            "plakette": sticker(month=6, year=2027, image=2),
+            "endkontrolle_seen": False,
+            "notes": "",
+        }
 
 
 class OfflineRunTest(unittest.TestCase):
@@ -155,8 +209,10 @@ class OfflineRunTest(unittest.TestCase):
             vlm = FakeVlm()
             record = pipeline.run_ladder("haca", photos, vlm, 896, Path(tmp) / "out", TODAY)
             page = record["page1"]
-            self.assertEqual((page["hersteller"], page["plakette_status"], page["naechste_pruefung_mm_yyyy"]),
-                             ("HACA", fuse.VALID, "06/2027"))
+            self.assertEqual(
+                (page["hersteller"], page["plakette_status"], page["naechste_pruefung_mm_yyyy"]),
+                ("HACA", fuse.VALID, "06/2027"),
+            )
             self.assertEqual([name for name, _ in vlm.calls], ["locate", "locate", "read"])
             # two label crops + two sticker crops (one embedded) + one overview, the bad box dropped
             self.assertEqual(vlm.calls[-1][1], 5)
@@ -169,25 +225,37 @@ class OfflineRunTest(unittest.TestCase):
         class AllKindsVlm(FakeVlm):
             def ask(self, prompt, frames, name, schema, quick=True):
                 if name == "locate":
-                    return {"detections": [
-                        {"cls": cls, "box": box, "confidence": 0.9, "note": ""}
-                        for cls, box in (
-                            ("type_instruction_label", [100, 100, 450, 900]),
-                            ("pruefplakette", [500, 300, 800, 700]),
-                            ("handwritten_id", [600, 100, 900, 250]),
-                        )]}
+                    return {
+                        "detections": [
+                            {"cls": cls, "box": box, "confidence": 0.9, "note": ""}
+                            for cls, box in (
+                                ("type_instruction_label", [100, 100, 450, 900]),
+                                ("pruefplakette", [500, 300, 800, 700]),
+                                ("handwritten_id", [600, 100, 900, 250]),
+                            )
+                        ]
+                    }
                 self.calls.append((name, len(frames)))
-                return {"fields": {"inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 2,
-                                                   "box": [100, 100, 900, 900]}},
-                        "plakette": sticker(image=1)}
+                return {
+                    "fields": {
+                        "inventar_nr": {
+                            "value": "Nr. 1",
+                            "confidence": 0.9,
+                            "image": 2,
+                            "box": [100, 100, 900, 900],
+                        }
+                    },
+                    "plakette": sticker(image=1),
+                }
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "view.jpg"
             Image.new("RGB", (600, 800), "white").save(path)
             for budget in (3, 4):
                 vlm = AllKindsVlm()
-                record = pipeline.run_ladder("test", [path], vlm, 640, Path(tmp) / str(budget), TODAY,
-                                             max_images=budget)
+                record = pipeline.run_ladder(
+                    "test", [path], vlm, 640, Path(tmp) / str(budget), TODAY, max_images=budget
+                )
                 self.assertEqual(vlm.calls[-1], ("read", budget))
                 self.assertEqual(record["read_sources"][0]["cls"], "type_instruction_label")
                 self.assertTrue(record["read_sources"][1]["cls"].startswith("pruefplakette"))
@@ -221,7 +289,9 @@ class CompactPromptTest(unittest.TestCase):
             (Path(tmp) / f"read-{old_key}.json").write_text('{"old": true}')
             response = {"choices": [{"message": {"content": '{"fields":{}}'}}]}
             with patch.object(OpenAIVlm, "_post", return_value=response) as post:
-                self.assertEqual(vlm.ask("read it", [frame], "read", READ_SCHEMA, quick=False), {"fields": {}})
+                self.assertEqual(
+                    vlm.ask("read it", [frame], "read", READ_SCHEMA, quick=False), {"fields": {}}
+                )
                 body = post.call_args.args[0]
                 self.assertNotIn("response_format", body)
                 prompt = body["messages"][0]["content"][-1]["text"]

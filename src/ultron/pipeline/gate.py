@@ -13,20 +13,21 @@ A rejected goal is not sent; the caller tries another side. `Gate` is the `is_fr
 a ladder seen through the door is mapped, and simply has no view the robot may drive to.
 See docs/EXPLORATION_CONTRACT.md.
 """
+
 import io
 import json
 import math
-from pathlib import Path
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import numpy as np
 
 from .lift import CELL
 from .objects import footprint
 
-FREE_AT_LEAST = 250   # PNG grey from the dashboard: free 254, unknown 205, occupied 0
+FREE_AT_LEAST = 250  # PNG grey from the dashboard: free 254, unknown 205, occupied 0
 
 
 def segment_distance(segment, x, y):
@@ -38,8 +39,10 @@ def segment_distance(segment, x, y):
 
 def segments_cross(a, b, c, d):
     """Do segments a-b and c-d cross (touching counts)?"""
+
     def side(p, q, r):
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
     d1, d2, d3, d4 = side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d)
     return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
 
@@ -114,26 +117,32 @@ class GridMap:
 
     def __init__(self, pixels, resolution, origin, seq=None):
         self.free = np.asarray(pixels) >= FREE_AT_LEAST
-        self.free = self.free[::-1]          # row 0 = lowest y from here on, as the OccupancyGrid
+        self.free = self.free[::-1]  # row 0 = lowest y from here on, as the OccupancyGrid
         self.resolution, self.origin, self.seq = float(resolution), (float(origin[0]), float(origin[1])), seq
-        self._reach = {}                      # clearance cells -> (labels of the eroded free space)
-        self._cut = {}                        # segments -> the same map with them drawn in as walls
+        self._reach = {}  # clearance cells -> (labels of the eroded free space)
+        self._cut = {}  # segments -> the same map with them drawn in as walls
 
     @classmethod
     def from_png(cls, data, resolution, origin, seq=None):
         from PIL import Image
+
         with Image.open(io.BytesIO(data)) as image:
             return cls(np.asarray(image.convert("L")), resolution, origin, seq)
 
     def cell(self, x, y):
-        return int(math.floor((y - self.origin[1]) / self.resolution)), int(math.floor((x - self.origin[0]) / self.resolution))
+        return int(math.floor((y - self.origin[1]) / self.resolution)), int(
+            math.floor((x - self.origin[0]) / self.resolution)
+        )
 
     def _labels(self, radius):
         cells = max(0, int(math.ceil(radius / self.resolution)))
         if cells not in self._reach:
             from scipy import ndimage
-            disk = np.hypot(*np.mgrid[-cells:cells + 1, -cells:cells + 1]) <= cells
-            standable = ndimage.binary_erosion(self.free, structure=disk, border_value=0) if cells else self.free
+
+            disk = np.hypot(*np.mgrid[-cells : cells + 1, -cells : cells + 1]) <= cells
+            standable = (
+                ndimage.binary_erosion(self.free, structure=disk, border_value=0) if cells else self.free
+            )
             self._reach[cells] = ndimage.label(standable, structure=np.ones((3, 3)))[0]
         return self._reach[cells]
 
@@ -142,11 +151,18 @@ class GridMap:
         key = tuple(segments)
         if key not in self._cut:
             from ..dashboard.ros_link import barrier_mask
+
             height, width = self.free.shape
-            mask = np.frombuffer(barrier_mask(width, height, self.resolution, *self.origin, segments),
-                                 dtype=np.uint8).reshape(height, width)
+            mask = np.frombuffer(
+                barrier_mask(width, height, self.resolution, *self.origin, segments), dtype=np.uint8
+            ).reshape(height, width)
             cut = GridMap.__new__(GridMap)
-            cut.free, cut.resolution, cut.origin, cut.seq = self.free & (mask == 0), self.resolution, self.origin, self.seq
+            cut.free, cut.resolution, cut.origin, cut.seq = (
+                self.free & (mask == 0),
+                self.resolution,
+                self.origin,
+                self.seq,
+            )
             cut._reach, cut._cut = {}, {}
             self._cut = {key: cut}  # one set of lines at a time
         return self._cut[key]
@@ -164,7 +180,7 @@ class GridMap:
         if not (0 <= row < labels.shape[0] and 0 <= col < labels.shape[1]) or labels[row, col] == 0:
             return False
         r0, c0 = self.cell(*start[:2])
-        window = labels[max(0, r0 - 10):r0 + 11, max(0, c0 - 10):c0 + 11]
+        window = labels[max(0, r0 - 10) : r0 + 11, max(0, c0 - 10) : c0 + 11]
         here = set(np.unique(window[window > 0]).tolist())
         return int(labels[row, col]) in here
 
@@ -188,25 +204,35 @@ class DashboardMap:
         try:
             meta = json.loads(self._get("/api/map") or b"null")
             if meta and (self._map is None or self._map.seq != meta["seq"]):
-                self._map = GridMap.from_png(self._get("/api/map.png"), meta["resolution"], meta["origin"], meta["seq"])
+                self._map = GridMap.from_png(
+                    self._get("/api/map.png"), meta["resolution"], meta["origin"], meta["seq"]
+                )
         except (urllib.error.URLError, OSError, ValueError, KeyError):
             pass  # keep the last map: a dashboard hiccup must not stop the patrol
         return self._map
 
 
 class Gate:
-    def __init__(self, fence=None, grid=None, objects=None, clearance=0.45, object_margin=0.25, require_map=False,
-                 also=None):
-        self.fence = fence                  # Fence, callable -> Fence or None (DashboardFence), or None
-        self.grid = grid                    # callable -> GridMap or None (DashboardMap), or None
-        self.objects = objects              # ObjectMap: footprints of known objects are kept clear
-        self.clearance = clearance          # robot half-width plus a margin, metres
+    def __init__(
+        self,
+        fence=None,
+        grid=None,
+        objects=None,
+        clearance=0.45,
+        object_margin=0.25,
+        require_map=False,
+        also=None,
+    ):
+        self.fence = fence  # Fence, callable -> Fence or None (DashboardFence), or None
+        self.grid = grid  # callable -> GridMap or None (DashboardMap), or None
+        self.objects = objects  # ObjectMap: footprints of known objects are kept clear
+        self.clearance = clearance  # robot half-width plus a margin, metres
         self.object_margin = object_margin  # extra distance to keep from an object's footprint
-        self.require_map = require_map      # no map yet: refuse (True) or judge without one (False)
-        self.also = also                    # another is_free(x, y), e.g. a saved map's footprint check
-        self.robot = None                   # robot (x, y, yaw), set by the caller each frame
-        self.extra = None                   # callable -> [[x, y], ...] more cells to keep clear (lying candidates)
-        self.reason = ""                    # why the last check failed
+        self.require_map = require_map  # no map yet: refuse (True) or judge without one (False)
+        self.also = also  # another is_free(x, y), e.g. a saved map's footprint check
+        self.robot = None  # robot (x, y, yaw), set by the caller each frame
+        self.extra = None  # callable -> [[x, y], ...] more cells to keep clear (lying candidates)
+        self.reason = ""  # why the last check failed
 
     def __call__(self, x, y):
         return self.check(x, y)[0]
@@ -276,6 +302,10 @@ def obstacle_cells(objects):
             cells.extend(((found + 0.5) * CELL).round(3).tolist())
         elif site_object.position:  # no footprint yet: a disc of 0.3 m around its position
             x, y = site_object.position
-            cells.extend([round(x + dx * CELL, 3), round(y + dy * CELL, 3)]
-                         for dx in range(-3, 4) for dy in range(-3, 4) if dx * dx + dy * dy <= 9)
+            cells.extend(
+                [round(x + dx * CELL, 3), round(y + dy * CELL, 3)]
+                for dx in range(-3, 4)
+                for dy in range(-3, 4)
+                if dx * dx + dy * dy <= 9
+            )
     return cells

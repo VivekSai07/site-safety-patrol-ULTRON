@@ -5,8 +5,9 @@ the patrol's own vision model, writing nothing to disk. And the rule that joins 
 form reader's own guesses (`merge`): the label reader's value stands, the vision model only fills what the
 reader could not read, and where both have a value and they differ, the field is flagged with both.
 """
-from datetime import date
+
 import re
+from datetime import date
 
 from ..protocol import form
 from ..protocol.vlm import VlmError
@@ -14,13 +15,19 @@ from . import fuse, locate, zoom
 from .pipeline import read_located, spread
 from .read import Sized
 
-MAX_FRAMES = 3     # photos searched for a label (one locate call each), closest first
+MAX_FRAMES = 3  # photos searched for a label (one locate call each), closest first
 # The reader read only from photos of unknown or too coarse detail: its values are guesses, not readings.
 FLAG_UNTRUSTED = "LABEL_DETAIL_UNKNOWN_OR_TOO_COARSE"
 
 # label reader key -> form reader ("ladder" answer) key
-FIELDS = {"hersteller": "hersteller", "artikel_typ_nr": "artikel_typ_nummer", "aufstiegsart": "aufstiegsart",
-          "anzahl_stufen": "anzahl_sprossen", "leiterlaenge_m": "leiterlaenge", "inventar_nr": "inventar_nummer"}
+FIELDS = {
+    "hersteller": "hersteller",
+    "artikel_typ_nr": "artikel_typ_nummer",
+    "aufstiegsart": "aufstiegsart",
+    "anzahl_stufen": "anzahl_sprossen",
+    "leiterlaenge_m": "leiterlaenge",
+    "inventar_nr": "inventar_nummer",
+}
 
 
 def candidates(details, count, max_frames=MAX_FRAMES, sides=None):
@@ -39,12 +46,22 @@ def trusted(sources, details):
     """Whether the reader read from a photo known to be fine enough to read text (form.READING px/m).
     Unknown detail is not trusted: a label read from an unknown range may be invented."""
     photos = {s.get("photo") for s in sources or [] if isinstance(s.get("photo"), int)}
-    return any(details and p < len(details) and details[p] is not None and details[p] >= form.READING
-               for p in photos)
+    return any(
+        details and p < len(details) and details[p] is not None and details[p] >= form.READING for p in photos
+    )
 
 
-def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, max_images=6, max_side=1568,
-                box_pixels=False, sides=None):
+def read_labels(
+    vlm,
+    frames,
+    details=None,
+    today=None,
+    max_frames=MAX_FRAMES,
+    max_images=6,
+    max_side=1568,
+    box_pixels=False,
+    sides=None,
+):
     """The label reader's page 1 for one ladder, or None when no photo is close enough to look.
 
     Returns {"page1", "sources", "searched", "errors", "trusted"}; `trusted` False (`trusted`: no source
@@ -71,8 +88,16 @@ def read_labels(vlm, frames, details=None, today=None, max_frames=MAX_FRAMES, ma
         page1 = fuse.fuse({"fields": {}, "plakette": {"kind": "none_seen"}}, [], [], False, today)
         return {"page1": page1, "sources": [], "searched": searched, "errors": errors, "trusted": False}
     best = max(all_crops, key=lambda c: c["score"])["photo"]
-    page1, sources, _ = read_located(vlm, all_crops, {"image": frames[best].image, "photo": best}, max_side,
-                                     max_images, today, errors, [frames[i].image for i in searched])
+    page1, sources, _ = read_located(
+        vlm,
+        all_crops,
+        {"image": frames[best].image, "photo": best},
+        max_side,
+        max_images,
+        today,
+        errors,
+        [frames[i].image for i in searched],
+    )
     ok = trusted(sources, details)
     if not ok:
         page1["flags"].append(FLAG_UNTRUSTED)
@@ -112,7 +137,12 @@ def merge(page1, ladder, plakette, trusted=True):
     plakette = dict(plakette or {"present": False})
     conflicts, provenance = [], {}
     if not page1:
-        return ladder, plakette, conflicts, {key: "model" for key, value in ladder.items() if value is not None}
+        return (
+            ladder,
+            plakette,
+            conflicts,
+            {key: "model" for key, value in ladder.items() if value is not None},
+        )
     evidence = page1.get("evidence") or {}
     if not trusted:
         provenance = {key: "model" for key, value in ladder.items() if value is not None}
@@ -143,17 +173,35 @@ def merge(page1, ladder, plakette, trusted=True):
     due = _due(page1.get("naechste_pruefung_mm_yyyy"))
     if due:
         if model_due and tuple(model_due) != due:
-            conflicts.append({"field": "plakette", "reader": page1.get("naechste_pruefung_mm_yyyy"),
-                              "model": f"{model_due[0] or '?'}/{model_due[1]}"})
-        plakette = {"present": True, "next_month": due[0], "next_year": due[1],
-                    "text": source.get("literal_text") or page1.get("naechste_pruefung_mm_yyyy"),
-                    "image": source.get("photo"), "box": source.get("box")}
+            conflicts.append(
+                {
+                    "field": "plakette",
+                    "reader": page1.get("naechste_pruefung_mm_yyyy"),
+                    "model": f"{model_due[0] or '?'}/{model_due[1]}",
+                }
+            )
+        plakette = {
+            "present": True,
+            "next_month": due[0],
+            "next_year": due[1],
+            "text": source.get("literal_text") or page1.get("naechste_pruefung_mm_yyyy"),
+            "image": source.get("photo"),
+            "box": source.get("box"),
+        }
         provenance["plakette"] = "label_reader"
     elif seen and status in (fuse.ILLEGIBLE, fuse.MISSING):
         if model_due:
-            conflicts.append({"field": "plakette", "reader": status, "model": f"{model_due[0] or '?'}/{model_due[1]}"})
-        plakette = {"present": status == fuse.ILLEGIBLE, "next_month": None, "next_year": None,
-                    "text": source.get("literal_text"), "image": source.get("photo"), "box": source.get("box")}
+            conflicts.append(
+                {"field": "plakette", "reader": status, "model": f"{model_due[0] or '?'}/{model_due[1]}"}
+            )
+        plakette = {
+            "present": status == fuse.ILLEGIBLE,
+            "next_month": None,
+            "next_year": None,
+            "text": source.get("literal_text"),
+            "image": source.get("photo"),
+            "box": source.get("box"),
+        }
         provenance["plakette"] = "label_reader:" + status.lower()
     elif plakette.get("present"):
         provenance["plakette"] = "model"

@@ -3,7 +3,7 @@
 Everything goes through one script on the robot computer, `scripts/b2.sh`. It sources ROS
 itself, checks that the sensors are live before recording, and runs the recording in tmux so an
 SSH drop doesn't stop it. No container, no `PYTHONPATH`, no `.bashrc` changes. Options and costs:
-[docs/RECORDING.md](docs/RECORDING.md).
+[docs/RECORDING.md](RECORDING.md).
 
 Robot computer: **`byte`, `icom@192.168.123.222`**. Wi-Fi and SSH passwords are **not** in this
 repository; ask the team.

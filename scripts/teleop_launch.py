@@ -12,7 +12,6 @@ import http.client
 import ipaddress
 import json
 import os
-from pathlib import Path
 import re
 import select
 import signal
@@ -21,9 +20,9 @@ import socketserver
 import subprocess
 import sys
 import time
-from typing import Any
 import uuid
-
+from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = (ROOT / "src").resolve()
@@ -35,9 +34,7 @@ _RELAY_CHILDREN: dict[int, subprocess.Popen] = {}
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["docker", *args], check=check, text=True, capture_output=True, timeout=60
-    )
+    return subprocess.run(["docker", *args], check=check, text=True, capture_output=True, timeout=60)
 
 
 def inspect(kind: str, name: str) -> dict[str, Any]:
@@ -82,8 +79,12 @@ def verify_labels(actual: dict[str, str] | None, expected: dict[str, str]) -> No
 
 
 def verify_network(
-    network: dict[str, Any], *, name: str, expected: dict[str, str],
-    container_id: str | None = None, allow_attached: bool = True,
+    network: dict[str, Any],
+    *,
+    name: str,
+    expected: dict[str, str],
+    container_id: str | None = None,
+    allow_attached: bool = True,
 ) -> None:
     verify_labels(network.get("Labels"), expected)
     if (
@@ -108,31 +109,53 @@ def published_bindings(container: dict[str, Any]) -> dict[str, Any]:
 
 
 def verify_container(
-    container: dict[str, Any], *, name: str, network_name: str, network_id: str,
-    image_id: str, port: int, output: Path, expected: dict[str, str],
-    require_running: bool = False, allow_unpublished: bool = False,
+    container: dict[str, Any],
+    *,
+    name: str,
+    network_name: str,
+    network_id: str,
+    image_id: str,
+    port: int,
+    output: Path,
+    expected: dict[str, str],
+    require_running: bool = False,
+    allow_unpublished: bool = False,
 ) -> None:
     config = container.get("Config") or {}
     host = container.get("HostConfig") or {}
     verify_labels(config.get("Labels"), expected)
     bindings = {f"{port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": str(port)}]}
-    environment = dict(
-        entry.split("=", 1) for entry in config.get("Env") or [] if "=" in entry
-    )
+    environment = dict(entry.split("=", 1) for entry in config.get("Env") or [] if "=" in entry)
     expected_environment = {
-        "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "/workspace/src",
-        "MUJOCO_GL": "egl", "MESA_SHADER_CACHE_DISABLE": "true",
-        "HOME": "/sessions", "ULTRON_TELEOP_ISOLATED": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": "/workspace/src",
+        "MUJOCO_GL": "egl",
+        "MESA_SHADER_CACHE_DISABLE": "true",
+        "HOME": "/sessions",
+        "ULTRON_TELEOP_ISOLATED": "1",
     }
     if (
         container.get("Name") != "/" + name
         or container.get("Image") != image_id
         or config.get("User") != f"{os.getuid()}:{os.getgid()}"
         or config.get("Entrypoint") != ["/opt/unitree-venv/bin/python"]
-        or config.get("Cmd") != [
-            "-u", "-m", "ultron.teleop", "--kit-root", "/opt/unitree_mujoco",
-            "--output", "/sessions/captures", "--host", "0.0.0.0",
-            "--port", str(port), "--width", "1280", "--height", "720",
+        or config.get("Cmd")
+        != [
+            "-u",
+            "-m",
+            "ultron.teleop",
+            "--kit-root",
+            "/opt/unitree_mujoco",
+            "--output",
+            "/sessions/captures",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            str(port),
+            "--width",
+            "1280",
+            "--height",
+            "720",
         ]
         or host.get("NetworkMode") != network_name
         or host.get("PortBindings") != bindings
@@ -146,16 +169,17 @@ def verify_container(
         or host.get("DeviceRequests")
         or host.get("DeviceCgroupRules")
         or host.get("GroupAdd")
-        or set(host.get("SecurityOpt") or []) not in (
-            {"no-new-privileges"}, {"no-new-privileges:true"},
+        or set(host.get("SecurityOpt") or [])
+        not in (
+            {"no-new-privileges"},
+            {"no-new-privileges:true"},
         )
         or any(environment.get(key) != value for key, value in expected_environment.items())
     ):
         raise ValueError("container image, command, port or isolation settings do not match")
     mounts = container.get("Mounts") or []
     actual_mounts = {
-        (item.get("Type"), item.get("Source"), item.get("Destination"), item.get("RW"))
-        for item in mounts
+        (item.get("Type"), item.get("Source"), item.get("Destination"), item.get("RW")) for item in mounts
     }
     if len(mounts) != 2 or actual_mounts != {
         ("bind", str(SOURCE), "/workspace/src", False),
@@ -189,8 +213,7 @@ def _container_ip(container: dict[str, Any], network: dict[str, Any], name: str)
     try:
         ip = ipaddress.ip_address(address)
         subnets = [
-            ipaddress.ip_network(item["Subnet"])
-            for item in network["IPAM"]["Config"] if item.get("Subnet")
+            ipaddress.ip_network(item["Subnet"]) for item in network["IPAM"]["Config"] if item.get("Subnet")
         ]
     except (ValueError, KeyError, TypeError) as exc:
         raise ValueError("private task network has no valid container address") from exc
@@ -210,20 +233,37 @@ def start_relay(args: argparse.Namespace, output: Path, target: str) -> dict[str
         listener.listen(64)
         fd = listener.fileno()
         command = [
-            sys.executable, "-B", str(Path(__file__).resolve()), "_relay",
-            args.run_id, target, str(args.port), nonce, str(fd),
+            sys.executable,
+            "-B",
+            str(Path(__file__).resolve()),
+            "_relay",
+            args.run_id,
+            target,
+            str(args.port),
+            nonce,
+            str(fd),
         ]
         process = subprocess.Popen(
-            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL, close_fds=True, pass_fds=(fd,),
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            pass_fds=(fd,),
             start_new_session=True,
             env={"PATH": os.defpath, "HOME": str(output), "PYTHONDONTWRITEBYTECODE": "1"},
         )
         try:
             state = {
-                "owner": OWNER, "run_id": args.run_id, "image_id": args.image_id,
-                "port": args.port, "target": target, "pid": process.pid,
-                "start_time": _process_start(process.pid), "nonce": nonce, "fd": fd,
+                "owner": OWNER,
+                "run_id": args.run_id,
+                "image_id": args.image_id,
+                "port": args.port,
+                "target": target,
+                "pid": process.pid,
+                "start_time": _process_start(process.pid),
+                "nonce": nonce,
+                "fd": fd,
                 "python": sys.executable,
             }
             descriptor = os.open(state_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -247,8 +287,11 @@ def verify_relay(
     if any(
         state.get(key) != value
         for key, value in {
-            "owner": OWNER, "run_id": args.run_id, "image_id": args.image_id,
-            "port": args.port, "target": target,
+            "owner": OWNER,
+            "run_id": args.run_id,
+            "image_id": args.image_id,
+            "port": args.port,
+            "target": target,
         }.items()
     ):
         raise ValueError("relay ownership does not match the selected task")
@@ -257,8 +300,15 @@ def verify_relay(
         raise ValueError("invalid relay PID")
     proc = Path(f"/proc/{pid}")
     expected_command = [
-        state.get("python"), "-B", str(Path(__file__).resolve()), "_relay",
-        args.run_id, target, str(args.port), state.get("nonce"), str(state.get("fd")),
+        state.get("python"),
+        "-B",
+        str(Path(__file__).resolve()),
+        "_relay",
+        args.run_id,
+        target,
+        str(args.port),
+        state.get("nonce"),
+        str(state.get("fd")),
     ]
     try:
         stat = proc.joinpath("stat").read_text()
@@ -274,11 +324,7 @@ def verify_relay(
         if allow_dead:
             return {**state, "_dead": True}
         raise ValueError("task relay is no longer running")
-    if (
-        owner != os.getuid()
-        or start != state.get("start_time")
-        or actual_command != expected_command
-    ):
+    if owner != os.getuid() or start != state.get("start_time") or actual_command != expected_command:
         raise ValueError("relay process identity does not match the task")
     return state
 
@@ -389,8 +435,14 @@ def checked_resources(args: argparse.Namespace, output: Path) -> tuple[dict[str,
     container = inspect("container", name)
     verify_network(network, name=network_name, expected=expected, container_id=container["Id"])
     verify_container(
-        container, name=name, network_name=network_name, network_id=network["Id"],
-        image_id=args.image_id, port=args.port, output=output, expected=expected,
+        container,
+        name=name,
+        network_name=network_name,
+        network_id=network["Id"],
+        image_id=args.image_id,
+        port=args.port,
+        output=output,
+        expected=expected,
     )
     return container, network
 
@@ -411,40 +463,97 @@ def up(args: argparse.Namespace, output: Path) -> None:
     relay_target = None
     try:
         network_id = docker(
-            "network", "create", "--internal", "--driver", "bridge",
-            *label_args, network_name,
+            "network",
+            "create",
+            "--internal",
+            "--driver",
+            "bridge",
+            *label_args,
+            network_name,
         ).stdout.strip()
         network = inspect("network", network_id)
         verify_network(network, name=network_name, expected=expected)
         result = docker(
-            "create", "--pull=never", "--name", name, *label_args,
-            "--read-only", "--network", network_name,
-            "--publish", f"127.0.0.1:{args.port}:{args.port}/tcp",
-            "--ipc", "none", "--cap-drop", "ALL",
-            "--security-opt", "no-new-privileges", "--pids-limit", "128",
-            "--user", f"{os.getuid()}:{os.getgid()}",
-            "-e", "PYTHONDONTWRITEBYTECODE=1", "-e", "PYTHONPATH=/workspace/src",
-            "-e", "MUJOCO_GL=egl", "-e", "MESA_SHADER_CACHE_DISABLE=true",
-            "-e", "HOME=/sessions", "-e", "ULTRON_TELEOP_ISOLATED=1",
-            "--mount", f"type=bind,src={SOURCE},dst=/workspace/src,readonly",
-            "--mount", f"type=bind,src={output},dst=/sessions",
-            "--entrypoint", "/opt/unitree-venv/bin/python", args.image_id,
-            "-u", "-m", "ultron.teleop", "--kit-root", "/opt/unitree_mujoco",
-            "--output", "/sessions/captures", "--host", "0.0.0.0",
-            "--port", str(args.port), "--width", "1280", "--height", "720",
+            "create",
+            "--pull=never",
+            "--name",
+            name,
+            *label_args,
+            "--read-only",
+            "--network",
+            network_name,
+            "--publish",
+            f"127.0.0.1:{args.port}:{args.port}/tcp",
+            "--ipc",
+            "none",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--pids-limit",
+            "128",
+            "--user",
+            f"{os.getuid()}:{os.getgid()}",
+            "-e",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "-e",
+            "PYTHONPATH=/workspace/src",
+            "-e",
+            "MUJOCO_GL=egl",
+            "-e",
+            "MESA_SHADER_CACHE_DISABLE=true",
+            "-e",
+            "HOME=/sessions",
+            "-e",
+            "ULTRON_TELEOP_ISOLATED=1",
+            "--mount",
+            f"type=bind,src={SOURCE},dst=/workspace/src,readonly",
+            "--mount",
+            f"type=bind,src={output},dst=/sessions",
+            "--entrypoint",
+            "/opt/unitree-venv/bin/python",
+            args.image_id,
+            "-u",
+            "-m",
+            "ultron.teleop",
+            "--kit-root",
+            "/opt/unitree_mujoco",
+            "--output",
+            "/sessions/captures",
+            "--host",
+            "0.0.0.0",
+            "--port",
+            str(args.port),
+            "--width",
+            "1280",
+            "--height",
+            "720",
         )
         container_id = result.stdout.strip()
         container = inspect("container", container_id)
         verify_container(
-            container, name=name, network_name=network_name, network_id=network_id,
-            image_id=args.image_id, port=args.port, output=output, expected=expected,
+            container,
+            name=name,
+            network_name=network_name,
+            network_id=network_id,
+            image_id=args.image_id,
+            port=args.port,
+            output=output,
+            expected=expected,
         )
         docker("start", container_id)
         container, network = checked_resources(args, output)
         verify_container(
-            container, name=name, network_name=network_name, network_id=network["Id"],
-            image_id=args.image_id, port=args.port, output=output, expected=expected,
-            require_running=True, allow_unpublished=True,
+            container,
+            name=name,
+            network_name=network_name,
+            network_id=network["Id"],
+            image_id=args.image_id,
+            port=args.port,
+            output=output,
+            expected=expected,
+            require_running=True,
+            allow_unpublished=True,
         )
         ports = published_bindings(container)
         if ports == {}:
@@ -464,9 +573,16 @@ def up(args: argparse.Namespace, output: Path) -> None:
             raise RuntimeError("loopback UI did not become ready in 30 seconds")
         container, network = checked_resources(args, output)
         verify_container(
-            container, name=name, network_name=network_name, network_id=network["Id"],
-            image_id=args.image_id, port=args.port, output=output, expected=expected,
-            require_running=True, allow_unpublished=relay_target is not None,
+            container,
+            name=name,
+            network_name=network_name,
+            network_id=network["Id"],
+            image_id=args.image_id,
+            port=args.port,
+            output=output,
+            expected=expected,
+            require_running=True,
+            allow_unpublished=relay_target is not None,
         )
         if relay_target is not None:
             verify_relay(args, output, _container_ip(container, network, network_name))
@@ -499,7 +615,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("up", "status", "down"))
     parser.add_argument("--run-id", required=True, help="unique 6–24 lowercase alphanumeric characters")
-    parser.add_argument("--image", default="ultron-organizer-b2:1127b2001", help="already-built local image tag")
+    parser.add_argument(
+        "--image", default="ultron-organizer-b2:1127b2001", help="already-built local image tag"
+    )
     parser.add_argument("--image-id", required=True, help="full expected sha256 image ID")
     parser.add_argument("--port", required=True, type=int, help="host loopback port (1024–65535)")
     parser.add_argument("--output", required=True, type=Path, help="existing user-owned output directory")
@@ -525,10 +643,16 @@ def main(argv: list[str] | None = None) -> int:
             if args.action == "status":
                 name, network_name = resource_names(args.run_id)
                 verify_container(
-                    container, name=name, network_name=network_name, network_id=network["Id"],
-                    image_id=args.image_id, port=args.port, output=output,
+                    container,
+                    name=name,
+                    network_name=network_name,
+                    network_id=network["Id"],
+                    image_id=args.image_id,
+                    port=args.port,
+                    output=output,
                     expected=labels(args.run_id, args.image_id, args.port, output),
-                    require_running=True, allow_unpublished=relay_target is not None,
+                    require_running=True,
+                    allow_unpublished=relay_target is not None,
                 )
                 if not ui_ready(args.port):
                     raise RuntimeError("loopback UI did not return the expected page")
@@ -539,14 +663,23 @@ def main(argv: list[str] | None = None) -> int:
                 docker("rm", "-f", container["Id"])
                 network = inspect("network", network["Id"])
                 verify_network(
-                    network, name=resource_names(args.run_id)[1],
+                    network,
+                    name=resource_names(args.run_id)[1],
                     expected=labels(args.run_id, args.image_id, args.port, output),
                     allow_attached=False,
                 )
                 docker("network", "rm", network["Id"])
                 print("removed only the validated task container and network")
-    except (ValueError, OSError, RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-        detail = exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+    except (
+        ValueError,
+        OSError,
+        RuntimeError,
+        subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
+    ) as exc:
+        detail = (
+            exc.stderr.strip() if isinstance(exc, subprocess.CalledProcessError) and exc.stderr else str(exc)
+        )
         print(f"teleop launcher: {detail}", file=sys.stderr)
         return 1
     return 0

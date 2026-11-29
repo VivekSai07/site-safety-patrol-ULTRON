@@ -5,7 +5,6 @@ import xml.etree.ElementTree as ET
 
 from ultron.scene import make_scene
 
-
 BASE_HEIGHT_M = 0.65
 SCENE_ID = "independent-example-v1"
 

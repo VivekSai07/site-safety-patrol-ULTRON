@@ -6,6 +6,7 @@
 
 Read-only: it subscribes for a few seconds and publishes nothing. Needs ROS sourced.
 """
+
 import argparse
 import sys
 import time
@@ -45,7 +46,10 @@ def measure(seconds, discovery=2.0):
 
             def count(_, topic=topic):
                 counts[topic] += 1
-            subscriptions.append(node.create_subscription(message, topic, count, qos_profile_sensor_data, raw=True))
+
+            subscriptions.append(
+                node.create_subscription(message, topic, count, qos_profile_sensor_data, raw=True)
+            )
         start = time.monotonic()
         while time.monotonic() - start < seconds:
             rclpy.spin_once(node, timeout_sec=0.1)
@@ -66,8 +70,10 @@ def main():
     print(f"{len(types)} topics visible on this ROS graph; rates over {args.seconds:.0f} s:")
     print(table(rows))
     if len(types) <= 3:
-        print("\nAlmost nothing is visible: drivers not running, or another ROS_DOMAIN_ID / RMW / "
-              "ROS_LOCALHOST_ONLY than the drivers use. Run: scripts/b2.sh doctor")
+        print(
+            "\nAlmost nothing is visible: drivers not running, or another ROS_DOMAIN_ID / RMW / "
+            "ROS_LOCALHOST_ONLY than the drivers use. Run: scripts/b2.sh doctor"
+        )
     print("\nREADY" if ok else "\nNOT READY: a required sensor is missing (see 'needs:' above)")
     return 0 if ok else 1
 

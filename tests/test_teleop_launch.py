@@ -2,14 +2,13 @@ import copy
 import importlib.util
 import json
 import os
-from pathlib import Path
 import shutil
 import socket
-from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 import uuid
-
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "scripts" / "teleop_launch.py"
 spec = importlib.util.spec_from_file_location("teleop_launch", path)
@@ -48,14 +47,29 @@ class TeleopLauncherTests(unittest.TestCase):
                 "User": f"{os.getuid()}:{os.getgid()}",
                 "Entrypoint": ["/opt/unitree-venv/bin/python"],
                 "Env": [
-                    "PYTHONDONTWRITEBYTECODE=1", "PYTHONPATH=/workspace/src",
-                    "MUJOCO_GL=egl", "MESA_SHADER_CACHE_DISABLE=true", "HOME=/sessions",
+                    "PYTHONDONTWRITEBYTECODE=1",
+                    "PYTHONPATH=/workspace/src",
+                    "MUJOCO_GL=egl",
+                    "MESA_SHADER_CACHE_DISABLE=true",
+                    "HOME=/sessions",
                     "ULTRON_TELEOP_ISOLATED=1",
                 ],
                 "Cmd": [
-                    "-u", "-m", "ultron.teleop", "--kit-root", "/opt/unitree_mujoco",
-                    "--output", "/sessions/captures", "--host", "0.0.0.0",
-                    "--port", str(self.port), "--width", "1280", "--height", "720",
+                    "-u",
+                    "-m",
+                    "ultron.teleop",
+                    "--kit-root",
+                    "/opt/unitree_mujoco",
+                    "--output",
+                    "/sessions/captures",
+                    "--host",
+                    "0.0.0.0",
+                    "--port",
+                    str(self.port),
+                    "--width",
+                    "1280",
+                    "--height",
+                    "720",
                 ],
             },
             "HostConfig": {
@@ -72,7 +86,12 @@ class TeleopLauncherTests(unittest.TestCase):
                 "SecurityOpt": ["no-new-privileges"],
             },
             "Mounts": [
-                {"Type": "bind", "Source": str(launcher.SOURCE), "Destination": "/workspace/src", "RW": False},
+                {
+                    "Type": "bind",
+                    "Source": str(launcher.SOURCE),
+                    "Destination": "/workspace/src",
+                    "RW": False,
+                },
                 {"Type": "bind", "Source": str(self.output), "Destination": "/sessions", "RW": True},
             ],
             "NetworkSettings": {
@@ -87,9 +106,15 @@ class TeleopLauncherTests(unittest.TestCase):
     def verify(self, container=None, **options):
         launcher.verify_container(
             container or self.container,
-            name=self.name, network_name=self.network_name, network_id="network-id",
-            image_id=self.image, port=self.port, output=self.output, expected=self.labels,
-            require_running=True, **options,
+            name=self.name,
+            network_name=self.network_name,
+            network_id="network-id",
+            image_id=self.image,
+            port=self.port,
+            output=self.output,
+            expected=self.labels,
+            require_running=True,
+            **options,
         )
 
     def test_accepts_exact_local_only_isolation(self):
@@ -104,19 +129,34 @@ class TeleopLauncherTests(unittest.TestCase):
 
     def test_refuses_foreign_network_and_public_or_privileged_container(self):
         cases = (
-            ("public_port", lambda c: c["HostConfig"]["PortBindings"][f"{self.port}/tcp"][0].update(HostIp="0.0.0.0")),
+            (
+                "public_port",
+                lambda c: c["HostConfig"]["PortBindings"][f"{self.port}/tcp"][0].update(HostIp="0.0.0.0"),
+            ),
             ("host_network", lambda c: c["HostConfig"].update(NetworkMode="host")),
             ("capabilities", lambda c: c["HostConfig"].update(CapAdd=["SYS_ADMIN"])),
             ("device", lambda c: c["HostConfig"].update(Devices=[{"PathOnHost": "/dev/something"}])),
             ("device_cgroup", lambda c: c["HostConfig"].update(DeviceCgroupRules=["a *:* rwm"])),
-            ("disabled_privilege_guard", lambda c: c["HostConfig"].update(SecurityOpt=["no-new-privileges:false"])),
+            (
+                "disabled_privilege_guard",
+                lambda c: c["HostConfig"].update(SecurityOpt=["no-new-privileges:false"]),
+            ),
             ("altered_pythonpath", lambda c: c["Config"]["Env"].append("PYTHONPATH=/elsewhere")),
             ("writable_source", lambda c: c["Mounts"][0].update(RW=True)),
             ("extra_mount", lambda c: c["Mounts"].append({"Destination": "/other"})),
             ("image_mismatch", lambda c: c.update(Image="sha256:" + "b" * 64)),
-            ("foreign_label", lambda c: c["Config"]["Labels"].update({launcher.LABEL_PREFIX + "owner": "other"})),
-            ("extra_network", lambda c: c["NetworkSettings"]["Networks"].update(other={"NetworkID": "other"})),
-            ("runtime_public", lambda c: c["NetworkSettings"]["Ports"][f"{self.port}/tcp"][0].update(HostIp="0.0.0.0")),
+            (
+                "foreign_label",
+                lambda c: c["Config"]["Labels"].update({launcher.LABEL_PREFIX + "owner": "other"}),
+            ),
+            (
+                "extra_network",
+                lambda c: c["NetworkSettings"]["Networks"].update(other={"NetworkID": "other"}),
+            ),
+            (
+                "runtime_public",
+                lambda c: c["NetworkSettings"]["Ports"][f"{self.port}/tcp"][0].update(HostIp="0.0.0.0"),
+            ),
         )
         for name, modify in cases:
             container = copy.deepcopy(self.container)
@@ -126,7 +166,9 @@ class TeleopLauncherTests(unittest.TestCase):
         foreign = copy.deepcopy(self.network)
         foreign["Containers"]["foreign-container"] = {}
         with self.assertRaisesRegex(ValueError, "foreign"):
-            launcher.verify_network(foreign, name=self.network_name, expected=self.labels, container_id="container-id")
+            launcher.verify_network(
+                foreign, name=self.network_name, expected=self.labels, container_id="container-id"
+            )
 
     def test_unpublished_port_requires_explicit_relay_and_private_target(self):
         container = copy.deepcopy(self.container)

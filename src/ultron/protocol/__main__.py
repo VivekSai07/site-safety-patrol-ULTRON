@@ -6,6 +6,7 @@
 
 Results are written to --data and, with --dashboard, posted to the team dashboard (`python -m ultron.dashboard`).
 """
+
 import argparse
 import json
 import sys
@@ -24,11 +25,18 @@ def build_vlm(args):
     if args.replay:
         return ReplayVlm(args.replay)
     load_env()  # OPENAI_API_KEY etc. from a git-ignored .env (ULTRON_ENV_FILE), if not set already
-    vlm = OpenAIVlm(model=args.model, triage_model=args.triage_model, base_url=args.base_url,
-                    cache_dir=None if args.no_cache else f"{args.data}/vlm-cache", language=args.language)
+    vlm = OpenAIVlm(
+        model=args.model,
+        triage_model=args.triage_model,
+        base_url=args.base_url,
+        cache_dir=None if args.no_cache else f"{args.data}/vlm-cache",
+        language=args.language,
+    )
     if not vlm.api_key and "api.openai.com" in vlm.base_url:
-        sys.exit("Set OPENAI_API_KEY, in the environment or a git-ignored .env (or use --replay FILE / "
-                 "--base-url for a local model server).")
+        sys.exit(
+            "Set OPENAI_API_KEY, in the environment or a git-ignored .env (or use --replay FILE / "
+            "--base-url for a local model server)."
+        )
     return vlm
 
 
@@ -37,6 +45,7 @@ def connect_dashboard(store, args, mission):
     if not args.dashboard:
         return None
     from .publish import Publisher, http_post
+
     publisher = Publisher(store, http_post(args.dashboard), mission, args.site)
     if not publisher.start():
         sys.exit(f"Dashboard at {args.dashboard} did not accept mission {mission}. Is it running?")
@@ -46,9 +55,15 @@ def connect_dashboard(store, args, mission):
 
 def command_run(args):
     store = Store(args.data)
-    patrol = Patrol(build_vlm(args), store, interval=args.interval, min_sharpness=args.min_sharpness,
-                    gap=args.gap, calibration=Calibration.load(args.calibration) if args.calibration else None,
-                    mission=args.mission)
+    patrol = Patrol(
+        build_vlm(args),
+        store,
+        interval=args.interval,
+        min_sharpness=args.min_sharpness,
+        gap=args.gap,
+        calibration=Calibration.load(args.calibration) if args.calibration else None,
+        mission=args.mission,
+    )
     publisher = connect_dashboard(store, args, patrol.mission)
     store.subscribe(lambda event: print(json.dumps(event, ensure_ascii=False), flush=True))
     try:
@@ -65,20 +80,34 @@ def command_inspect(args):
     mission = args.mission or "MANUAL-" + uuid.uuid4().hex[:6]
     publisher = connect_dashboard(store, args, mission)
     frames = [Frame.from_file(path) for path in args.images]
-    sheet = store.record(assess(vlm.inspect(frames), len(frames)), frames, mission=mission,
-                         model=getattr(vlm, "model", None))
+    sheet = store.record(
+        assess(vlm.inspect(frames), len(frames)), frames, mission=mission, model=getattr(vlm, "model", None)
+    )
     if publisher:
         publisher.end()
     last = sheet["inspections"][-1]
-    print(json.dumps({"ladder": sheet["id"], "result": last["result_label"], "flags": last["flags"],
-                      "coverage": last["coverage"], "needs_view": last["needs_view"],
-                      "sheet": f"{args.data}/ladders/{sheet['id']}/sheet.json"}, ensure_ascii=False, indent=1))
+    print(
+        json.dumps(
+            {
+                "ladder": sheet["id"],
+                "result": last["result_label"],
+                "flags": last["flags"],
+                "coverage": last["coverage"],
+                "needs_view": last["needs_view"],
+                "sheet": f"{args.data}/ladders/{sheet['id']}/sheet.json",
+            },
+            ensure_ascii=False,
+            indent=1,
+        )
+    )
 
 
 def command_check(args):
     vlm = build_vlm(args)
-    from PIL import Image
     import time
+
+    from PIL import Image
+
     picture = Frame(Image.new("RGB", (64, 64), "grey"), name="check")
     for quick, model in ((True, getattr(vlm, "triage_model", None)), (False, getattr(vlm, "model", None))):
         start = time.monotonic()
@@ -95,7 +124,9 @@ def main(argv=None):
     common.add_argument("--site", default="demo-site", help="site id shown on the dashboard")
     model = argparse.ArgumentParser(add_help=False)
     model.add_argument("--model", help="model for the full reading (default $ULTRON_VLM_MODEL or gpt-5)")
-    model.add_argument("--triage-model", help="model for the quick look (default $ULTRON_TRIAGE_MODEL or gpt-5-mini)")
+    model.add_argument(
+        "--triage-model", help="model for the quick look (default $ULTRON_TRIAGE_MODEL or gpt-5-mini)"
+    )
     model.add_argument("--base-url", help="OpenAI-compatible endpoint (default $OPENAI_BASE_URL)")
     model.add_argument("--language", default="German", help="language of remarks")
     model.add_argument("--replay", help="answer from a recorded JSON file instead of a model")
@@ -104,7 +135,9 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", parents=[common, model], help="patrol a frame source")
-    run.add_argument("--source", required=True, help="folder:PATH | cv:TARGET | ros2:/topic[,pose=..][,cloud=..] | unitree")
+    run.add_argument(
+        "--source", required=True, help="folder:PATH | cv:TARGET | ros2:/topic[,pose=..][,cloud=..] | unitree"
+    )
     run.add_argument("--interval", type=float, default=2.0, help="seconds between quick looks")
     run.add_argument("--gap", type=int, default=2, help="quick looks without a ladder that end a sighting")
     run.add_argument("--min-sharpness", type=float, default=0.0, help="skip frames blurrier than this")
@@ -116,7 +149,9 @@ def main(argv=None):
     inspect.add_argument("images", nargs="+")
     inspect.set_defaults(action=command_inspect)
 
-    commands.add_parser("check", parents=[common, model], help="test the model connection").set_defaults(action=command_check)
+    commands.add_parser("check", parents=[common, model], help="test the model connection").set_defaults(
+        action=command_check
+    )
 
     args = parser.parse_args(argv)
     try:

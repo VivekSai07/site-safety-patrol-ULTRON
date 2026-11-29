@@ -1,6 +1,7 @@
 """Conservative demonstration policy; replace checks with the official protocol."""
-from datetime import date
+
 import math
+from datetime import date
 
 CHECKS = ("rails", "rungs", "feet", "spreaders")
 MIN_CONFIDENCE = 0.85
@@ -22,8 +23,12 @@ def assess(observation, inspection_date):
     if any(value not in ("pass", "fail", "unknown") for value in checks.values()):
         reasons.append("Unrecognized check result")
     confidence = observation.get("confidence")
-    if (isinstance(confidence, bool) or not isinstance(confidence, (int, float))
-            or not math.isfinite(confidence) or not MIN_CONFIDENCE <= confidence <= 1):
+    if (
+        isinstance(confidence, bool)
+        or not isinstance(confidence, (int, float))
+        or not math.isfinite(confidence)
+        or not MIN_CONFIDENCE <= confidence <= 1
+    ):
         reasons.append("Missing, invalid or low confidence")
     if not observation.get("evidence"):
         reasons.append("Missing evidence")
@@ -37,5 +42,4 @@ def assess(observation, inspection_date):
     except (ValueError, TypeError):
         reasons.append("Inspection date unavailable or invalid")
     status = "unsafe" if failed else "needs_review" if reasons else "candidate_for_review"
-    return {"status": status, "reasons": reasons,
-            "human_signoff_required": True, "safe": False}
+    return {"status": status, "reasons": reasons, "human_signoff_required": True, "safe": False}

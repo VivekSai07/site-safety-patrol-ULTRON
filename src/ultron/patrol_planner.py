@@ -4,18 +4,30 @@ Goal selection only: paths remain Grid A*, base motion stays kinematic.
 Goal records follow Sahil's ultron.navigation_goal/v1 contract shape so the
 same mission logic can later target the Nav2 adapter unchanged.
 """
+
 import random
 import uuid
 
-GOAL_SCHEMA = 'ultron.navigation_goal/v1'
+GOAL_SCHEMA = "ultron.navigation_goal/v1"
 
 
 def make_nav_goal(mission_id, x, y, yaw, reason, asset_id=None):
-    return {'goal_id': uuid.uuid4().hex, 'mission_id': mission_id,
-            'map_id': 'ultron_mock_site_v1', 'map_version': 1,
-            'x': float(x), 'y': float(y), 'yaw': float(yaw),
-            'xy_tolerance_m': 0.25, 'yaw_tolerance_rad': 0.35, 'timeout_s': 60.0,
-            'reason': reason, 'asset_id': asset_id, 'frame_id': 'map', 'schema': GOAL_SCHEMA}
+    return {
+        "goal_id": uuid.uuid4().hex,
+        "mission_id": mission_id,
+        "map_id": "ultron_mock_site_v1",
+        "map_version": 1,
+        "x": float(x),
+        "y": float(y),
+        "yaw": float(yaw),
+        "xy_tolerance_m": 0.25,
+        "yaw_tolerance_rad": 0.35,
+        "timeout_s": 60.0,
+        "reason": reason,
+        "asset_id": asset_id,
+        "frame_id": "map",
+        "schema": GOAL_SCHEMA,
+    }
 
 
 class CoveragePlanner:
@@ -28,10 +40,12 @@ class CoveragePlanner:
         self.goals_issued = 0
         s = grid.resolution
         x0, y0, x1, y1 = grid.bounds
-        self.cells = [(x0 + i * s, y0 + j * s)
-                      for i in range(int((x1 - x0) / s) + 1)
-                      for j in range(int((y1 - y0) / s) + 1)
-                      if grid.free((x0 + i * s, y0 + j * s))]
+        self.cells = [
+            (x0 + i * s, y0 + j * s)
+            for i in range(int((x1 - x0) / s) + 1)
+            for j in range(int((y1 - y0) / s) + 1)
+            if grid.free((x0 + i * s, y0 + j * s))
+        ]
         self.unseen = set(self.cells)
 
     def observe(self, pose):

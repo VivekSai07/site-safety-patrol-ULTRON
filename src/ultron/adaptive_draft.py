@@ -7,12 +7,12 @@ human sign-off.
 
 from __future__ import annotations
 
-from html import escape
 import json
+from html import escape
 from pathlib import Path
 from typing import Any, Mapping
 
-from .capture_session import CaptureSession, EVIDENCE_KINDS
+from .capture_session import EVIDENCE_KINDS, CaptureSession
 from .checklist import (
     COVERAGE_STATES,
     DATE_COVERAGE_STATES,
@@ -24,7 +24,6 @@ from .checklist import (
     serialize_draft,
 )
 
-
 MANIFEST_VERSION = "1.0.0"
 _INITIAL_KINDS = frozenset({"OVERVIEW", "LABEL"})
 _IMAGE_KINDS = EVIDENCE_KINDS - {"DERIVED_CROP"}
@@ -34,10 +33,7 @@ _DATE_TARGET_ROLES = frozenset({"RECURRING_INSPECTION", "NEXT_INSPECTION"})
 
 
 def _catalog(schema: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
-    return {
-        item["id"]: item
-        for item in schema["x-form-mapping"]["field_catalog"]
-    }
+    return {item["id"]: item for item in schema["x-form-mapping"]["field_catalog"]}
 
 
 def _require_object(value: Any, label: str, keys: set[str]) -> Mapping[str, Any]:
@@ -46,16 +42,12 @@ def _require_object(value: Any, label: str, keys: set[str]) -> Mapping[str, Any]
     extra = set(value) - keys
     missing = keys - set(value)
     if extra or missing:
-        raise ValueError(
-            f"{label} has unsupported keys {sorted(extra)} or missing keys {sorted(missing)}"
-        )
+        raise ValueError(f"{label} has unsupported keys {sorted(extra)} or missing keys {sorted(missing)}")
     return value
 
 
 def _string_list(value: Any, label: str) -> list[str]:
-    if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item.strip() for item in value
-    ):
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
         raise ValueError(f"{label} must be a list of non-empty strings")
     if len(set(value)) != len(value):
         raise ValueError(f"{label} entries must be unique")
@@ -97,8 +89,7 @@ def _validate_manifest(
     visual_fields = {
         field_id
         for field_id, definition in catalog.items()
-        if not definition["human_only"]
-        and str(definition.get("evidence_mode", "")).startswith("VISUAL")
+        if not definition["human_only"] and str(definition.get("evidence_mode", "")).startswith("VISUAL")
     }
     views: list[dict[str, Any]] = []
     evidence_ids: set[str] = set()
@@ -157,8 +148,11 @@ def _validate_manifest(
                 raise ValueError(f"views[{index}].{optional} must be an object or null")
             if view[optional] is not None:
                 _provenance(
-                    {"method": "MANIFEST_METADATA", "producer": "ultron.adaptive_draft",
-                     "value": dict(view[optional])},
+                    {
+                        "method": "MANIFEST_METADATA",
+                        "producer": "ultron.adaptive_draft",
+                        "value": dict(view[optional]),
+                    },
                     f"views[{index}].{optional}",
                 )
 
@@ -207,13 +201,8 @@ def _validate_manifest(
             )
             field_id = item["field_id"]
             if field_id not in targets:
-                raise ValueError(
-                    f"{field_id} must be declared in its view's visual_fields before assessment"
-                )
-            if (
-                not isinstance(item["coverage"], str)
-                or item["coverage"] not in _PROPOSAL_COVERAGE
-            ):
+                raise ValueError(f"{field_id} must be declared in its view's visual_fields before assessment")
+            if not isinstance(item["coverage"], str) or item["coverage"] not in _PROPOSAL_COVERAGE:
                 raise ValueError(f"invalid proposal coverage for {field_id}")
             if item["coverage"] == "OBSERVED" and item["value"] is None:
                 raise ValueError(f"OBSERVED assessment for {field_id} needs a value")
@@ -232,9 +221,7 @@ def _validate_manifest(
                 refs = [view["evidence_id"]]
             allowed = {view["evidence_id"]} | view["crop_ids"]
             if set(refs) - allowed:
-                raise ValueError(
-                    f"assessment for {field_id} must reference this view or its linked crops"
-                )
+                raise ValueError(f"assessment for {field_id} must reference this view or its linked crops")
             _provenance(item["provenance"], f"provenance for {field_id}")
 
         for date_index, observation in enumerate(view["date_observations"]):
@@ -245,22 +232,15 @@ def _validate_manifest(
             )
             if not isinstance(item["date_role"], str) or item["date_role"] not in DATE_ROLES:
                 raise ValueError(f"invalid date role: {item['date_role']}")
-            if (
-                not isinstance(item["coverage"], str)
-                or item["coverage"] not in DATE_COVERAGE_STATES
-            ):
+            if not isinstance(item["coverage"], str) or item["coverage"] not in DATE_COVERAGE_STATES:
                 raise ValueError(f"invalid date coverage for {item['date_role']}")
             if item["coverage"] == "OBSERVED" and item["value"] is None:
                 raise ValueError(f"OBSERVED date for {item['date_role']} needs a value")
             try:
                 json.dumps(item["value"], ensure_ascii=False, allow_nan=False)
             except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    f"date value for {item['date_role']} must be finite JSON data"
-                ) from exc
-            refs = _string_list(
-                item["evidence_ids"], f"date evidence_ids for {item['date_role']}"
-            )
+                raise ValueError(f"date value for {item['date_role']} must be finite JSON data") from exc
+            refs = _string_list(item["evidence_ids"], f"date evidence_ids for {item['date_role']}")
             if not refs:
                 refs = [view["evidence_id"]]
             allowed = {view["evidence_id"]} | view["crop_ids"]
@@ -277,7 +257,9 @@ def _validate_manifest(
     return views, catalog
 
 
-def _create_crop(session: CaptureSession, source_record: Mapping[str, Any], crop: Mapping[str, Any]) -> dict[str, Any]:
+def _create_crop(
+    session: CaptureSession, source_record: Mapping[str, Any], crop: Mapping[str, Any]
+) -> dict[str, Any]:
     try:
         from PIL import Image
     except ImportError as exc:
@@ -321,11 +303,7 @@ def _gap_fields(draft: Mapping[str, Any], catalog: Mapping[str, Mapping[str, Any
 
 
 def _date_role_coverage(draft: Mapping[str, Any], date_role: str) -> str:
-    observations = [
-        item
-        for item in draft["label_date_observations"]
-        if item["date_role"] == date_role
-    ]
+    observations = [item for item in draft["label_date_observations"] if item["date_role"] == date_role]
     if not observations:
         return "NOT_ASSESSED"
     values = []
@@ -333,9 +311,7 @@ def _date_role_coverage(draft: Mapping[str, Any], date_role: str) -> str:
         value = item.get("value")
         if value is not None and not any(value == previous for previous in values):
             values.append(value)
-    if len(values) > 1 or any(
-        item.get("coverage") == "CONFLICTING" for item in observations
-    ):
+    if len(values) > 1 or any(item.get("coverage") == "CONFLICTING" for item in observations):
         return "CONFLICTING"
     return observations[-1].get("coverage", "NOT_ASSESSED")
 
@@ -397,11 +373,7 @@ def _unresolved(
         definition = catalog[field_id]
         coverage = field["coverage"]
         if coverage in _GAP_COVERAGE or definition["human_only"]:
-            reasons = [
-                proposal["reason"]
-                for proposal in field["proposals"]
-                if proposal.get("reason")
-            ]
+            reasons = [proposal["reason"] for proposal in field["proposals"] if proposal.get("reason")]
             result.append(
                 {
                     "field_id": field_id,
@@ -418,11 +390,7 @@ def _unresolved(
 def _unresolved_dates(draft: Mapping[str, Any]) -> list[dict[str, Any]]:
     result = []
     for date_role in sorted(DATE_ROLES):
-        observations = [
-            item
-            for item in draft["label_date_observations"]
-            if item["date_role"] == date_role
-        ]
+        observations = [item for item in draft["label_date_observations"] if item["date_role"] == date_role]
         coverage = _date_role_coverage(draft, date_role)
         if coverage != "OBSERVED":
             values = []
@@ -474,9 +442,7 @@ def _selection_plan(
             )
 
     candidates = [
-        view
-        for view in views
-        if view["evidence_id"] not in selected_ids and view["kind"] != "OTHER"
+        view for view in views if view["evidence_id"] not in selected_ids and view["kind"] != "OTHER"
     ]
     while True:
         gaps = _pending_targets(draft, catalog)
@@ -525,9 +491,7 @@ def _review_html(
         raise ValueError("selected catalog does not match the draft")
     notice = schema["x-form-mapping"].get("catalog_notice")
     catalog_notice = f'<p class="warning">{escape(notice)}</p>' if notice else ""
-    chosen_ids = {
-        item["evidence_id"] for item in selection["selected_views"]
-    }
+    chosen_ids = {item["evidence_id"] for item in selection["selected_views"]}
     evidence_paths = {entry["evidence_id"]: entry["relative_path"] for entry in evidence}
 
     def evidence_links(evidence_ids: list[str]) -> str:
@@ -537,9 +501,7 @@ def _review_html(
             if path is None:
                 links.append(escape(evidence_id))
                 continue
-            links.append(
-                f'<a href="{escape(path, quote=True)}">{escape(evidence_id)}</a>'
-            )
+            links.append(f'<a href="{escape(path, quote=True)}">{escape(evidence_id)}</a>')
         return ", ".join(links)
 
     images = []
@@ -547,10 +509,14 @@ def _review_html(
         selected = entry["evidence_id"] in chosen_ids
         relative = escape(entry["relative_path"], quote=True)
         title = escape(entry["evidence_id"])
-        status = "Selected view" if selected else (
-            f"Derived crop of {entry['parent_evidence_id']}"
-            if entry["kind"] == "DERIVED_CROP"
-            else "Retained source, not selected"
+        status = (
+            "Selected view"
+            if selected
+            else (
+                f"Derived crop of {entry['parent_evidence_id']}"
+                if entry["kind"] == "DERIVED_CROP"
+                else "Retained source, not selected"
+            )
         )
         images.append(
             f'<figure><a href="{relative}"><img loading="lazy" src="{relative}" '
@@ -608,16 +574,14 @@ def _review_html(
         + "</td><td>"
         + escape(item["coverage"])
         + "</td><td>"
-        + escape(
-            json.dumps(item.get("conflicting_values", []), ensure_ascii=False)
-        )
+        + escape(json.dumps(item.get("conflicting_values", []), ensure_ascii=False))
         + "</td><td>"
         + (evidence_links(item["evidence_ids"]) or "—")
         + "</td></tr>"
         for item in selection["unresolved_dates"]
     )
     return (
-        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\">"
+        '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         "<title>Evidence-linked draft review</title>"
         "<style>body{font:16px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem}"
@@ -644,9 +608,7 @@ def _review_html(
             if not selection["unresolved_fields"]
             else "<table><thead><tr><th>Field</th><th>Catalog label</th><th>Catalog page</th>"
             "<th>Coverage</th><th>Review status</th><th>Unresolved reason</th>"
-            "</tr></thead><tbody>"
-            + unresolved_rows
-            + "</tbody></table>"
+            "</tr></thead><tbody>" + unresolved_rows + "</tbody></table>"
         )
         + "<h2>Unresolved date roles</h2>"
         + (
@@ -729,10 +691,7 @@ def build_adaptive_draft(
         session_id=session.metadata["session_id"],
         ladder_id=session.metadata["ladder_id"],
     )
-    if (
-        draft["form_id"] != schema["properties"]["form_id"]["const"]
-        or load_form_schema() != schema
-    ):
+    if draft["form_id"] != schema["properties"]["form_id"]["const"] or load_form_schema() != schema:
         raise ValueError("selected catalog changed during draft construction")
 
     source_records: dict[str, dict[str, Any]] = {}
@@ -754,9 +713,7 @@ def build_adaptive_draft(
             },
         )
         source_records[view["evidence_id"]] = record
-        crops_by_view[view["evidence_id"]] = [
-            _create_crop(session, record, crop) for crop in view["crops"]
-        ]
+        crops_by_view[view["evidence_id"]] = [_create_crop(session, record, crop) for crop in view["crops"]]
 
     selected, unresolved, unresolved_dates = _selection_plan(views, draft, catalog)
     serialized_draft = serialize_draft(draft)
@@ -775,11 +732,7 @@ def build_adaptive_draft(
         "selected_original_view_count": len(selected),
         "unused_original_ids": [item for item in all_original_ids if item not in selected_ids],
         "all_original_ids": all_original_ids,
-        "crop_ids": [
-            entry["evidence_id"]
-            for entry in evidence
-            if entry["kind"] == "DERIVED_CROP"
-        ],
+        "crop_ids": [entry["evidence_id"] for entry in evidence if entry["kind"] == "DERIVED_CROP"],
         "unresolved_fields": unresolved,
         "unresolved_dates": unresolved_dates,
     }

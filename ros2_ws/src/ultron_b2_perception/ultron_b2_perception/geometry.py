@@ -1,4 +1,5 @@
 """Small rigid-transform and pinhole helpers (numpy only, no ROS)."""
+
 import math
 
 import numpy as np
@@ -7,12 +8,15 @@ import numpy as np
 def quat_to_matrix(x, y, z, w):
     n = math.sqrt(x * x + y * y + z * z + w * w)
     if not math.isfinite(n) or n < 1e-9:
-        raise ValueError('invalid quaternion')
+        raise ValueError("invalid quaternion")
     x, y, z, w = x / n, y / n, z / n, w / n
-    return np.array([
-        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
 
 
 def transform(translation, quaternion):
@@ -44,17 +48,16 @@ def yaw_of(T):
 
 
 # Standard ROS optical frame (z forward, x right, y down) relative to a body frame (x forward, y left, z up).
-BODY_FROM_OPTICAL = np.array([[0.0, 0.0, 1.0, 0.0],
-                              [-1.0, 0.0, 0.0, 0.0],
-                              [0.0, -1.0, 0.0, 0.0],
-                              [0.0, 0.0, 0.0, 1.0]])
+BODY_FROM_OPTICAL = np.array(
+    [[0.0, 0.0, 1.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, -1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]]
+)
 
 
 def intrinsics(k):
     """3x3 K from a CameraInfo.k-like sequence of 9 values."""
     K = np.asarray(k, dtype=float).reshape(3, 3)
     if not np.all(np.isfinite(K)) or K[0, 0] <= 0 or K[1, 1] <= 0:
-        raise ValueError('camera intrinsics are nonfinite or not calibrated (fx/fy <= 0)')
+        raise ValueError("camera intrinsics are nonfinite or not calibrated (fx/fy <= 0)")
     return K
 
 

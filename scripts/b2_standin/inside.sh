@@ -1,6 +1,6 @@
 #!/bin/bash
 # Inside the stand-in container (network off): ros2 bag play -> relay -> pipeline over localhost,
-# with the commands of RECORD_ON_B2.md section 6c. /run holds yoloe-11l-seg.pt and mobileclip_blt.ts.
+# with the commands of docs/RECORD_ON_B2.md section 6c. /run holds yoloe-11l-seg.pt and mobileclip_blt.ts.
 source /opt/ros/humble/setup.bash
 cd /run
 export PYTHONUNBUFFERED=1 PYTHONPATH=/repo/src:$PYTHONPATH OPENAI_API_KEY=offline OPENAI_BASE_URL=http://127.0.0.1:9/v1

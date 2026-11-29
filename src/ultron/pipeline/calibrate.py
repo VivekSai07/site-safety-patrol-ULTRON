@@ -7,14 +7,15 @@ a sample of the boxes it produces. Each candidate gets the score cut that keeps 
 confirmed boxes over refuted ones, and the candidate expected to deliver the most real boxes wins.
 The result is saved as `prompts.json` in the workspace, where the survey picks it up.
 """
+
 import json
 from pathlib import Path
 
 from .catalog import DEFAULT_PROMPTS, KINDS
 
-TRIAL_SCORE = 0.15   # candidates are run at this low threshold so weak but real boxes are seen
+TRIAL_SCORE = 0.15  # candidates are run at this low threshold so weak but real boxes are seen
 MIN_THRESHOLD = 0.25
-MARGIN = 0.03        # the threshold sits this far below the weakest box it should keep
+MARGIN = 0.03  # the threshold sits this far below the weakest box it should keep
 
 
 def _spread(boxes, count):
@@ -47,7 +48,11 @@ def try_prompt(kind, prompt, frames, detector, verifier, chosen, per_prompt, ver
     boxes = [(frame, d) for frame in frames for d in detector.detect(frame) if d.kind == kind]
     judged = []
     for frame, detection in _spread(boxes, per_prompt):
-        key = (frame.name, kind, tuple(round(v / 50) for v in detection.box))  # the same region is judged once
+        key = (
+            frame.name,
+            kind,
+            tuple(round(v / 50) for v in detection.box),
+        )  # the same region is judged once
         if key not in verdicts:
             opinion = verifier.classify(frame.image, detection.box, f"{frame.name}-{kind}")
             verdicts[key] = None if opinion is None else opinion[0] == kind
@@ -57,11 +62,16 @@ def try_prompt(kind, prompt, frames, detector, verifier, chosen, per_prompt, ver
     kept = [d for _, d in boxes if threshold is not None and d.score >= threshold]
     above = [correct for score, correct in judged if threshold is not None and score >= threshold]
     precision = sum(above) / len(above) if above else 0.0
-    return {"prompt": prompt, "boxes": len(boxes), "judged": len(judged),
-            "confirmed": sum(correct for _, correct in judged), "min_score": threshold,
-            "precision": round(precision, 2),
-            # Real boxes this prompt is expected to deliver at its threshold: the number that decides.
-            "kept": round(len(kept) * precision, 1)}
+    return {
+        "prompt": prompt,
+        "boxes": len(boxes),
+        "judged": len(judged),
+        "confirmed": sum(correct for _, correct in judged),
+        "min_score": threshold,
+        "precision": round(precision, 2),
+        # Real boxes this prompt is expected to deliver at its threshold: the number that decides.
+        "kept": round(len(kept) * precision, 1),
+    }
 
 
 def calibrate(frames, detector, verifier, kinds=None, per_prompt=6, log=print):
@@ -73,15 +83,19 @@ def calibrate(frames, detector, verifier, kinds=None, per_prompt=6, log=print):
     chosen = {kind: dict(value) for kind, value in DEFAULT_PROMPTS.items()}
     verdicts, report = {}, {}
     for kind in kinds or list(KINDS):
-        tried = [try_prompt(kind, prompt, frames, detector, verifier, chosen, per_prompt, verdicts)
-                 for prompt in KINDS[kind].prompts]
+        tried = [
+            try_prompt(kind, prompt, frames, detector, verifier, chosen, per_prompt, verdicts)
+            for prompt in KINDS[kind].prompts
+        ]
         usable = [t for t in tried if t["min_score"] is not None]
         if usable:
             best = max(usable, key=lambda t: (t["kept"], t["confirmed"]))
             chosen[kind] = {"prompt": best["prompt"], "min_score": best["min_score"]}
         report[kind] = {**chosen[kind], "calibrated": bool(usable), "tried": tried}
-        log(f"{kind}: {chosen[kind]['prompt']!r} at {chosen[kind]['min_score']}"
-            + ("" if usable else " (never confirmed in these frames: default kept)"))
+        log(
+            f"{kind}: {chosen[kind]['prompt']!r} at {chosen[kind]['min_score']}"
+            + ("" if usable else " (never confirmed in these frames: default kept)")
+        )
     detector.use(chosen)
     return report
 

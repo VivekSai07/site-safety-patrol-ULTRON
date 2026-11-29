@@ -6,11 +6,12 @@ It defaults to Ollama; cloud processing requires explicitly choosing cloud or bo
 apply only to --photos, not to unrelated object-map IDs.
 Results are separate JSON/report files for a human reviewer; they are not imported into ObjectMap
 inspection evidence and never constitute a safe-to-use verdict."""
+
 import argparse
-from datetime import date
 import json
-from pathlib import Path
 import sys
+from datetime import date
+from pathlib import Path
 
 from ..protocol.vlm import VlmError
 from . import pipeline, report, score
@@ -40,6 +41,7 @@ def objectmap_ladders(root, max_photos=3, only=None):
     the best keyframe of each side (pipeline keyframe quality: score, size, sharpness), then the next best."""
     from ..pipeline.keyframes import quality
     from ..pipeline.types import Keyframe
+
     if max_photos < 1:
         raise ValueError("--max-photos must be at least one")
     root = Path(root).resolve()
@@ -47,7 +49,11 @@ def objectmap_ladders(root, max_photos=3, only=None):
     keyframes = [Keyframe(**item) for item in json.loads((root / "keyframes.json").read_text())]
     out = {}
     for item in objects:
-        if item.get("kind") != "ladder" or item.get("status") in ("REJECTED", "MOVED") or (only and item["id"] not in only):
+        if (
+            item.get("kind") != "ladder"
+            or item.get("status") in ("REJECTED", "MOVED")
+            or (only and item["id"] not in only)
+        ):
             continue
         name = item["id"]
         if not isinstance(name, str) or not name or Path(name).name != name or name in (".", ".."):
@@ -77,21 +83,33 @@ def main(argv=None):
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--photos", type=Path, help="nesseler-data/photos")
     source.add_argument("--objectmap", type=Path, help="pipeline object map folder (runs/sites/SITE/MAP-ID)")
-    parser.add_argument("--max-photos", type=int, default=3, help="--objectmap: keyframes per ladder (one model call each)")
+    parser.add_argument(
+        "--max-photos", type=int, default=3, help="--objectmap: keyframes per ladder (one model call each)"
+    )
     parser.add_argument("--dataset", type=Path, default=DATASET, help="groups + expected values JSON")
-    parser.add_argument("--backend", choices=("cloud", "ollama", "both"),
-                        help="default: ollama for --objectmap, both for --photos")
+    parser.add_argument(
+        "--backend",
+        choices=("cloud", "ollama", "both"),
+        help="default: ollama for --objectmap, both for --photos",
+    )
     parser.add_argument("--out", type=Path, default=Path("outputs/labels"))
     parser.add_argument("--only", nargs="*", help="ladder names to run (default: all)")
     parser.add_argument("--today", default=None, help="YYYY-MM (default: this month)")
     args = parser.parse_args(argv)
 
-    today = tuple(int(x) for x in args.today.split("-")) if args.today else (date.today().year, date.today().month)
+    today = (
+        tuple(int(x) for x in args.today.split("-"))
+        if args.today
+        else (date.today().year, date.today().month)
+    )
     try:
         dataset = json.loads(args.dataset.read_text()) if not args.objectmap else {}
         expected = dataset.get("expected", {})
-        plan = (objectmap_ladders(args.objectmap, args.max_photos, args.only) if args.objectmap
-                else ladders(args.photos, dataset.get("groups", {})))
+        plan = (
+            objectmap_ladders(args.objectmap, args.max_photos, args.only)
+            if args.objectmap
+            else ladders(args.photos, dataset.get("groups", {}))
+        )
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(f"labels input error: {error}", file=sys.stderr)
         return 1
@@ -103,7 +121,7 @@ def main(argv=None):
 
     results = {}
     selected_backend = args.backend or ("ollama" if args.objectmap else "both")
-    for name in (("cloud", "ollama") if selected_backend == "both" else (selected_backend,)):
+    for name in ("cloud", "ollama") if selected_backend == "both" else (selected_backend,):
         try:
             config = pipeline.backend(name, args.out / "cache" / name)
         except VlmError as error:
@@ -112,14 +130,27 @@ def main(argv=None):
         model = config["model"]
         records = []
         for ladder, paths in plan.items():
-            record = pipeline.run_ladder(ladder, paths, config["vlm"], config["max_side"], args.out / name, today,
-                                         config["box_pixels"], config["max_images"])
+            record = pipeline.run_ladder(
+                ladder,
+                paths,
+                config["vlm"],
+                config["max_side"],
+                args.out / name,
+                today,
+                config["box_pixels"],
+                config["max_images"],
+            )
             record["page1"].update(backend=name, model=model)
-            (args.out / name / f"{ladder}.json").write_text(json.dumps(record, ensure_ascii=False, indent=1, default=str))
+            (args.out / name / f"{ladder}.json").write_text(
+                json.dumps(record, ensure_ascii=False, indent=1, default=str)
+            )
             checks = score.score(record["page1"], expected.get(ladder, {}))
             hit = sum(ok for *_, ok in checks.values())
-            print(f"[{name}] {ladder:22s} {record['page1']['plakette_status']:9s} "
-                  f"{hit}/{len(checks)} checked  {record['seconds']:6.1f}s  {'; '.join(record['errors'])[:120]}", flush=True)
+            print(
+                f"[{name}] {ladder:22s} {record['page1']['plakette_status']:9s} "
+                f"{hit}/{len(checks)} checked  {record['seconds']:6.1f}s  {'; '.join(record['errors'])[:120]}",
+                flush=True,
+            )
             records.append(record)
         results[name] = {"model": model, "ladders": records}
     if not results:

@@ -4,8 +4,9 @@ Cell values: -1 unknown, 0..100 occupancy. ``free`` = 0..free_max, ``occupied`` 
 values in between are neither free nor confirmed occupied and are treated as not traversable.
 Thresholds PROPOSED (slam_toolbox writes 0 / 100 / -1).
 """
-from collections import deque
+
 import math
+from collections import deque
 
 import numpy as np
 
@@ -38,7 +39,9 @@ def polygon_mask(polygon, xs, ys):
 
 def disk_offsets(radius_cells):
     r = int(math.ceil(radius_cells))
-    return [(dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= radius_cells ** 2]
+    return [
+        (dy, dx) for dy in range(-r, r + 1) for dx in range(-r, r + 1) if dx * dx + dy * dy <= radius_cells**2
+    ]
 
 
 def dilate(mask, radius_cells):
@@ -49,15 +52,15 @@ def dilate(mask, radius_cells):
     for dy, dx in disk_offsets(radius_cells):
         ys0, ys1 = max(0, dy), min(h, h + dy)
         xs0, xs1 = max(0, dx), min(w, w + dx)
-        out[ys0:ys1, xs0:xs1] |= mask[ys0 - dy:ys1 - dy, xs0 - dx:xs1 - dx]
+        out[ys0:ys1, xs0:xs1] |= mask[ys0 - dy : ys1 - dy, xs0 - dx : xs1 - dx]
     return out
 
 
 class GridMap:
-    def __init__(self, data, resolution, origin_xy, *, free_max=25, occupied_min=65, frame_id='map'):
+    def __init__(self, data, resolution, origin_xy, *, free_max=25, occupied_min=65, frame_id="map"):
         self.data = np.asarray(data, dtype=np.int16)
         if self.data.ndim != 2:
-            raise ValueError('grid data must be 2D (height, width)')
+            raise ValueError("grid data must be 2D (height, width)")
         self.resolution = float(resolution)
         self.origin = (float(origin_xy[0]), float(origin_xy[1]))
         self.frame_id = frame_id
@@ -74,10 +77,15 @@ class GridMap:
     def from_msg(cls, msg, **kw):
         q = msg.info.origin.orientation
         if abs(q.z) > 1e-6 or abs(q.x) > 1e-6 or abs(q.y) > 1e-6:
-            raise ValueError('rotated OccupancyGrid origins are not supported')
+            raise ValueError("rotated OccupancyGrid origins are not supported")
         data = np.asarray(msg.data, dtype=np.int16).reshape(msg.info.height, msg.info.width)
-        return cls(data, msg.info.resolution, (msg.info.origin.position.x, msg.info.origin.position.y),
-                   frame_id=msg.header.frame_id or 'map', **kw)
+        return cls(
+            data,
+            msg.info.resolution,
+            (msg.info.origin.position.x, msg.info.origin.position.y),
+            frame_id=msg.header.frame_id or "map",
+            **kw,
+        )
 
     def cell(self, x, y):
         j = int(math.floor((x - self.origin[0]) / self.resolution))
@@ -90,7 +98,7 @@ class GridMap:
         return (self.origin[0] + (j + 0.5) * self.resolution, self.origin[1] + (i + 0.5) * self.resolution)
 
     def cell_area(self):
-        return self.resolution ** 2
+        return self.resolution**2
 
     def traversable(self, clearance_m):
         """Free cells whose disk of radius clearance contains only known-free cells."""

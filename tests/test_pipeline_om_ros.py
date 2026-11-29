@@ -10,15 +10,26 @@ from ultron.protocol.frames import Frame
 
 
 def item(label="ladder", box=(320, 180, 640, 540), oracle=False, score=0.8):
-    return SimpleNamespace(label=label, confidence=score, is_oracle=oracle,
-                           backend="oracle_sim" if oracle else "yolo", image_width=1280, image_height=720,
-                           bbox_x_min=box[0], bbox_y_min=box[1], bbox_x_max=box[2], bbox_y_max=box[3])
+    return SimpleNamespace(
+        label=label,
+        confidence=score,
+        is_oracle=oracle,
+        backend="oracle_sim" if oracle else "yolo",
+        image_width=1280,
+        image_height=720,
+        bbox_x_min=box[0],
+        bbox_y_min=box[1],
+        bbox_x_max=box[2],
+        bbox_y_max=box[3],
+    )
 
 
 def array(stamp, *items):
     sec = int(stamp)
-    return SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=round((stamp - sec) * 1e9))),
-                           detections=list(items))
+    return SimpleNamespace(
+        header=SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=round((stamp - sec) * 1e9))),
+        detections=list(items),
+    )
 
 
 def frame(stamp):
@@ -27,8 +38,11 @@ def frame(stamp):
 
 def ready_detector(*, oracle_backend=False, **kwargs):
     detector = OmRosDetector(**kwargs)
-    status = ("AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"
-              if oracle_backend else "AVAILABLE backend=yolo")
+    status = (
+        "AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"
+        if oracle_backend
+        else "AVAILABLE backend=yolo"
+    )
     detector.accept_status(SimpleNamespace(data=status))
     return detector
 
@@ -39,7 +53,11 @@ class OmRosDetectorTest(unittest.TestCase):
         detector.accept(array(1.0))
         with self.assertRaises(RuntimeError):
             detector.detect(frame(1.0))
-        detector.accept_status(SimpleNamespace(data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"))
+        detector.accept_status(
+            SimpleNamespace(
+                data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"
+            )
+        )
         detector.accept(array(2.0))
         with self.assertRaises(RuntimeError):
             detector.detect(frame(2.0))
@@ -56,7 +74,11 @@ class OmRosDetectorTest(unittest.TestCase):
 
     def test_sim_oracle_empty_requires_explicit_opt_in_and_matching_status(self):
         detector = OmRosDetector(wait=0, oracle=True)
-        detector.accept_status(SimpleNamespace(data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"))
+        detector.accept_status(
+            SimpleNamespace(
+                data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"
+            )
+        )
         detector.accept(array(1.0))
         self.assertEqual(detector.detect(frame(1.0)), [])
         detector.accept_status(SimpleNamespace(data="AVAILABLE backend=yolo"))
@@ -97,8 +119,12 @@ class OmRosDetectorTest(unittest.TestCase):
         self.assertEqual(detector.detect(frame(2.0)), [])
 
     def test_invalid_boxes_and_scores_are_dropped(self):
-        for box, score in (((0, 0, float("inf"), 500), 0.8), ((0, 0, 500, 500), float("nan")),
-                           ((0, 0, 500, 500), 1.1), ((0, 0, 500, 500), -0.1)):
+        for box, score in (
+            ((0, 0, float("inf"), 500), 0.8),
+            ((0, 0, 500, 500), float("nan")),
+            ((0, 0, 500, 500), 1.1),
+            ((0, 0, 500, 500), -0.1),
+        ):
             with self.subTest(box=box, score=score):
                 self.assertIsNone(to_detection(item(box=box, score=score)))
 
@@ -145,12 +171,15 @@ class OmRosDetectorTest(unittest.TestCase):
 
     def test_bad_configuration_and_live_oracle_are_rejected(self):
         from ultron.pipeline.om_ros import build
+
         for settings in ({"keep": 0}, {"wait": -1}, {"tolerance": float("nan")}, {"min_score": 2}):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 OmRosDetector(**settings)
         with patch("ultron.pipeline.om_ros.subscribe"):
-            for option in ("/ultron/live/perception/ladder_detections,oracle=1",
-                           "/ultron/sim/perception/ladder_detections,typo=1"):
+            for option in (
+                "/ultron/live/perception/ladder_detections,oracle=1",
+                "/ultron/sim/perception/ladder_detections,typo=1",
+            ):
                 with self.subTest(option=option), self.assertRaises(ValueError):
                     build(option)
 
@@ -202,15 +231,19 @@ class OmRosGraphTest(unittest.TestCase):
         from sensor_msgs.msg import Image
         from std_msgs.msg import String
         from ultron_b2_interfaces.msg import LadderDetectionArray
+
         from ultron.pipeline.om_ros import subscribe
         from ultron.protocol.sources import ros2
 
         rclpy.init()
         publisher = rclpy.create_node("om_ros_source_test_publisher")
         images = publisher.create_publisher(Image, "/ultron/sim/source_image", qos_profile_sensor_data)
-        arrays = publisher.create_publisher(LadderDetectionArray, "/ultron/sim/perception/ladder_detections", 10)
-        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        arrays = publisher.create_publisher(
+            LadderDetectionArray, "/ultron/sim/perception/ladder_detections", 10
+        )
+        qos = QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
+        )
         status = publisher.create_publisher(String, "/ultron/sim/perception/ladder_detector/status", qos)
         status.publish(String(data="AVAILABLE backend=yolo"))
         detector = OmRosDetector(wait=0.5)
@@ -246,15 +279,23 @@ class OmRosGraphTest(unittest.TestCase):
         from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
         from std_msgs.msg import String
         from ultron_b2_interfaces.msg import LadderDetection, LadderDetectionArray
+
         from ultron.pipeline.om_ros import subscribe
 
         rclpy.init()
         publisher = rclpy.create_node("om_ros_test_publisher")
-        qos = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        qos = QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
+        )
         status = publisher.create_publisher(String, "/ultron/sim/perception/ladder_detector/status", qos)
-        arrays = publisher.create_publisher(LadderDetectionArray, "/ultron/sim/perception/ladder_detections", 10)
-        status.publish(String(data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"))
+        arrays = publisher.create_publisher(
+            LadderDetectionArray, "/ultron/sim/perception/ladder_detections", 10
+        )
+        status.publish(
+            String(
+                data="AVAILABLE backend=oracle_sim ORACLE (simulation ground truth, not learned perception)"
+            )
+        )
         strict, simulation = OmRosDetector(wait=0.2), OmRosDetector(wait=0.2, oracle=True)
         nodes = [subscribe(d, "/ultron/sim/perception/ladder_detections") for d in (strict, simulation)]
 
@@ -282,8 +323,10 @@ class OmRosGraphTest(unittest.TestCase):
             wait_until(lambda: stamp in strict.stamps and stamp in simulation.stamps)
 
         try:
-            wait_until(lambda: strict.backend == simulation.backend == "oracle_sim" and
-                       arrays.get_subscription_count() == 2)
+            wait_until(
+                lambda: strict.backend == simulation.backend == "oracle_sim"
+                and arrays.get_subscription_count() == 2
+            )
             send(1)
             with self.assertRaises(RuntimeError):
                 strict.detect(frame(1.0))
@@ -301,20 +344,33 @@ class OmRosGraphTest(unittest.TestCase):
             send(5, "yolo")
             self.assertEqual(strict.detect(frame(5.0))[0].kind, "ladder")
             other = rclpy.create_node("om_ros_test_other_publisher")
-            other_status = other.create_publisher(String, "/ultron/sim/perception/ladder_detector/status", qos)
+            other_status = other.create_publisher(  # noqa: F841
+                String, "/ultron/sim/perception/ladder_detector/status", qos
+            )
             try:
-                wait_until(lambda: len(nodes[0].get_publishers_info_by_topic(
-                    "/ultron/sim/perception/ladder_detector/status")) == 2)
+                wait_until(
+                    lambda: len(
+                        nodes[0].get_publishers_info_by_topic("/ultron/sim/perception/ladder_detector/status")
+                    )
+                    == 2
+                )
                 with self.assertRaises(RuntimeError):
                     strict.detect(frame(2.0))
             finally:
                 other.destroy_node()
-            wait_until(lambda: len(nodes[0].get_publishers_info_by_topic(
-                "/ultron/sim/perception/ladder_detector/status")) == 1)
+            wait_until(
+                lambda: len(
+                    nodes[0].get_publishers_info_by_topic("/ultron/sim/perception/ladder_detector/status")
+                )
+                == 1
+            )
             old_gid = strict.status_gid
             publisher.destroy_publisher(status)
-            wait_until(lambda: not nodes[0].get_publishers_info_by_topic(
-                "/ultron/sim/perception/ladder_detector/status"))
+            wait_until(
+                lambda: not nodes[0].get_publishers_info_by_topic(
+                    "/ultron/sim/perception/ladder_detector/status"
+                )
+            )
             with self.assertRaises(RuntimeError):
                 strict.detect(frame(5.0))
             status = publisher.create_publisher(String, "/ultron/sim/perception/ladder_detector/status", qos)

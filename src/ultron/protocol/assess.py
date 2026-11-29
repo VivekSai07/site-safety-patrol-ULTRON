@@ -3,6 +3,7 @@
 Pure rules, no I/O. The model proposes per-criterion observations; the verdict in
 section 8 is derived here, deterministically, so it can be explained and tested.
 """
+
 from datetime import date
 
 from . import form
@@ -12,7 +13,9 @@ MIN_COVERAGE = 0.8  # share of visual criteria that must be seen before "nothing
 FLAG_OVERDUE = "pruefung_ueberfaellig"
 FLAG_NO_STICKER = "pruefplakette_nicht_lesbar"
 FLAG_LABEL_CONFLICT = "etikett_widerspruch"  # label reader and form reader read different values (both kept)
-FLAG_LABEL_UNCONFIRMED = "etikett_unbestaetigt"  # label read from a photo of unknown or too coarse detail: not used
+FLAG_LABEL_UNCONFIRMED = (
+    "etikett_unbestaetigt"  # label read from a photo of unknown or too coarse detail: not used
+)
 FLAG_LABELS = {
     FLAG_OVERDUE: "Prüfung überfällig",
     FLAG_NO_STICKER: "Prüfplakette fehlt oder nicht lesbar",
@@ -33,7 +36,9 @@ def clean_box(box):
 
 
 def _photo_index(value, photo_count):
-    return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < photo_count else None
+    return (
+        value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < photo_count else None
+    )
 
 
 def _resolved(details, photo, needed):
@@ -43,11 +48,21 @@ def _resolved(details, photo, needed):
 
 def _criterion(criterion, reading, ladder_type, material, photo_count, details=None):
     if not form.applies(criterion, ladder_type, material):
-        return {"status": form.NOT_APPLICABLE, "severity": "none", "remark": "", "confidence": 1.0,
-                "suspected": False, "photo": None, "box": None}
+        return {
+            "status": form.NOT_APPLICABLE,
+            "severity": "none",
+            "remark": "",
+            "confidence": 1.0,
+            "suspected": False,
+            "photo": None,
+            "box": None,
+        }
     reading = reading or {}
-    status = reading.get("status") if reading.get("status") in (
-        form.OK, form.DEFECT, form.NOT_VISIBLE, form.NOT_APPLICABLE) else form.NOT_VISIBLE
+    status = (
+        reading.get("status")
+        if reading.get("status") in (form.OK, form.DEFECT, form.NOT_VISIBLE, form.NOT_APPLICABLE)
+        else form.NOT_VISIBLE
+    )
     severity = reading.get("severity") if reading.get("severity") in ("minor", "critical") else "minor"
     remark = str(reading.get("remark") or "").strip()
     try:
@@ -70,21 +85,38 @@ def _criterion(criterion, reading, ladder_type, material, photo_count, details=N
     if status in (form.OK, form.NOT_VISIBLE) and criterion.mode == form.HANDS_ON:
         # Looking intact is not the same as working: a person has to operate it.
         status = form.HUMAN_CHECK
-    return {"status": status, "severity": severity if status == form.DEFECT else "none", "remark": remark,
-            "confidence": round(confidence, 2), "suspected": suspected, "photo": photo,
-            "box": clean_box(reading.get("box")) if photo is not None else None}
+    return {
+        "status": status,
+        "severity": severity if status == form.DEFECT else "none",
+        "remark": remark,
+        "confidence": round(confidence, 2),
+        "suspected": suspected,
+        "photo": photo,
+        "box": clean_box(reading.get("box")) if photo is not None else None,
+    }
 
 
 def _next_inspection(sticker, photo_count, today, details=None):
     sticker = sticker or {}
     month, year = sticker.get("next_month"), sticker.get("next_year")
     photo = _photo_index(sticker.get("image"), photo_count)
-    readable = (bool(sticker.get("present")) and isinstance(year, int) and 2000 <= year <= 2100
-                and (month is None or (isinstance(month, int) and 1 <= month <= 12))
-                and photo is not None and _resolved(details, photo, form.READING))
-    result = {"present": bool(sticker.get("present")), "month": month if readable else None,
-              "year": year if readable else None, "text": sticker.get("text"), "photo": photo,
-              "box": clean_box(sticker.get("box")) if photo is not None else None, "overdue": None}
+    readable = (
+        bool(sticker.get("present"))
+        and isinstance(year, int)
+        and 2000 <= year <= 2100
+        and (month is None or (isinstance(month, int) and 1 <= month <= 12))
+        and photo is not None
+        and _resolved(details, photo, form.READING)
+    )
+    result = {
+        "present": bool(sticker.get("present")),
+        "month": month if readable else None,
+        "year": year if readable else None,
+        "text": sticker.get("text"),
+        "photo": photo,
+        "box": clean_box(sticker.get("box")) if photo is not None else None,
+        "overdue": None,
+    }
     if readable:
         # Without a month the sticker is valid to the end of its year.
         result["overdue"] = (year, month or 12) < (today.year, today.month)
@@ -105,8 +137,10 @@ def assess(answer, photo_count, today=None, details=None):
     for reading in answer.get("criteria") or []:
         if isinstance(reading, dict) and reading.get("id") in form.BY_ID:
             readings.setdefault(reading["id"], reading)
-    criteria = {c.id: _criterion(c, readings.get(c.id), ladder_type, material, photo_count, details)
-                for c in form.CRITERIA}
+    criteria = {
+        c.id: _criterion(c, readings.get(c.id), ladder_type, material, photo_count, details)
+        for c in form.CRITERIA
+    }
     # Text can only be read off a close-up of the label; without one, whatever the model
     # "read" is discarded. The ladder's type and material are judged from its shape and kept.
     label_readable = details is None or any(d is None or d >= form.READING for d in details)
@@ -126,8 +160,11 @@ def assess(answer, photo_count, today=None, details=None):
     elif next_inspection["overdue"] is None:
         flags.append(FLAG_NO_STICKER)
 
-    visual = [c.id for c in form.CRITERIA
-              if c.mode == form.VISUAL and criteria[c.id]["status"] != form.NOT_APPLICABLE]
+    visual = [
+        c.id
+        for c in form.CRITERIA
+        if c.mode == form.VISUAL and criteria[c.id]["status"] != form.NOT_APPLICABLE
+    ]
     seen = [i for i in visual if criteria[i]["status"] in (form.OK, form.DEFECT)]
     return {
         "criteria": criteria,
@@ -142,11 +179,17 @@ def assess(answer, photo_count, today=None, details=None):
         "next_inspection": next_inspection,
         "remarks": str(answer.get("summary") or "").strip(),
         "master": {
-            "aufstiegsart": ladder_type, "werkstoff": material,
-            "anzahl_sprossen": ladder.get("anzahl_sprossen") if (
-                isinstance(ladder.get("anzahl_sprossen"), int) and label_readable) else None,
-            **{key: (str(ladder[key]).strip() or None) if ladder.get(key) is not None and label_readable else None
-               for key in ("leiterlaenge", "hersteller", "artikel_typ_nummer", "inventar_nummer")},
+            "aufstiegsart": ladder_type,
+            "werkstoff": material,
+            "anzahl_sprossen": ladder.get("anzahl_sprossen")
+            if (isinstance(ladder.get("anzahl_sprossen"), int) and label_readable)
+            else None,
+            **{
+                key: (str(ladder[key]).strip() or None)
+                if ladder.get(key) is not None and label_readable
+                else None
+                for key in ("leiterlaenge", "hersteller", "artikel_typ_nummer", "inventar_nummer")
+            },
         },
     }
 

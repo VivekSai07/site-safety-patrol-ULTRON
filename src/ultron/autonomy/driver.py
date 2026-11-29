@@ -5,8 +5,9 @@ clamps speed and acceleration, stops immediately when commands go stale, and ref
 step whose footprint would intersect the scene (the base stops and the event is counted).
 True motion follows the clamped command exactly; odometry error is added separately.
 """
-from dataclasses import dataclass
+
 import math
+from dataclasses import dataclass
 
 
 @dataclass
@@ -18,7 +19,7 @@ class DriverState:
     wz: float = 0.0
     collisions: int = 0
     timeouts: int = 0
-    last_event: str = 'IDLE'
+    last_event: str = "IDLE"
 
 
 def _approach(current, target, max_delta):
@@ -31,15 +32,15 @@ class KinematicDriver:
         self.is_free = is_free
         self.state = DriverState(*map(float, start))
         if not is_free(self.state.x, self.state.y):
-            raise ValueError(f'Start pose {start} collides with the scene')
+            raise ValueError(f"Start pose {start} collides with the scene")
         self.command = (0.0, 0.0)
         self.command_time = None
-        self.route = []          # list of (vx, wz, duration) segments
+        self.route = []  # list of (vx, wz, duration) segments
         self.route_left = 0.0
 
     def set_command(self, vx, wz, now):
         if not all(math.isfinite(v) for v in (vx, wz, now)):
-            raise ValueError('Nonfinite command')
+            raise ValueError("Nonfinite command")
         self.command = (float(vx), float(wz))
         self.command_time = float(now)
 
@@ -51,11 +52,11 @@ class KinematicDriver:
     def teleport(self, x, y, yaw):
         """Move the TRUE pose instantly (simulation test hook; odometry is not told)."""
         if not self.is_free(x, y):
-            raise ValueError(f'Teleport target ({x}, {y}) collides with the scene')
+            raise ValueError(f"Teleport target ({x}, {y}) collides with the scene")
         self.route = []
         self.state.x, self.state.y, self.state.yaw = float(x), float(y), float(yaw)
         self.state.vx = self.state.wz = 0.0
-        self.state.last_event = 'TELEPORT'
+        self.state.last_event = "TELEPORT"
 
     @property
     def route_active(self):
@@ -69,14 +70,14 @@ class KinematicDriver:
                 self.route.pop(0)
                 if self.route:
                     self.route_left += self.route[0][2]
-            return vx, wz, 'ROUTE'
+            return vx, wz, "ROUTE"
         if self.command_time is None:
-            return 0.0, 0.0, 'IDLE'
-        if now - self.command_time > self.p['command_timeout_s']:
-            if self.state.last_event != 'COMMAND_TIMEOUT':
+            return 0.0, 0.0, "IDLE"
+        if now - self.command_time > self.p["command_timeout_s"]:
+            if self.state.last_event != "COMMAND_TIMEOUT":
                 self.state.timeouts += 1
-            return None, None, 'COMMAND_TIMEOUT'
-        return (*self.command, 'COMMAND')
+            return None, None, "COMMAND_TIMEOUT"
+        return (*self.command, "COMMAND")
 
     def step(self, now, dt):
         s = self.state
@@ -85,19 +86,19 @@ class KinematicDriver:
             s.vx = s.wz = 0.0  # stale commands stop the base immediately
             s.last_event = source
             return s
-        vx_t = max(-self.p['max_linear_m_s'], min(self.p['max_linear_m_s'], vx_t))
-        wz_t = max(-self.p['max_angular_rad_s'], min(self.p['max_angular_rad_s'], wz_t))
-        if source == 'ROUTE':
+        vx_t = max(-self.p["max_linear_m_s"], min(self.p["max_linear_m_s"], vx_t))
+        wz_t = max(-self.p["max_angular_rad_s"], min(self.p["max_angular_rad_s"], wz_t))
+        if source == "ROUTE":
             vx, wz = vx_t, wz_t  # route profiles are already acceleration-limited
         else:
-            vx = _approach(s.vx, vx_t, self.p['max_linear_accel_m_s2'] * dt)
-            wz = _approach(s.wz, wz_t, self.p['max_angular_accel_rad_s2'] * dt)
+            vx = _approach(s.vx, vx_t, self.p["max_linear_accel_m_s2"] * dt)
+            wz = _approach(s.wz, wz_t, self.p["max_angular_accel_rad_s2"] * dt)
         mid = s.yaw + 0.5 * wz * dt
         x, y = s.x + vx * math.cos(mid) * dt, s.y + vx * math.sin(mid) * dt
         if (x, y) != (s.x, s.y) and not self.is_free(x, y):
             s.vx = s.wz = 0.0
             s.collisions += 1
-            s.last_event = 'COLLISION_STOP'
+            s.last_event = "COLLISION_STOP"
             self.route = []
             return s
         s.x, s.y = x, y
@@ -114,6 +115,7 @@ def route_segments(start, waypoints, final_yaw):
     are deterministic. The segment velocities reproduce the profile's poses exactly.
     """
     from ..motion import motion_samples
+
     segments = []
     previous = tuple(map(float, start))
     for pose, command in motion_samples(start, waypoints, final_yaw):

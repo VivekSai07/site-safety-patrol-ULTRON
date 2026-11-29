@@ -8,10 +8,11 @@ simulation, so its occlusion in the lidar frame is constant and computed once.
 Intensity is a constant placeholder (no reflectivity model). The whole sweep is cast
 from one pose; per-point ``time`` offsets are recorded for later motion-distortion work.
 """
-from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+
 import math
 import os
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -24,24 +25,27 @@ def multi_ray(mujoco, model, data, origin, directions, geomgroup, geom, dist, cu
     try:
         mujoco.mj_multiRay(model, data, origin, directions, geomgroup, 1, -1, geom, dist, len(geom), cutoff)
     except TypeError:
-        mujoco.mj_multiRay(model, data, origin, directions, geomgroup, 1, -1, geom, dist, None, len(geom), cutoff)
+        mujoco.mj_multiRay(
+            model, data, origin, directions, geomgroup, 1, -1, geom, dist, None, len(geom), cutoff
+        )
+
 
 TIME_SLICES = 10  # sweep divided into 36-degree slices; each can be cast from its own pose
 
 
 @dataclass
 class LidarScan:
-    stamp: float                 # simulation time at the end of the sweep (s)
-    points: np.ndarray           # (N, 3) float32, lidar_link frame, metres
-    ring: np.ndarray             # (N,) uint16 channel index (0 = lowest beam)
-    time: np.ndarray             # (N,) float32 offset from sweep start (s)
-    intensity: np.ndarray        # (N,) float32 placeholder
+    stamp: float  # simulation time at the end of the sweep (s)
+    points: np.ndarray  # (N, 3) float32, lidar_link frame, metres
+    ring: np.ndarray  # (N,) uint16 channel index (0 = lowest beam)
+    time: np.ndarray  # (N,) float32 offset from sweep start (s)
+    intensity: np.ndarray  # (N,) float32 placeholder
     rays_total: int
     self_filtered: int
     dropped: int
     no_return: int
-    blind_columns: np.ndarray    # (columns,) bool: azimuth columns mostly blocked by the robot
-    azimuth_deg: np.ndarray      # (columns,) column azimuths in lidar frame
+    blind_columns: np.ndarray  # (columns,) bool: azimuth columns mostly blocked by the robot
+    azimuth_deg: np.ndarray  # (columns,) column azimuths in lidar frame
     # EVALUATION ONLY: true hit geom per returned point. Never pass to an estimator.
     eval_geom_id: np.ndarray
 
@@ -67,11 +71,21 @@ def rotate(points, R, out=None):
 
 
 def _rotation_rpy(roll, pitch, yaw):
-    cr, sr, cp, sp, cy, sy = (math.cos(roll), math.sin(roll), math.cos(pitch),
-                              math.sin(pitch), math.cos(yaw), math.sin(yaw))
-    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-                     [-sp, cp * sr, cp * cr]])
+    cr, sr, cp, sp, cy, sy = (
+        math.cos(roll),
+        math.sin(roll),
+        math.cos(pitch),
+        math.sin(pitch),
+        math.cos(yaw),
+        math.sin(yaw),
+    )
+    return np.array(
+        [
+            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr],
+        ]
+    )
 
 
 class SimLidar:
@@ -84,17 +98,18 @@ class SimLidar:
         self.azimuth_deg = np.arange(columns) * profile.horizontal_resolution_deg - 180.0
         azimuth = np.radians(self.azimuth_deg)
         # Column-major order (index = column * channels + ring): contiguous blocks are time slices.
-        az, el = np.meshgrid(azimuth, elevation, indexing='ij')   # (columns, channels)
-        self.directions = np.stack((np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)),
-                                   axis=-1).reshape(-1, 3)        # lidar frame, unit vectors
+        az, el = np.meshgrid(azimuth, elevation, indexing="ij")  # (columns, channels)
+        self.directions = np.stack(
+            (np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)), axis=-1
+        ).reshape(-1, 3)  # lidar frame, unit vectors
         self.ring = np.tile(np.arange(profile.channels, dtype=np.uint16), columns)
         self.column = np.repeat(np.arange(columns), profile.channels)
         self.period = 1.0 / profile.scan_rate_hz
         self.time = (self.column / columns * self.period).astype(np.float32)
         self.mount_R = _rotation_rpy(*profile.mount_rpy_rad)
         self.mount_t = np.asarray(profile.mount_xyz_m, dtype=float)
-        self.crop_min = np.asarray(self_filter['min_xyz_m'], dtype=float)
-        self.crop_max = np.asarray(self_filter['max_xyz_m'], dtype=float)
+        self.crop_min = np.asarray(self_filter["min_xyz_m"], dtype=float)
+        self.crop_max = np.asarray(self_filter["max_xyz_m"], dtype=float)
         # Batch cast: scene only (not the lidar housing, not the robot).
         self.geomgroup = np.ones(6, dtype=np.uint8)
         self.geomgroup[LIDAR_HOUSING_GROUP] = 0
@@ -112,9 +127,18 @@ class SimLidar:
         slices = min(TIME_SLICES, columns)
         bounds = (np.linspace(0, columns, slices + 1).astype(int)) * profile.channels
         self._world_dirs = np.empty((n, 3), dtype=np.float64)
-        self._chunks = [(float(self.time[a:b].mean()), self.directions[a:b], self._world_dirs[a:b],
-                         self._world_dirs[a:b].reshape(-1), self._geomid[a:b], self._dist[a:b])
-                        for a, b in zip(bounds[:-1], bounds[1:]) if b > a]
+        self._chunks = [
+            (
+                float(self.time[a:b].mean()),
+                self.directions[a:b],
+                self._world_dirs[a:b],
+                self._world_dirs[a:b].reshape(-1),
+                self._geomid[a:b],
+                self._dist[a:b],
+            )
+            for a, b in zip(bounds[:-1], bounds[1:])
+            if b > a
+        ]
         workers = max(1, min(threads, len(self._chunks)))
         self._groups = [self._chunks[i::workers] for i in range(workers)]
         self._datas = [sim.mujoco.MjData(sim.model) for _ in range(workers)]
@@ -172,8 +196,17 @@ class SimLidar:
             for t_mid, local, world, flat, geom, dist in group:
                 origin, R_world = fixed if pose_at is None else self._lidar_pose(pose_at(t_mid))
                 rotate(local, R_world, out=world)
-                multi_ray(mujoco, model, worker_data, origin, flat, self.geomgroup, geom, dist,
-                          self.profile.range_max_m)
+                multi_ray(
+                    mujoco,
+                    model,
+                    worker_data,
+                    origin,
+                    flat,
+                    self.geomgroup,
+                    geom,
+                    dist,
+                    self.profile.range_max_m,
+                )
 
         if self._pool is None:
             cast(self._groups[0], self._datas[0])
@@ -201,11 +234,20 @@ class SimLidar:
         dropped = int((keep & dropout).sum())
         keep &= ~dropout
         points = (self.directions[keep] * noisy[keep, None]).astype(np.float32)
-        return LidarScan(stamp=float(stamp), points=points, ring=self.ring[keep],
-                         time=self.time[keep], intensity=np.full(len(points), 100.0, np.float32),
-                         rays_total=self.rays, self_filtered=int(inside.sum()), dropped=dropped,
-                         no_return=no_return, blind_columns=blocked, azimuth_deg=self.azimuth_deg,
-                         eval_geom_id=geom[keep])
+        return LidarScan(
+            stamp=float(stamp),
+            points=points,
+            ring=self.ring[keep],
+            time=self.time[keep],
+            intensity=np.full(len(points), 100.0, np.float32),
+            rays_total=self.rays,
+            self_filtered=int(inside.sum()),
+            dropped=dropped,
+            no_return=no_return,
+            blind_columns=blocked,
+            azimuth_deg=self.azimuth_deg,
+            eval_geom_id=geom[keep],
+        )
 
     def close(self):
         if self._pool is not None:
@@ -221,9 +263,10 @@ class SimLidar:
 def topdown_png(scan_world, objects, pose, path, bounds=(-0.5, -0.5, 12.5, 10.5), scale=60):
     """Top-down review image: true object footprints (grey) and scan points coloured by height."""
     from PIL import Image, ImageDraw
+
     x0, y0, x1, y1 = bounds
     width, height = int((x1 - x0) * scale), int((y1 - y0) * scale)
-    image = Image.new('RGB', (width, height), (250, 250, 250))
+    image = Image.new("RGB", (width, height), (250, 250, 250))
     draw = ImageDraw.Draw(image)
     to_px = lambda x, y: ((x - x0) * scale, (y1 - y) * scale)
     for obj in objects:

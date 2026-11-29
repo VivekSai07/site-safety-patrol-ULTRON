@@ -45,3 +45,5 @@ outputs/
 ros2_ws/sim_*_2026*/
 # Recorded B2 rosbags and their downloads stay local (gigabytes)
 /rosbags/
+
+site/

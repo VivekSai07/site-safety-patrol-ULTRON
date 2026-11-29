@@ -7,8 +7,9 @@ has less room to make things up. The guidance text comes from the shared prompt 
 on what each criterion means. Output has the same shape as `OpenAIVlm.inspect`, so `assess`
 and its rules apply unchanged.
 """
-from functools import lru_cache
+
 import json
+from functools import lru_cache
 from pathlib import Path
 
 from . import form
@@ -16,8 +17,13 @@ from .crops import Crop, job_images, source_detail, to_photo
 from .vlm import NULLABLE_BOX, NULLABLE_INT, NULLABLE_STRING, VlmError, _object
 
 RUBRIC = Path(__file__).resolve().parent.parent / "assets" / "inspection_v1" / "rubric.json"
-STATUS = {"OK": form.OK, "DEFECT": form.DEFECT, "UNKNOWN": form.NOT_VISIBLE,
-          "NOT_CHECKED": form.NOT_VISIBLE, "N_A": form.NOT_APPLICABLE}
+STATUS = {
+    "OK": form.OK,
+    "DEFECT": form.DEFECT,
+    "UNKNOWN": form.NOT_VISIBLE,
+    "NOT_CHECKED": form.NOT_VISIBLE,
+    "N_A": form.NOT_APPLICABLE,
+}
 
 SECTION_PROMPT = """You are a careful visual inspector filling ONE section of the German ladder checklist
 "Kontrollblatt / Checkliste zur Überprüfung von Leitern und Tritten" (BGI 694) for ONE ladder.
@@ -66,14 +72,27 @@ On a round sticker the year is printed in the middle and the due month is the on
 NO_LABEL_TASK = """No photo is close enough to read a label: return null for anzahl_sprossen, leiterlaenge, hersteller,
 artikel_typ_nummer and inventar_nummer, and plakette with present false and nulls."""
 
-IDENTITY_SCHEMA = _object({
-    "aufstiegsart": {"type": ["string", "null"], "enum": list(form.LADDER_TYPES) + [None]},
-    "werkstoff": {"type": ["string", "null"], "enum": list(form.MATERIALS) + [None]},
-    "anzahl_sprossen": NULLABLE_INT, "leiterlaenge": NULLABLE_STRING, "hersteller": NULLABLE_STRING,
-    "artikel_typ_nummer": NULLABLE_STRING, "inventar_nummer": NULLABLE_STRING,
-    "plakette": _object({"present": {"type": "boolean"}, "next_month": NULLABLE_INT, "next_year": NULLABLE_INT,
-                         "text": NULLABLE_STRING, "image": NULLABLE_INT, "box": NULLABLE_BOX}),
-})
+IDENTITY_SCHEMA = _object(
+    {
+        "aufstiegsart": {"type": ["string", "null"], "enum": list(form.LADDER_TYPES) + [None]},
+        "werkstoff": {"type": ["string", "null"], "enum": list(form.MATERIALS) + [None]},
+        "anzahl_sprossen": NULLABLE_INT,
+        "leiterlaenge": NULLABLE_STRING,
+        "hersteller": NULLABLE_STRING,
+        "artikel_typ_nummer": NULLABLE_STRING,
+        "inventar_nummer": NULLABLE_STRING,
+        "plakette": _object(
+            {
+                "present": {"type": "boolean"},
+                "next_month": NULLABLE_INT,
+                "next_year": NULLABLE_INT,
+                "text": NULLABLE_STRING,
+                "image": NULLABLE_INT,
+                "box": NULLABLE_BOX,
+            }
+        ),
+    }
+)
 
 
 @lru_cache(maxsize=1)
@@ -92,47 +111,65 @@ def sections():
 
 
 # Parts (`pipeline/parts.py` names) whose crops each section is shown; the label crops go to section 7.
-SECTION_PARTS = {"1": ("middle", "lower", "upper", "top", "lying"), "2": ("middle", "lower", "upper", "top", "lying"),
-                 "3": ("lower", "middle"), "4": ("middle", "upper", "top", "lower"), "5": ("feet", "lying", "lower"),
-                 "6": ("feet", "lower", "lying"), "7": ("label", "middle", "lying")}
+SECTION_PARTS = {
+    "1": ("middle", "lower", "upper", "top", "lying"),
+    "2": ("middle", "lower", "upper", "top", "lying"),
+    "3": ("lower", "middle"),
+    "4": ("middle", "upper", "top", "lower"),
+    "5": ("feet", "lying", "lower"),
+    "6": ("feet", "lower", "lying"),
+    "7": ("label", "middle", "lying"),
+}
 PART_NAMES = ("feet", "lower", "middle", "upper", "top", "lying", "label")
 # What to describe before judging, per section: concrete, checkable looks rather than "any damage?".
 SECTION_LOOK = {
     "1": "follow each rail from one end to the other: does it run in one straight line, or does it change direction "
-         "(kink, bow, twist)? Any dark gap or split across a rail?",
+    "(kink, bow, twist)? Any dark gap or split across a rail?",
     "2": "count the rungs or steps you see and the gaps between them: is any gap twice as wide as the others (a rung "
-         "missing)? Is any rung bent, tilted or off its joint at a rail?",
+    "missing)? Is any rung bent, tilted or off its joint at a rail?",
     "3": "between the front and back legs: is there a spreader strap or bar, attached at both ends, taut? Or none, "
-         "or hanging from one leg?",
+    "or hanging from one leg?",
     "4": "hinges, rivets, brackets and the top cap: present, attached, any rust (orange-brown) or broken piece? "
-         "Only these fittings: marks on the rails or rungs belong to sections 1 and 2.",
+    "Only these fittings: marks on the rails or rungs belong to sections 1 and 2.",
     "5": "each rail end on the floor: does it end in a foot cap (a separate dark end piece), or in bare metal? Is a "
-         "cap split or worn down?",
+    "cap split or worn down?",
     "6": "any accessory (rail extension, foot widener, wall stand-off): present and attached? Or none fitted?",
     "7": "a label, pictogram strip or sticker on the rails: where, and is it legible? Text too small or too far "
-         "away to read is UNKNOWN, not a DEFECT: DEFECT only for a label or pictogram missing, torn or worn off.",
+    "away to read is UNKNOWN, not a DEFECT: DEFECT only for a label or pictogram missing, torn or worn off.",
 }
-MAX_IMAGES = 5   # per call: the overview and four crops (a small local model loses track beyond that)
+MAX_IMAGES = 5  # per call: the overview and four crops (a small local model loses track beyond that)
 
 
 def _schema(keys):
-    return _object({
-        "observations": {"type": "array", "items": _object({"image": {"type": "integer"}, "shows": {"type": "string"}})},
-        "criteria": {"type": "array", "items": _object({
-            "key": {"type": "string", "enum": keys},
-            "state": {"type": "string", "enum": list(STATUS)},
-            "severity": {"type": "string", "enum": ["none", "minor", "critical"]},
-            "seen": {"type": "string"},
-            "reason": {"type": "string"},
-            "image": NULLABLE_INT, "box": NULLABLE_BOX,
-            "confidence": {"type": "number"},
-        })},
-        "missing_parts": {"type": "array", "items": {"type": "string", "enum": list(PART_NAMES)}},
-    })
+    return _object(
+        {
+            "observations": {
+                "type": "array",
+                "items": _object({"image": {"type": "integer"}, "shows": {"type": "string"}}),
+            },
+            "criteria": {
+                "type": "array",
+                "items": _object(
+                    {
+                        "key": {"type": "string", "enum": keys},
+                        "state": {"type": "string", "enum": list(STATUS)},
+                        "severity": {"type": "string", "enum": ["none", "minor", "critical"]},
+                        "seen": {"type": "string"},
+                        "reason": {"type": "string"},
+                        "image": NULLABLE_INT,
+                        "box": NULLABLE_BOX,
+                        "confidence": {"type": "number"},
+                    }
+                ),
+            },
+            "missing_parts": {"type": "array", "items": {"type": "string", "enum": list(PART_NAMES)}},
+        }
+    )
 
 
 def _merge(page1, ladder, plakette, trusted=True):
     from ..labels.inline import merge  # lazy: protocol does not depend on the labels package at import
+
     return merge(page1, ladder, plakette, trusted)
 
 
@@ -146,12 +183,25 @@ def label_crops(labels, frames, details, focal_px):
             continue
         image = frames[photo].image
         width, height = image.size
-        pixels = (int(box[0] * width / 1000), int(box[1] * height / 1000), int(box[2] * width / 1000) + 1,
-                  int(box[3] * height / 1000) + 1)
+        pixels = (
+            int(box[0] * width / 1000),
+            int(box[1] * height / 1000),
+            int(box[2] * width / 1000) + 1,
+            int(box[3] * height / 1000) + 1,
+        )
         detail = details[photo] if details and photo < len(details) else None
-        out.append(Crop(photo, "label", list(box), image.crop(pixels), round(detail) if detail else None,
-                        round(focal_px / detail, 2) if detail and focal_px else 0.0, rows=("7.1",),
-                        caption=source.get("cls", "")))
+        out.append(
+            Crop(
+                photo,
+                "label",
+                list(box),
+                image.crop(pixels),
+                round(detail) if detail else None,
+                round(focal_px / detail, 2) if detail and focal_px else 0.0,
+                rows=("7.1",),
+                caption=source.get("cls", ""),
+            )
+        )
     return out[:2]
 
 
@@ -160,7 +210,11 @@ def _whole_frames(frames, details, focal_px):
     captions, sources = [], []
     for index, frame in enumerate(frames):
         detail = details[index] if details else None
-        where = f", taken from about {focal_px / detail:.1f} m (~{detail:.0f} pixels per metre)" if detail and focal_px else ""
+        where = (
+            f", taken from about {focal_px / detail:.1f} m (~{detail:.0f} pixels per metre)"
+            if detail and focal_px
+            else ""
+        )
         captions.append(f"Image {index}: photo {index}, the whole frame{where}.")
         sources.append((index, None, 1.0))
     return list(frames), captions, sources
@@ -174,10 +228,19 @@ def _criteria_lines(rows, sources, details):
             need = ""
         else:
             crops_shown = any(source[1] is not None for source in sources)
-            enough = [i for i, source in enumerate(sources) if not (crops_shown and source[1] is None)
-                      and (lambda d: d is None or d >= mine.detail)(source_detail(source, _nominal(source, details)))]
-            need = (f" needs >= {mine.detail} px/m: " + (f"images {', '.join(map(str, enough))}" if enough
-                                                       else "no image is detailed enough (UNKNOWN unless obvious)"))
+            enough = [
+                i
+                for i, source in enumerate(sources)
+                if not (crops_shown and source[1] is None)
+                and (lambda d: d is None or d >= mine.detail)(
+                    source_detail(source, _nominal(source, details))
+                )
+            ]
+            need = f" needs >= {mine.detail} px/m: " + (
+                f"images {', '.join(map(str, enough))}"
+                if enough
+                else "no image is detailed enough (UNKNOWN unless obvious)"
+            )
         lines.append(f"{theirs['key']} - {theirs['label_de']} [{theirs['mode']}]{need}: {theirs['guidance']}")
     return "\n".join(lines)
 
@@ -226,24 +289,41 @@ def _judged(item, mine, sources, details, count):
         if state == form.OK and source[1] is None and crops_shown:
             state, remark = form.NOT_VISIBLE, (remark + " (nur aus der Übersicht belegt)").strip()
         elif state == form.OK and rows and mine.id not in rows:
-            state, remark = form.NOT_VISIBLE, (remark + f" (Ausschnitt {source[2].part} zeigt dieses Teil nicht)").strip()
+            state, remark = (
+                form.NOT_VISIBLE,
+                (remark + f" (Ausschnitt {source[2].part} zeigt dieses Teil nicht)").strip(),
+            )
         elif state == form.OK and box is None:
             state, remark = form.NOT_VISIBLE, (remark + " (ohne Bildausschnitt)").strip()
         elif state == form.OK and detail is not None and detail < mine.detail:
-            state, remark = form.NOT_VISIBLE, f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m)."
+            state, remark = (
+                form.NOT_VISIBLE,
+                f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m).",
+            )
         elif state == form.DEFECT:
             # A defect not pinned to the part it is about (seen only in the overview, in a crop of another part,
             # or with no box) is unseen: UNKNOWN, as a defect without a photo is, its remark kept and the row
             # left open for a closer view. One pinned to its part but from a photo too coarse for the row is
             # kept as a suspicion for a person (amber), not a verdict (red): `assess`'s "a false alarm costs a look".
-            unpinned = ("nur in der Übersicht" if source[1] is None and crops_shown else
-                        f"Ausschnitt {source[2].part} zeigt dieses Teil nicht" if rows and mine.id not in rows else
-                        "ohne Bildausschnitt" if box is None else None)
+            unpinned = (
+                "nur in der Übersicht"
+                if source[1] is None and crops_shown
+                else f"Ausschnitt {source[2].part} zeigt dieses Teil nicht"
+                if rows and mine.id not in rows
+                else "ohne Bildausschnitt"
+                if box is None
+                else None
+            )
             if unpinned:
-                state, remark = form.NOT_VISIBLE, (f"Mangel genannt, aber nicht belegt ({unpinned}): " + remark).strip()
+                state, remark = (
+                    form.NOT_VISIBLE,
+                    (f"Mangel genannt, aber nicht belegt ({unpinned}): " + remark).strip(),
+                )
             elif detail is not None and detail < mine.detail:
                 confidence = 0.0
-                remark = (f"Verdacht (Aufnahme zu grob, {detail:.0f} von {mine.detail} px/m): " + remark).strip()
+                remark = (
+                    f"Verdacht (Aufnahme zu grob, {detail:.0f} von {mine.detail} px/m): " + remark
+                ).strip()
             elif mine.only_types:
                 # Whether this ladder has a spreader at all is a judgement of its type, which the model reads
                 # from shape and gets wrong (a lean-to ladder read as a step ladder, then "spreader missing"):
@@ -254,13 +334,27 @@ def _judged(item, mine, sources, details, count):
         state, remark = form.NOT_VISIBLE, (remark + " (ohne Fotobeleg)").strip()
     if seen and state in (form.OK, form.DEFECT):
         remark = (remark + f" [Bild {image}: {seen}]").strip()
-    return {"id": mine.id, "status": state, "severity": item.get("severity", "none"), "remark": remark,
-            "image": photo if photo is not None and photo < count else None, "box": box,
-            "confidence": confidence}
+    return {
+        "id": mine.id,
+        "status": state,
+        "severity": item.get("severity", "none"),
+        "remark": remark,
+        "image": photo if photo is not None and photo < count else None,
+        "box": box,
+        "confidence": confidence,
+    }
 
 
-def read(vlm, frames, details=None, focal_px=None, language="German", crops=None, labels=None,
-         max_images=MAX_IMAGES):
+def read(
+    vlm,
+    frames,
+    details=None,
+    focal_px=None,
+    language="German",
+    crops=None,
+    labels=None,
+    max_images=MAX_IMAGES,
+):
     """All seven sections plus identity, as one answer in the shape `assess` expects.
 
     `frames` are the photos (the sheet keeps them), `details` their pixels per metre on the ladder and
@@ -281,11 +375,20 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
             images, captions, sources = job_images(crops, frames, 0, wanted, max_images)
         else:
             images, captions, sources = _whole_frames(frames, details, focal_px)
-        prompt = SECTION_PROMPT.format(last=len(images) - 1, captions="\n".join(captions), number=number,
-                                       title=section["title"], criteria=_criteria_lines(rows, sources, details),
-                                       language=language, parts=", ".join(PART_NAMES), look=SECTION_LOOK.get(number, ""))
+        prompt = SECTION_PROMPT.format(
+            last=len(images) - 1,
+            captions="\n".join(captions),
+            number=number,
+            title=section["title"],
+            criteria=_criteria_lines(rows, sources, details),
+            language=language,
+            parts=", ".join(PART_NAMES),
+            look=SECTION_LOOK.get(number, ""),
+        )
         try:
-            answer = vlm.ask(prompt, images, f"section-{number}", _schema([c["key"] for _, c in rows]), quick=False)
+            answer = vlm.ask(
+                prompt, images, f"section-{number}", _schema([c["key"] for _, c in rows]), quick=False
+            )
         except VlmError as error:
             failures.append(f"Abschnitt {number}: {error}")
             continue
@@ -301,11 +404,17 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
     else:
         images, captions, sources = _whole_frames(frames, details, focal_px)
     if crops is not None:
-        readable = any((lambda d: d is None or d >= form.READING)(source_detail(s, _nominal(s, details))) for s in sources)
+        readable = any(
+            (lambda d: d is None or d >= form.READING)(source_detail(s, _nominal(s, details)))
+            for s in sources
+        )
     else:
         readable = any(d is None or d >= form.READING for d in details or [None])
-    prompt = IDENTITY_PROMPT.format(last=len(images) - 1, captions="\n".join(captions),
-                                    label=LABEL_TASK if readable or not details else NO_LABEL_TASK)
+    prompt = IDENTITY_PROMPT.format(
+        last=len(images) - 1,
+        captions="\n".join(captions),
+        label=LABEL_TASK if readable or not details else NO_LABEL_TASK,
+    )
     try:
         identity = vlm.ask(prompt, images, "identity", IDENTITY_SCHEMA, quick=False)
     except VlmError as error:
@@ -322,21 +431,51 @@ def read(vlm, frames, details=None, focal_px=None, language="German", crops=None
     # (`labels.inline.trusted`); otherwise they are listed for manual review, never taken as fact.
     trusted = (labels or {}).get("trusted") is True
     ladder, plakette, conflicts, provenance = _merge(page1, ladder, plakette, trusted)
-    unconfirmed = {} if trusted or not page1 else {
-        key: page1.get(key) for key in ("hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen",
-                                        "leiterlaenge_m", "inventar_nr", "naechste_pruefung_mm_yyyy")
-        if page1.get(key) is not None}
+    unconfirmed = (
+        {}
+        if trusted or not page1
+        else {
+            key: page1.get(key)
+            for key in (
+                "hersteller",
+                "artikel_typ_nr",
+                "aufstiegsart",
+                "anzahl_stufen",
+                "leiterlaenge_m",
+                "inventar_nr",
+                "naechste_pruefung_mm_yyyy",
+            )
+            if page1.get(key) is not None
+        }
+    )
     seen = [c for c in criteria if c["status"] in (form.OK, form.DEFECT)]
     defects = [c for c in criteria if c["status"] == form.DEFECT]
-    summary = (f"{len(seen)} Kriterien anhand der Aufnahmen beurteilt, {len(defects)} mit Mangel."
-               + (f" Etikett und Bildauswertung widersprechen sich bei: {', '.join(c['field'] for c in conflicts)}."
-                  if conflicts else "")
-               + (" Nicht gelesen: " + "; ".join(failures) + "." if failures else ""))
-    return {"ladder": ladder, "plakette": plakette, "criteria": criteria, "summary": summary,
-            "observations": observations, "missing_parts": missing,
-            "label_reader": {"ran": bool(labels), "conflicts": conflicts, "provenance": provenance,
-                             "trusted": trusted, "unconfirmed": unconfirmed,
-                             "needs_manual_review": bool(unconfirmed or conflicts),
-                             "status": (page1 or {}).get("plakette_status"), "flags": (page1 or {}).get("flags", []),
-                             "searched": (labels or {}).get("searched", []),
-                             "located": [s for s in (labels or {}).get("sources") or [] if s.get("box")]}}
+    summary = (
+        f"{len(seen)} Kriterien anhand der Aufnahmen beurteilt, {len(defects)} mit Mangel."
+        + (
+            f" Etikett und Bildauswertung widersprechen sich bei: {', '.join(c['field'] for c in conflicts)}."
+            if conflicts
+            else ""
+        )
+        + (" Nicht gelesen: " + "; ".join(failures) + "." if failures else "")
+    )
+    return {
+        "ladder": ladder,
+        "plakette": plakette,
+        "criteria": criteria,
+        "summary": summary,
+        "observations": observations,
+        "missing_parts": missing,
+        "label_reader": {
+            "ran": bool(labels),
+            "conflicts": conflicts,
+            "provenance": provenance,
+            "trusted": trusted,
+            "unconfirmed": unconfirmed,
+            "needs_manual_review": bool(unconfirmed or conflicts),
+            "status": (page1 or {}).get("plakette_status"),
+            "flags": (page1 or {}).get("flags", []),
+            "searched": (labels or {}).get("searched", []),
+            "located": [s for s in (labels or {}).get("sources") or [] if s.get("box")],
+        },
+    }

@@ -15,11 +15,11 @@ Stages (each writes under --out, default runs/depth_eval):
 
 Needs `rosbags` and `ultralytics` (scan only); run with the venv that has them, PYTHONPATH=src.
 """
+
 import argparse
 import json
 import math
 import sys
-import time
 from pathlib import Path
 
 import numpy as np
@@ -30,9 +30,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from ultron.protocol import bag as bagmod  # noqa: E402
 from ultron.protocol.lidar import Calibration  # noqa: E402
 
-MAX_TURN_RATE = 0.3     # rad/s: faster turning frames stay out of the extrinsic fit
-CALIB_EVERY = 15        # colour frames: one of these per half second goes to the extrinsic fit
-MAX_SCAN_GAP = 0.06     # seconds between image and scan header stamps (scans come at 10 Hz)
+MAX_TURN_RATE = 0.3  # rad/s: faster turning frames stay out of the extrinsic fit
+CALIB_EVERY = 15  # colour frames: one of these per half second goes to the extrinsic fit
+MAX_SCAN_GAP = 0.06  # seconds between image and scan header stamps (scans come at 10 Hz)
 
 
 def _scan_xyz(message):
@@ -50,9 +50,18 @@ def read_bag(path, every=1):
     """Yield dicts (stamp, rgb HxWx3, depth registered metres, scan Nx3 lidar frame or None,
     scan_gap seconds, camera Calibration) for every `every`-th colour frame, paired by header stamp."""
     from rosbags.rosbag2 import Reader
+
     store = bagmod._typestore()
-    wanted = (bagmod.COLOR, bagmod.DEPTH, bagmod.COLOR_INFO, bagmod.DEPTH_INFO, bagmod.DEPTH_TO_COLOR, bagmod.SCAN)
+    wanted = (
+        bagmod.COLOR,
+        bagmod.DEPTH,
+        bagmod.COLOR_INFO,
+        bagmod.DEPTH_INFO,
+        bagmod.DEPTH_TO_COLOR,
+        bagmod.SCAN,
+    )
     from collections import deque
+
     scans = deque(maxlen=4)  # (header stamp, connection, raw) of the latest scans, deserialised on demand
     pending = deque()  # colour frames waiting for the scan after them (bounded below)
     color_info = depth_info = None
@@ -106,14 +115,27 @@ def read_bag(path, every=1):
                 if not match:
                     continue
                 pixels = np.frombuffer(message.data, np.uint8).reshape(message.height, message.step)
-                pixels = pixels[:, :message.width * 3].reshape(message.height, message.width, 3)
+                pixels = pixels[:, : message.width * 3].reshape(message.height, message.width, 3)
                 if message.encoding == "bgr8":
                     pixels = pixels[:, :, ::-1]
-                registered = bagmod.register_depth(match[0], bagmod._intrinsics(depth_info), bagmod._intrinsics(color_info),
-                                                   (message.width, message.height), rotation, translation)
+                registered = bagmod.register_depth(
+                    match[0],
+                    bagmod._intrinsics(depth_info),
+                    bagmod._intrinsics(color_info),
+                    (message.width, message.height),
+                    rotation,
+                    translation,
+                )
                 camera = Calibration(bagmod._intrinsics(color_info), (message.width, message.height))
-                pending.append(dict(index=count, stamp=stamp, rgb=np.ascontiguousarray(pixels), depth=registered,
-                                    camera=camera))
+                pending.append(
+                    dict(
+                        index=count,
+                        stamp=stamp,
+                        rgb=np.ascontiguousarray(pixels),
+                        depth=registered,
+                        camera=camera,
+                    )
+                )
                 while len(pending) > (8 if has_scans else 0):  # no lidar in this bag, or it stalled
                     finish(pending[0], force=True)
                     yield pending.popleft()
@@ -124,8 +146,10 @@ def read_bag(path, every=1):
 
 def command_scan(args):
     from PIL import Image
+
     from ultron.pipeline.detect import YoloDetector
     from ultron.protocol.frames import Frame
+
     out = Path(args.out)
     for bag_path in args.bags:
         name = Path(bag_path).name
@@ -134,25 +158,50 @@ def command_scan(args):
         detector = YoloDetector(args.weights, imgsz=args.imgsz, guard=False)
         records = []
         for item in read_bag(bag_path, args.every):
-            frame = Frame(Image.fromarray(item["rgb"]), name=f"{name}-{item['index']:05}", stamp=item["stamp"],
-                          depth=item["depth"], camera=item["camera"])
+            frame = Frame(
+                Image.fromarray(item["rgb"]),
+                name=f"{name}-{item['index']:05}",
+                stamp=item["stamp"],
+                depth=item["depth"],
+                camera=item["camera"],
+            )
             found = [d for d in detector.detect(frame) if d.kind == "ladder"]
             calib = item["index"] % CALIB_EVERY == 0
             if not found and not calib:
                 continue
             key = f"{item['index']:05}"
             frame.image.save(folder / f"{key}.jpg", quality=92)
-            np.savez_compressed(folder / f"{key}.npz", depth=item["depth"].astype(np.float32),
-                                scan=item["scan"] if item["scan"] is not None else np.zeros((0, 3), np.float32))
-            records.append(dict(key=key, stamp=item["stamp"], scan_gap=item["scan_gap"], calib=calib,
-                                detections=[dict(box=d.box, score=round(d.score, 3), track=d.track, outline=d.outline)
-                                            for d in found]))
+            np.savez_compressed(
+                folder / f"{key}.npz",
+                depth=item["depth"].astype(np.float32),
+                scan=item["scan"] if item["scan"] is not None else np.zeros((0, 3), np.float32),
+            )
+            records.append(
+                dict(
+                    key=key,
+                    stamp=item["stamp"],
+                    scan_gap=item["scan_gap"],
+                    calib=calib,
+                    detections=[
+                        dict(box=d.box, score=round(d.score, 3), track=d.track, outline=d.outline)
+                        for d in found
+                    ],
+                )
+            )
             if found:
                 print(name, key, [(round(d.score, 2), d.track, d.box) for d in found], flush=True)
         camera = item["camera"]
-        (folder / "frames.json").write_text(json.dumps(dict(
-            bag=str(bag_path), intrinsics=[camera.fx, camera.fy, camera.cx, camera.cy],
-            image_size=[camera.width, camera.height], frames=records), indent=1))
+        (folder / "frames.json").write_text(
+            json.dumps(
+                dict(
+                    bag=str(bag_path),
+                    intrinsics=[camera.fx, camera.fy, camera.cx, camera.cy],
+                    image_size=[camera.width, camera.height],
+                    frames=records,
+                ),
+                indent=1,
+            )
+        )
         print(name, len(records), "frames kept,", sum(bool(r["detections"]) for r in records), "with ladders")
 
 
@@ -164,6 +213,7 @@ def box_polygon(box):
 def outline_mask(shape, outline):
     """Boolean mask of a polygon in thousandths of the image, at `shape`."""
     import cv2
+
     h, w = shape
     mask = np.zeros(shape, np.uint8)
     cv2.fillPoly(mask, [np.round(np.array(outline, float) * (w / 1000, h / 1000)).astype(np.int32)], 1)
@@ -173,9 +223,11 @@ def outline_mask(shape, outline):
 # ---------------------------------------------------------------- lidar: scans, odometry, deskew
 # Everything streams: one scan deserialised at a time, a deque of the last few, results to disk.
 
+
 def iter_scans(bag_path):
     """Yield (header stamp, Nx3 float32 lidar frame, N absolute point times), one scan at a time."""
     from rosbags.rosbag2 import Reader
+
     store = bagmod._typestore()
     with Reader(Path(bag_path)) as reader:
         for connection, _, raw in reader.messages([c for c in reader.connections if c.topic == bagmod.SCAN]):
@@ -204,8 +256,13 @@ class Trajectory:
         # on the two passes moved 0.31 m with bag.LidarOdometry (0.3 m voxels, no deskew), 0.06 m here.
         from kiss_icp.config import KISSConfig
         from kiss_icp.kiss_icp import KissICP
+
         config = KISSConfig()
-        config.data.min_range, config.data.max_range, config.data.deskew = bagmod.LIDAR_MIN_RANGE, bagmod.LIDAR_MAX_RANGE, True
+        config.data.min_range, config.data.max_range, config.data.deskew = (
+            bagmod.LIDAR_MIN_RANGE,
+            bagmod.LIDAR_MAX_RANGE,
+            True,
+        )
         config.mapping.voxel_size = 0.2
         odometry = KissICP(config)
         times, poses = [], []
@@ -220,6 +277,7 @@ class Trajectory:
     def at(self, t):
         """4x4 pose at time t."""
         import cv2
+
         i = int(np.clip(np.searchsorted(self.times, t) - 1, 0, len(self.times) - 2))
         a = float(np.clip((t - self.times[i]) / (self.times[i + 1] - self.times[i]), -1.0, 2.0))
         P0, P1 = self.poses[i], self.poses[i + 1]
@@ -250,6 +308,7 @@ def command_lidar(args):
     """Per bag: odometry, the deskewed sweep at every kept frame (<key>.lidar.npy) and a 5 cm voxel
     map of the scans within MAP_RADIUS of the robot (map.npy, odometry frame)."""
     from collections import deque
+
     MAP_RADIUS, VOXEL = 12.0, 0.05
     for bag_path in args.bags:
         folder = Path(args.out) / "cache" / Path(bag_path).name
@@ -305,6 +364,7 @@ def fit_extrinsic(pairs, camera, iterations=40, log=print, max_depth=5.0):
     image time) against the registered depth of whole frames. `pairs`: [(depth, lidar Nx3)]; depth
     pixels set to 0 (detected objects) take no part."""
     import cv2
+
     T = np.eye(4)
     T[:3, :3] = R_NOMINAL
     T[:3, 3] = -R_NOMINAL @ C_NOMINAL
@@ -319,13 +379,18 @@ def fit_extrinsic(pairs, camera, iterations=40, log=print, max_depth=5.0):
         prepared.append((cloud, normals, lidar))
     for it in range(iterations):
         gate = 0.5 if it < 10 else 0.2 if it < 20 else 0.1
-        A, b, wsum, residuals = np.zeros((6, 6)), np.zeros(6), 0, []
+        A, b, wsum, residuals = np.zeros((6, 6)), np.zeros(6), 0, []  # noqa: F841
         for cloud, normals, lidar in prepared:
             p = lidar @ T[:3, :3].T + T[:3, 3]
             rows, cols, inside = project(p, camera, cloud.shape[:2])
             p, rows, cols = p[inside], rows[inside], cols[inside]
             q, n = cloud[rows, cols], normals[rows, cols]
-            ok = np.isfinite(q).all(axis=1) & np.isfinite(n).all(axis=1) & (q[:, 2] < max_depth) & (q[:, 2] > 0.8)
+            ok = (
+                np.isfinite(q).all(axis=1)
+                & np.isfinite(n).all(axis=1)
+                & (q[:, 2] < max_depth)
+                & (q[:, 2] > 0.8)
+            )
             p, q, n = p[ok], q[ok], n[ok]
             r = np.einsum("ij,ij->i", n, p - q)
             keep = (np.abs(r) < gate) & (np.linalg.norm(p - q, axis=1) < 3 * gate)
@@ -342,8 +407,10 @@ def fit_extrinsic(pairs, camera, iterations=40, log=print, max_depth=5.0):
         T = dT @ T
         r = np.concatenate(residuals)
         if it % 5 == 4 or it == iterations - 1:
-            log(f"icp {it}: gate {gate} points {r.size} median |r| {np.median(np.abs(r)):.4f} "
-                f"step {np.linalg.norm(step[:3]):.5f} rad {np.linalg.norm(step[3:]):.4f} m")
+            log(
+                f"icp {it}: gate {gate} points {r.size} median |r| {np.median(np.abs(r)):.4f} "
+                f"step {np.linalg.norm(step[:3]):.5f} rad {np.linalg.norm(step[3:]):.4f} m"
+            )
     return T
 
 
@@ -388,8 +455,11 @@ def level_frame(normal, height):
 
 def angles(R):
     """(roll, pitch, yaw) in degrees, R = Rz(yaw) Ry(pitch) Rx(roll)."""
-    return (math.degrees(math.atan2(R[2, 1], R[2, 2])), math.degrees(-math.asin(np.clip(R[2, 0], -1, 1))),
-            math.degrees(math.atan2(R[1, 0], R[0, 0])))
+    return (
+        math.degrees(math.atan2(R[2, 1], R[2, 2])),
+        math.degrees(-math.asin(np.clip(R[2, 0], -1, 1))),
+        math.degrees(math.atan2(R[1, 0], R[0, 0])),
+    )
 
 
 def command_extrinsic(args):
@@ -397,6 +467,7 @@ def command_extrinsic(args):
     frame subsets, the lidar's floor (T_base_lidar) and the camera's own floor (lift.floor_plane) as
     a cross-check; write cache/<bag>/extrinsic.json and, with --mount, the camera mount config."""
     from ultron.pipeline.lift import floor_plane
+
     for bag_path in args.bags:
         folder = Path(args.out) / "cache" / Path(bag_path).name
         meta = json.loads((folder / "frames.json").read_text())
@@ -409,6 +480,7 @@ def command_extrinsic(args):
                 continue
             # The camera-lidar time offset is not modelled: only frames where the robot turns slowly.
             import cv2
+
             P0, P1 = trajectory.at(f["stamp"] - 0.05), trajectory.at(f["stamp"] + 0.05)
             if np.linalg.norm(cv2.Rodrigues(P0[:3, :3].T @ P1[:3, :3])[0]) / 0.1 > MAX_TURN_RATE:
                 skipped += 1
@@ -424,14 +496,23 @@ def command_extrinsic(args):
             if plane is not None:
                 camera_floors.append(plane)
             pairs.append((depth, lidar))
-        pairs = pairs[::max(1, len(pairs) // 120)]
+        pairs = pairs[:: max(1, len(pairs) // 120)]
         T_cam_lidar = fit_extrinsic(pairs, camera, log=lambda *a: None, max_depth=args.max_depth)
         rng = np.random.default_rng(1)
         subsets = []
         for _ in range(args.bootstrap):
             pick = rng.choice(len(pairs), max(8, len(pairs) // 4), replace=False)
-            subsets.append(np.linalg.inv(fit_extrinsic([pairs[i] for i in pick], camera, iterations=30,
-                                                       log=lambda *a: None, max_depth=args.max_depth)))
+            subsets.append(
+                np.linalg.inv(
+                    fit_extrinsic(
+                        [pairs[i] for i in pick],
+                        camera,
+                        iterations=30,
+                        log=lambda *a: None,
+                        max_depth=args.max_depth,
+                    )
+                )
+            )
         T_lidar_cam = np.linalg.inv(T_cam_lidar)
         normals = np.array([n for n, _ in floors])
         heights = np.array([h for _, h in floors])
@@ -450,23 +531,35 @@ def command_extrinsic(args):
         up_in_cam = T_base_cam[:3, :3].T @ np.array([0, 0, 1.0])
         tilt = [math.degrees(math.acos(np.clip(n @ up_in_cam, -1, 1))) for n in cam_normals]
         spread_t = np.std([S[:3, 3] for S in subsets], axis=0)
-        spread_r = np.std([angles(S[:3, :3] @ np.linalg.inv(T_lidar_cam[:3, :3]))
-                           for S in subsets], axis=0)
-        lidar_tilts = [math.degrees(math.acos(np.clip(n @ normal / np.linalg.norm(normal), -1, 1))) for n in normals]
+        spread_r = np.std([angles(S[:3, :3] @ np.linalg.inv(T_lidar_cam[:3, :3])) for S in subsets], axis=0)
+        lidar_tilts = [
+            math.degrees(math.acos(np.clip(n @ normal / np.linalg.norm(normal), -1, 1))) for n in normals
+        ]
         report = dict(
-            bag=str(bag_path), frames=len(pairs),
-            T_cam_lidar=T_cam_lidar.round(5).tolist(), T_lidar_cam=T_lidar_cam.round(5).tolist(),
+            bag=str(bag_path),
+            frames=len(pairs),
+            T_cam_lidar=T_cam_lidar.round(5).tolist(),
+            T_lidar_cam=T_lidar_cam.round(5).tolist(),
             camera_in_lidar_m=T_lidar_cam[:3, 3].round(4).tolist(),
-            bootstrap_sd_translation_m=spread_t.round(4).tolist(), bootstrap_sd_rotation_deg=spread_r.round(3).tolist(),
-            T_base_lidar=T_base_lidar.round(5).tolist(), lidar_height_m=round(float(np.median(heights)), 4),
-            lidar_height_sd_m=round(float(np.std(heights)), 4), lidar_floor_tilt_sd_deg=round(float(np.std(lidar_tilts)), 3),
+            bootstrap_sd_translation_m=spread_t.round(4).tolist(),
+            bootstrap_sd_rotation_deg=spread_r.round(3).tolist(),
+            T_base_lidar=T_base_lidar.round(5).tolist(),
+            lidar_height_m=round(float(np.median(heights)), 4),
+            lidar_height_sd_m=round(float(np.std(heights)), 4),
+            lidar_floor_tilt_sd_deg=round(float(np.std(lidar_tilts)), 3),
             lidar_floor_frames=len(floors),
-            T_base_cam=T_base_cam.round(5).tolist(), camera_height_m=round(float(T_base_cam[2, 3]), 4),
+            T_base_cam=T_base_cam.round(5).tolist(),
+            camera_height_m=round(float(T_base_cam[2, 3]), 4),
             camera_rpy_deg_of_body=[round(v, 3) for v in angles(T_base_cam[:3, :3] @ R_NOMINAL)],
-            frames_skipped_turning=skipped, max_depth=args.max_depth,
+            frames_skipped_turning=skipped,
+            max_depth=args.max_depth,
             camera_floor_frames=len(camera_floors),
-            camera_floor_height_m=[round(float(np.median(cam_heights)), 4), round(float(np.std(cam_heights)), 4)],
-            camera_floor_vs_mount_tilt_deg=[round(float(np.median(tilt)), 3), round(float(np.std(tilt)), 3)])
+            camera_floor_height_m=[
+                round(float(np.median(cam_heights)), 4),
+                round(float(np.std(cam_heights)), 4),
+            ],
+            camera_floor_vs_mount_tilt_deg=[round(float(np.median(tilt)), 3), round(float(np.std(tilt)), 3)],
+        )
         (folder / f"extrinsic{args.tag}.json").write_text(json.dumps(report, indent=1))
         print(json.dumps({k: v for k, v in report.items() if not k.startswith("T_")}, indent=1))
 
@@ -524,8 +617,8 @@ def level_map(folder):
 # ---------------------------------------------------------------- labels: the lidar reference per detection
 
 LADDERS = ROOT / "scripts" / "depth_eval_ladders.json"
-LOCAL_WINDOW = 1.5   # seconds of scans either side of a frame in its local lidar model
-FLOOR_CUT = 0.08     # metres over the levelled floor: lidar points above are objects
+LOCAL_WINDOW = 1.5  # seconds of scans either side of a frame in its local lidar model
+FLOOR_CUT = 0.08  # metres over the levelled floor: lidar points above are objects
 
 
 def load_extrinsic(folder):
@@ -536,8 +629,14 @@ def load_extrinsic(folder):
 def in_box(points, box):
     x0, x1, y0, y1 = box[:4]
     z0, z1 = (box[4], box[5]) if len(box) > 4 else (FLOOR_CUT, 3.0)
-    return ((points[:, 0] > x0) & (points[:, 0] < x1) & (points[:, 1] > y0) & (points[:, 1] < y1)
-            & (points[:, 2] > z0) & (points[:, 2] < z1))
+    return (
+        (points[:, 0] > x0)
+        & (points[:, 0] < x1)
+        & (points[:, 1] > y0)
+        & (points[:, 1] < y1)
+        & (points[:, 2] > z0)
+        & (points[:, 2] < z1)
+    )
 
 
 def command_label(args):
@@ -547,6 +646,7 @@ def command_label(args):
     other structure, the current sweep) and labels.json (frame, box, track, ladder, standing/lying,
     lidar range, lidar points)."""
     from collections import deque
+
     config = json.loads(LADDERS.read_text())
     for bag_path in args.bags:
         name = Path(bag_path).name
@@ -557,8 +657,10 @@ def command_label(args):
         trajectory = Trajectory.build(bag_path, folder / "trajectory.npz")
         T_level, _ = level_map(folder)
         T_cam_lidar = load_extrinsic(folder)
-        frames = sorted((f for f in meta["frames"] if f["detections"] and f["key"] not in spec.get("skip", [])),
-                        key=lambda f: f["stamp"])
+        frames = sorted(
+            (f for f in meta["frames"] if f["detections"] and f["key"] not in spec.get("skip", [])),
+            key=lambda f: f["stamp"],
+        )
         window, labels = deque(), []
         for k, (stamp, xyz, times) in enumerate(iter_scans(bag_path)):
             window.append((float(np.median(times)), xyz, T_level @ trajectory.poses[k]))
@@ -568,10 +670,16 @@ def command_label(args):
                 f = frames.pop(0)
                 labels += label_frame(f, window, trajectory, T_level, T_cam_lidar, camera, spec, folder)
         (folder / "labels.json").write_text(json.dumps(labels, indent=1))
-        print(name, len(labels), "labelled detections,", sum(l["lidar_range"] is not None for l in labels), "with a lidar range")
+        print(
+            name,
+            len(labels),
+            "labelled detections,",
+            sum(l["lidar_range"] is not None for l in labels),
+            "with a lidar range",
+        )
 
 
-CLUSTER_GAP = 0.4    # metres: a gap this large in range separates the ladder from what is behind it
+CLUSTER_GAP = 0.4  # metres: a gap this large in range separates the ladder from what is behind it
 MIN_CLUSTER = 10
 
 
@@ -605,8 +713,11 @@ def label_frame(f, window, trajectory, T_level, T_cam_lidar, camera, spec, folde
     t = f["stamp"]
     T_world_lidar = T_level @ trajectory.at(t)
     T_cam_world = T_cam_lidar @ np.linalg.inv(T_world_lidar)
-    local = [xyz @ P[:3, :3].T.astype(np.float32) + P[:3, 3].astype(np.float32)
-             for mid, xyz, P in window if abs(mid - t) <= LOCAL_WINDOW]
+    local = [
+        xyz @ P[:3, :3].T.astype(np.float32) + P[:3, 3].astype(np.float32)
+        for mid, xyz, P in window
+        if abs(mid - t) <= LOCAL_WINDOW
+    ]
     world = np.concatenate(local) if local else np.zeros((0, 3), np.float32)
     world = world[np.linalg.norm(world[:, :2] - T_world_lidar[:2, 3], axis=1) < 14.0]
     world = (np.unique(np.floor(world / 0.02).astype(np.int32), axis=0) + 0.5) * 0.02  # 2 cm
@@ -622,8 +733,12 @@ def label_frame(f, window, trajectory, T_level, T_cam_lidar, camera, spec, folde
         if ladder is None:
             continue
         box = spec["ladders"][ladder]["box"]
-        polygon = det["outline"] or [[det["box"][0], det["box"][1]], [det["box"][2], det["box"][1]],
-                                     [det["box"][2], det["box"][3]], [det["box"][0], det["box"][3]]]
+        polygon = det["outline"] or [
+            [det["box"][0], det["box"][1]],
+            [det["box"][2], det["box"][1]],
+            [det["box"][2], det["box"][3]],
+            [det["box"][0], det["box"][3]],
+        ]
         mask = outline_mask((camera.height, camera.width), polygon)
         candidates = _in_outline(cam, camera, mask) & in_box(world, box)
         cluster = _nearest_cluster(cam[candidates, 2]) if candidates.sum() >= MIN_CLUSTER else None
@@ -639,11 +754,23 @@ def label_frame(f, window, trajectory, T_level, T_cam_lidar, camera, spec, folde
         ladder_all |= model
         saved[f"ladder_{index}"] = cam[model]
         saved[f"visible_{index}"] = visible
-        out.append(dict(bag=folder.name, key=f["key"], stamp=t, index=index, track=det["track"], ladder=ladder,
-                        box=det["box"], has_outline=bool(det["outline"]), score=det["score"],
-                        pose=spec["ladders"][ladder].get("pose", "standing"),
-                        lidar_range=None if lidar_range is None else round(lidar_range, 4),
-                        lidar_points=int(len(visible)), model_points=int(model.sum())))
+        out.append(
+            dict(
+                bag=folder.name,
+                key=f["key"],
+                stamp=t,
+                index=index,
+                track=det["track"],
+                ladder=ladder,
+                box=det["box"],
+                has_outline=bool(det["outline"]),
+                score=det["score"],
+                pose=spec["ladders"][ladder].get("pose", "standing"),
+                lidar_range=None if lidar_range is None else round(lidar_range, 4),
+                lidar_points=int(len(visible)),
+                model_points=int(model.sum()),
+            )
+        )
     if out:
         saved["other"] = cam[~ladder_all]
         saved["T_world_cam"] = np.linalg.inv(T_cam_world)
@@ -653,14 +780,17 @@ def label_frame(f, window, trajectory, T_level, T_cam_lidar, camera, spec, folde
 
 # ---------------------------------------------------------------- eval: depth methods against the lidar
 
+
 def method_object_points(depth, det, camera, plane, kind="ladder"):
     from ultron.pipeline.depth_points import object_points
+
     found = object_points(depth, det["outline"] or det["box"], camera, kind, floor=plane)
     return found.points, found.weights, found.range, found.reason
 
 
 def method_object_points_box(depth, det, camera, plane, kind="ladder"):
     from ultron.pipeline.depth_points import object_points
+
     found = object_points(depth, det["box"], camera, kind, floor=plane)
     return found.points, found.weights, found.range, found.reason
 
@@ -670,6 +800,7 @@ def method_legacy(depth, det, camera, plane, kind="ladder"):
     extent, per-column band), no flying-pixel filter."""
     from ultron.pipeline import depth_points as D
     from ultron.pipeline.catalog import KINDS
+
     polygon = det["outline"] or box_polygon(det["box"])
     keep = np.ones(depth.shape, bool)
     if plane is not None:
@@ -708,6 +839,7 @@ def _box_pixels(depth, box, core=1.0):
 def method_percentile35(depth, det, camera, plane, kind="ladder"):
     """The teammate's localizer_core.foreground_depth: box pixels at or under the 35th percentile."""
     from ultron.pipeline import depth_points as D
+
     rows, cols, z = _box_pixels(depth, det["box"])
     if len(z) < 10:
         return np.zeros((0, 3)), np.zeros(0), None, "no depth"
@@ -719,6 +851,7 @@ def method_percentile35(depth, det, camera, plane, kind="ladder"):
 def method_core25(depth, det, camera, plane, kind="ladder"):
     """protocol/lidar.py's rule on depth (lift's box-only fallback): middle 60 % of the box, 25th percentile."""
     from ultron.pipeline import depth_points as D
+
     rows, cols, z = _box_pixels(depth, det["box"], core=0.6)
     if len(z) < 5:
         return np.zeros((0, 3)), np.zeros(0), None, "no depth"
@@ -728,12 +861,17 @@ def method_core25(depth, det, camera, plane, kind="ladder"):
     return np.stack([x, y, zz], axis=1), np.ones(len(zz)), float(cut), ""
 
 
-METHODS = {"object_points": method_object_points, "object_points_box": method_object_points_box,
-           "legacy_lift": method_legacy, "percentile35_box": method_percentile35, "core25_box": method_core25}
-NEAR = 0.10   # metres: a point this close to the ladder's lidar points is on the ladder
+METHODS = {
+    "object_points": method_object_points,
+    "object_points_box": method_object_points_box,
+    "legacy_lift": method_legacy,
+    "percentile35_box": method_percentile35,
+    "core25_box": method_core25,
+}
+NEAR = 0.10  # metres: a point this close to the ladder's lidar points is on the ladder
 
 
-LIDAR_TOP, LIDAR_BOTTOM = 14.5, -52.0   # degrees: the RoboSense's vertical field of view
+LIDAR_TOP, LIDAR_BOTTOM = 14.5, -52.0  # degrees: the RoboSense's vertical field of view
 
 
 def in_lidar_view(points_cam, T_cam_lidar):
@@ -755,8 +893,10 @@ def classify(points, ladder, other, T_cam_lidar=None):
     return cls
 
 
-RAY_CELL = 4   # colour pixels (0.36 degrees): lidar points in the same cell are on the same ray
-NULL_OFFSET = 0.04  # metres: what the lidar's own points read with this metric (the cell's minimum of several scans)
+RAY_CELL = 4  # colour pixels (0.36 degrees): lidar points in the same cell are on the same ray
+NULL_OFFSET = (
+    0.04  # metres: what the lidar's own points read with this metric (the cell's minimum of several scans)
+)
 
 
 def ray_errors(points, ladder, camera):
@@ -764,10 +904,12 @@ def ray_errors(points, ladder, camera):
     the same ray (in the same RAY_CELL pixel cell); NaN where no lidar point is. Larger cells or
     taking in neighbouring cells reads the depth too long by up to 6 cm at 1-3 m (an inclined rail
     is nearer a little further up)."""
+
     def cells(p):
         u = camera.fx * p[:, 0] / p[:, 2] + camera.cx
         v = camera.fy * p[:, 1] / p[:, 2] + camera.cy
         return np.floor(u / RAY_CELL).astype(int), np.floor(v / RAY_CELL).astype(int)
+
     if len(ladder) == 0 or len(points) == 0:
         return np.full(len(points), np.nan)
     w, h = camera.width // RAY_CELL + 3, camera.height // RAY_CELL + 3
@@ -786,8 +928,10 @@ def ray_errors(points, ladder, camera):
 
 def command_eval(args):
     import time as _time
+
     from ultron.pipeline import depth_points
     from ultron.pipeline.depth_points import floor_plane
+
     bias = depth_points.RANGE_BIAS if args.bias is None else args.bias
     rows_out = []
     for bag in args.bags:
@@ -813,17 +957,29 @@ def command_eval(args):
                     start = _time.perf_counter()
                     points, weights, rng, reason = METHODS[name](depth, det, camera, plane)
                     elapsed = _time.perf_counter() - start
-                    row = dict(label, method=name, ms=round(1000 * elapsed, 2), n=int(len(points)),
-                               range=None if rng is None else round(float(rng), 4), reason=reason)
+                    row = dict(
+                        label,
+                        method=name,
+                        ms=round(1000 * elapsed, 2),
+                        n=int(len(points)),
+                        range=None if rng is None else round(float(rng), 4),
+                        reason=reason,
+                    )
                     if rng is not None and label["lidar_range"] is not None:
                         row["error"] = round(float(rng) - label["lidar_range"], 4)
                     if len(points) and label["lidar_range"] is not None:
                         seen = in_lidar_view(points, T_cam_lidar)
                         if seen.sum() >= 5:  # like for like: the depth points the lidar could see
-                            row["error_seen"] = round(float(np.median(points[seen, 2])) - label["lidar_range"], 4)
+                            row["error_seen"] = round(
+                                float(np.median(points[seen, 2])) - label["lidar_range"], 4
+                            )
                     if len(points) and len(ladder):
                         # The metric's own offset: the lidar's current points measured the same way.
-                        null = ray_errors(np.asarray(visible, float), ladder, camera) if len(visible) else np.zeros(0)
+                        null = (
+                            ray_errors(np.asarray(visible, float), ladder, camera)
+                            if len(visible)
+                            else np.zeros(0)
+                        )
                         null = null[np.isfinite(null)]
                         offset = float(np.median(null)) if len(null) >= 5 else NULL_OFFSET
                         along = ray_errors(np.asarray(points, float), ladder, camera)
@@ -836,11 +992,15 @@ def command_eval(args):
                         w = np.asarray(weights, float)
                         checked = cls != 3
                         if checked.sum():
-                            row.update(on_ladder=round(float((cls[checked] == 0).mean()), 4),
-                                       on_other=round(float((cls[checked] == 1).mean()), 4),
-                                       on_nothing=round(float((cls[checked] == 2).mean()), 4),
-                                       on_ladder_weighted=round(float(w[cls == 0].sum() / max(w[checked].sum(), 1e-9)), 4),
-                                       unchecked=round(float((~checked).mean()), 4))
+                            row.update(
+                                on_ladder=round(float((cls[checked] == 0).mean()), 4),
+                                on_other=round(float((cls[checked] == 1).mean()), 4),
+                                on_nothing=round(float((cls[checked] == 2).mean()), 4),
+                                on_ladder_weighted=round(
+                                    float(w[cls == 0].sum() / max(w[checked].sum(), 1e-9)), 4
+                                ),
+                                unchecked=round(float((~checked).mean()), 4),
+                            )
                         if len(visible):
                             row["completeness"] = round(float(VoxelSet(points).near(visible, NEAR).mean()), 4)
                     rows_out.append(row)
@@ -852,14 +1012,21 @@ def command_eval(args):
 
 # ---------------------------------------------------------------- pictures
 
-CLASS_COLOURS = ((60, 220, 60), (0, 160, 255), (0, 0, 255), (160, 160, 160))  # ladder green, other orange, nothing red, out of lidar view grey
+CLASS_COLOURS = (
+    (60, 220, 60),
+    (0, 160, 255),
+    (0, 0, 255),
+    (160, 160, 160),
+)  # ladder green, other orange, nothing red, out of lidar view grey
 
 
 def draw_case(folder, key, label, method, camera, title=""):
     """Colour frame with the outline, the ladder's lidar points (cyan rings) and the method's depth
     points by class; beside it the depth image with the outline."""
     import cv2
+
     from ultron.pipeline.depth_points import floor_plane
+
     meta_det = json.loads((folder / "frames.json").read_text())
     det = {f["key"]: f for f in meta_det["frames"]}[key]["detections"][label["index"]]
     image = cv2.imread(str(folder / f"{key}.jpg"))
@@ -870,7 +1037,9 @@ def draw_case(folder, key, label, method, camera, title=""):
 
     def pix(p):
         p = p[p[:, 2] > 0.3]
-        return np.stack([camera.fx * p[:, 0] / p[:, 2] + camera.cx, camera.fy * p[:, 1] / p[:, 2] + camera.cy], 1).astype(int)
+        return np.stack(
+            [camera.fx * p[:, 0] / p[:, 2] + camera.cx, camera.fy * p[:, 1] / p[:, 2] + camera.cy], 1
+        ).astype(int)
 
     for u, v in pix(ladder):
         cv2.circle(image, (u, v), 3, (255, 255, 0), 1)
@@ -878,15 +1047,22 @@ def draw_case(folder, key, label, method, camera, title=""):
         cls = classify(points, ladder, other, load_extrinsic(folder))
         for (u, v), c in zip(pix(points), cls):
             cv2.circle(image, (u, v), 1, CLASS_COLOURS[c], -1)
-    polygon = np.array([[x * camera.width / 1000, y * camera.height / 1000]
-                        for x, y in (det["outline"] or box_polygon(det["box"]))], np.int32)
+    polygon = np.array(
+        [
+            [x * camera.width / 1000, y * camera.height / 1000]
+            for x, y in (det["outline"] or box_polygon(det["box"]))
+        ],
+        np.int32,
+    )
     cv2.polylines(image, [polygon], True, (255, 255, 255), 2)
     view = cv2.applyColorMap(np.clip(depth / 8 * 255, 0, 255).astype(np.uint8), cv2.COLORMAP_TURBO)
     view[~(depth > 0)] = 0
     view = cv2.resize(view, (camera.width, camera.height), interpolation=cv2.INTER_NEAREST)
     cv2.polylines(view, [polygon], True, (255, 255, 255), 2)
-    text = (f"{folder.name[:12]} {key} {label['ladder']} lidar {label['lidar_range']} m | {method}: "
-            f"{'-' if rng is None else round(rng, 2)} m {reason} {title}")
+    text = (
+        f"{folder.name[:12]} {key} {label['ladder']} lidar {label['lidar_range']} m | {method}: "
+        f"{'-' if rng is None else round(rng, 2)} m {reason} {title}"
+    )
     tile = np.hstack([image, view])
     cv2.rectangle(tile, (0, 0), (tile.shape[1], 44), (0, 0, 0), -1)
     cv2.putText(tile, text, (10, 32), 0, 1.0, (255, 255, 255), 2)
@@ -897,26 +1073,47 @@ def command_pictures(args):
     """Contact sheets: every labelled detection's lidar reference (labels_<bag>_<n>.jpg), and the
     worst cases of each method by range error and by wrong points (worst_<method>.jpg)."""
     import cv2
+
     out = Path(args.out)
     results = json.loads((out / "results.json").read_text()) if (out / "results.json").is_file() else []
     for bag in args.bags:
         folder = out / "cache" / bag
-        camera = Calibration(*[json.loads((folder / "frames.json").read_text())[k] for k in ("intrinsics", "image_size")])
+        camera = Calibration(
+            *[json.loads((folder / "frames.json").read_text())[k] for k in ("intrinsics", "image_size")]
+        )
         camera.range_bias = RANGE_BIAS_MEASURED
         labels = json.loads((folder / "labels.json").read_text())
         if args.labels:
             for n in range(0, len(labels), 12):
-                tiles = [draw_case(folder, l["key"], l, "object_points", camera) for l in labels[n:n + 12:args.every]]
+                tiles = [
+                    draw_case(folder, l["key"], l, "object_points", camera)
+                    for l in labels[n : n + 12 : args.every]
+                ]
                 if tiles:
-                    cv2.imwrite(str(out / f"labels_{bag[:12]}_{n // 12:02}.jpg"), np.vstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                    cv2.imwrite(
+                        str(out / f"labels_{bag[:12]}_{n // 12:02}.jpg"),
+                        np.vstack(tiles),
+                        [cv2.IMWRITE_JPEG_QUALITY, 80],
+                    )
         for method in args.methods:
             rows = [r for r in results if r["bag"] == bag and r["method"] == method]
-            by_error = sorted((r for r in rows if "error" in r), key=lambda r: -abs(r["error"]))[:args.worst]
-            by_points = sorted((r for r in rows if "on_ladder" in r), key=lambda r: r["on_ladder"])[:args.worst]
-            tiles = [draw_case(folder, r["key"], r, method, camera, f"err {r['error']:+.2f}") for r in by_error]
-            tiles += [draw_case(folder, r["key"], r, method, camera, f"on ladder {r['on_ladder']:.0%}") for r in by_points]
+            by_error = sorted((r for r in rows if "error" in r), key=lambda r: -abs(r["error"]))[: args.worst]
+            by_points = sorted((r for r in rows if "on_ladder" in r), key=lambda r: r["on_ladder"])[
+                : args.worst
+            ]
+            tiles = [
+                draw_case(folder, r["key"], r, method, camera, f"err {r['error']:+.2f}") for r in by_error
+            ]
+            tiles += [
+                draw_case(folder, r["key"], r, method, camera, f"on ladder {r['on_ladder']:.0%}")
+                for r in by_points
+            ]
             if tiles:
-                cv2.imwrite(str(out / f"worst_{bag[:12]}_{method}.jpg"), np.vstack(tiles), [cv2.IMWRITE_JPEG_QUALITY, 80])
+                cv2.imwrite(
+                    str(out / f"worst_{bag[:12]}_{method}.jpg"),
+                    np.vstack(tiles),
+                    [cv2.IMWRITE_JPEG_QUALITY, 80],
+                )
 
 
 # ---------------------------------------------------------------- camera mount: config and two-pass check
@@ -951,35 +1148,41 @@ def write_mount(folder, alternative):
         "schema": "ultron.camera_mount/v1",
         "T_base_cam": T.round(5).tolist(),
         "frames": "T_base_cam maps points in the D455 colour optical frame (x right, y down, z forward) to the "
-                  "robot base: level (gravity up from the floor plane), origin on the floor straight below "
-                  "lidar_link, x along lidar_link's x. The online pipeline's robot pose (x, y, yaw) is the lidar's, "
-                  "so a camera point lands in the map at pose (+) T_base_cam p.",
-        "T_lidar_cam": fit["T_lidar_cam"], "T_base_lidar": fit["T_base_lidar"],
-        "camera_height_m": fit["camera_height_m"], "lidar_height_m": fit["lidar_height_m"],
+        "robot base: level (gravity up from the floor plane), origin on the floor straight below "
+        "lidar_link, x along lidar_link's x. The online pipeline's robot pose (x, y, yaw) is the lidar's, "
+        "so a camera point lands in the map at pose (+) T_base_cam p.",
+        "T_lidar_cam": fit["T_lidar_cam"],
+        "T_base_lidar": fit["T_base_lidar"],
+        "camera_height_m": fit["camera_height_m"],
+        "lidar_height_m": fit["lidar_height_m"],
         "camera_in_lidar_m": fit["camera_in_lidar_m"],
         "depth_range_bias": RANGE_BIAS_MEASURED,
         "depth_range_bias_note": "points of thin kinds (ladders) are pulled in by depth_range_bias * z^3 (z in m): on "
-                                 "ladders the D455 read long against the lidar by about -4 / +5 / +13 / +26 cm at "
-                                 "1-3 / 3-4 / 4-5 / 5-6 m (scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
+        "ladders the D455 read long against the lidar by about -4 / +5 / +13 / +26 cm at "
+        "1-3 / 3-4 / 4-5 / 5-6 m (scripts/depth_eval.py, docs/DEPTH_POINTS.md)",
         "camera_rpy_deg": dict(zip(("roll", "pitch", "yaw"), fit["camera_rpy_deg_of_body"])),
         "uncertainty": {
             "bootstrap_sd_translation_m": fit["bootstrap_sd_translation_m"],
             "bootstrap_sd_rotation_deg": fit["bootstrap_sd_rotation_deg"],
             "forward_offset_vs_depth_gate_m": round(float(moved[0]), 4),
             "note": "translation trades against the D455's range bias (it reads 1-2 % long past 3 m): fitted on "
-                    "depth up to 3 m; up to 5 m moves the camera by the vector above. Expect +-2 cm forward.",
-            "lidar_floor_tilt_sd_deg": fit["lidar_floor_tilt_sd_deg"], "lidar_height_sd_m": fit["lidar_height_sd_m"],
+            "depth up to 3 m; up to 5 m moves the camera by the vector above. Expect +-2 cm forward.",
+            "lidar_floor_tilt_sd_deg": fit["lidar_floor_tilt_sd_deg"],
+            "lidar_height_sd_m": fit["lidar_height_sd_m"],
             "camera_floor_height_m": fit["camera_floor_height_m"],
-            "camera_floor_vs_mount_tilt_deg": fit["camera_floor_vs_mount_tilt_deg"]},
-        "nominal_real_yaml": {"camera_from_lidar_m": list(NOMINAL_CAMERA_FROM_LIDAR[:3]),
-                              "pitch_deg": round(math.degrees(NOMINAL_CAMERA_FROM_LIDAR[3]), 2),
-                              "note": "ros2_ws/src/ultron_b2_description/calibration/real.yaml, TO_VERIFY values taken from the "
-                                      "MuJoCo scene; the measured camera sits about 9 cm further back and is level, not "
-                                      "pitched up 12.7 degrees"},
+            "camera_floor_vs_mount_tilt_deg": fit["camera_floor_vs_mount_tilt_deg"],
+        },
+        "nominal_real_yaml": {
+            "camera_from_lidar_m": list(NOMINAL_CAMERA_FROM_LIDAR[:3]),
+            "pitch_deg": round(math.degrees(NOMINAL_CAMERA_FROM_LIDAR[3]), 2),
+            "note": "ros2_ws/src/ultron_b2_description/calibration/real.yaml, TO_VERIFY values taken from the "
+            "MuJoCo scene; the measured camera sits about 9 cm further back and is level, not "
+            "pitched up 12.7 degrees",
+        },
         "provenance": f"scripts/depth_eval.py extrinsic on {Path(fit['bag']).name} ({fit['frames']} frames, robot turning "
-                      f"< {MAX_TURN_RATE} rad/s, depth 0.8-{fit['max_depth']} m, ladders masked out): point-to-plane ICP of "
-                      "deskewed /scan_cloud sweeps onto the registered depth of whole frames (walls, floor); lidar "
-                      "floor plane per sweep for T_base_lidar. No targets; measured on the 2026-11-28 hall recording.",
+        f"< {MAX_TURN_RATE} rad/s, depth 0.8-{fit['max_depth']} m, ladders masked out): point-to-plane ICP of "
+        "deskewed /scan_cloud sweeps onto the registered depth of whole frames (walls, floor); lidar "
+        "floor plane per sweep for T_base_lidar. No targets; measured on the 2026-11-28 hall recording.",
     }
     MOUNT_FILE.write_text(json.dumps(config, indent=1) + "\n")
     return config
@@ -990,8 +1193,8 @@ def nearest(a, b, chunk=2000):
     a, b = np.asarray(a, np.float32), np.asarray(b, np.float32)
     out = np.empty(len(a), np.float32)
     for k in range(0, len(a), chunk):
-        d = ((a[k:k + chunk, None, :] - b[None, :, :]) ** 2).sum(-1)
-        out[k:k + chunk] = np.sqrt(d.min(axis=1))
+        d = ((a[k : k + chunk, None, :] - b[None, :, :]) ** 2).sum(-1)
+        out[k : k + chunk] = np.sqrt(d.min(axis=1))
     return out
 
 
@@ -1002,13 +1205,18 @@ def command_mount(args):
     level pose with the camera level at the pose, as lift.py assumed) and compared with the ladder's
     lidar points: per frame, and pass 2's depth points against pass 1's lidar points (and back)."""
     from ultron.pipeline.depth_points import camera_to_base, floor_plane, object_points
+
     rng = np.random.default_rng(0)
     folder = Path(args.out) / "cache" / args.bag
     config = write_mount(folder, args.alternative)
     T_base_cam = np.asarray(config["T_base_cam"])
     T_lidar_cam = np.asarray(config["T_lidar_cam"])
-    mounts = {"6dof_pose_fitted": None, "level_pose_measured_mount": T_base_cam,
-              "level_pose_nominal_mount": nominal_mount(config["lidar_height_m"]), "level_pose_no_mount": "legacy"}
+    mounts = {
+        "6dof_pose_fitted": None,
+        "level_pose_measured_mount": T_base_cam,
+        "level_pose_nominal_mount": nominal_mount(config["lidar_height_m"]),
+        "level_pose_no_mount": "legacy",
+    }
     meta = json.loads((folder / "frames.json").read_text())
     camera = Calibration(meta["intrinsics"], meta["image_size"])
     camera.range_bias = config["depth_range_bias"]
@@ -1025,7 +1233,9 @@ def command_mount(args):
         T_world_lidar = T_world_cam @ np.linalg.inv(T_lidar_cam)
         yaw = math.atan2(T_world_lidar[1, 0], T_world_lidar[0, 0])
         det = frames[label["key"]]["detections"][label["index"]]
-        found = object_points(depth, det["outline"] or det["box"], camera, "ladder", floor=floor_plane(depth, camera))
+        found = object_points(
+            depth, det["outline"] or det["box"], camera, "ladder", floor=floor_plane(depth, camera)
+        )
         model = ref[f"ladder_{label['index']}"]
         if len(found) < 20 or len(model) < 20:
             continue
@@ -1043,28 +1253,47 @@ def command_mount(args):
                 if isinstance(mount, str):
                     base[:, 2] += config["camera_height_m"]
                 c, s_ = math.cos(yaw), math.sin(yaw)
-                world = np.stack([T_world_lidar[0, 3] + c * base[:, 0] - s_ * base[:, 1],
-                                  T_world_lidar[1, 3] + s_ * base[:, 0] + c * base[:, 1],
-                                  T_world_lidar[2, 3] - config["lidar_height_m"] + base[:, 2]], axis=1)
+                world = np.stack(
+                    [
+                        T_world_lidar[0, 3] + c * base[:, 0] - s_ * base[:, 1],
+                        T_world_lidar[1, 3] + s_ * base[:, 0] + c * base[:, 1],
+                        T_world_lidar[2, 3] - config["lidar_height_m"] + base[:, 2],
+                    ],
+                    axis=1,
+                )
             depth_pts[name][which].append(world)
             if seen[pick].sum() >= 20:
                 frame_nn[name].append(nearest(world[seen[pick]], lidar))
-    report = {"ladder": args.ladder, "frames": {k: len(v) for k, v in lidar_pts.items()},
-              "note": "distances from depth points (in the lidar's view) to the nearest lidar point of the ladder"}
+    report = {
+        "ladder": args.ladder,
+        "frames": {k: len(v) for k, v in lidar_pts.items()},
+        "note": "distances from depth points (in the lidar's view) to the nearest lidar point of the ladder",
+    }
     union = {k: np.concatenate(v) for k, v in lidar_pts.items() if v}
     if len(union) == 2:
-        report["lidar_pass2_to_pass1_median_m"] = round(float(np.median(nearest(union["pass2"], union["pass1"]))), 3)
+        report["lidar_pass2_to_pass1_median_m"] = round(
+            float(np.median(nearest(union["pass2"], union["pass1"]))), 3
+        )
     for name in mounts:
         nn = np.concatenate(frame_nn[name]) if frame_nn[name] else np.zeros(0)
-        entry = {"same_frame_median_m": round(float(np.median(nn)), 3) if len(nn) else None,
-                 "same_frame_within_10cm": round(float((nn < 0.1).mean()), 3) if len(nn) else None}
+        entry = {
+            "same_frame_median_m": round(float(np.median(nn)), 3) if len(nn) else None,
+            "same_frame_within_10cm": round(float((nn < 0.1).mean()), 3) if len(nn) else None,
+        }
         if len(union) == 2 and depth_pts[name]["pass1"] and depth_pts[name]["pass2"]:
             d2 = np.concatenate(depth_pts[name]["pass2"])
             d1 = np.concatenate(depth_pts[name]["pass1"])
             d2 = d2[in_lidar_band(d2, union)]
             d1 = d1[in_lidar_band(d1, union)]
-            for tag, d, other in (("pass2_depth_to_pass1_lidar", d2, union["pass1"]), ("pass1_depth_to_pass2_lidar", d1, union["pass2"]),
-                                  ("pass2_depth_to_pass1_depth", d2, d1[rng.choice(len(d1), min(len(d1), 8000), replace=False)])):
+            for tag, d, other in (
+                ("pass2_depth_to_pass1_lidar", d2, union["pass1"]),
+                ("pass1_depth_to_pass2_lidar", d1, union["pass2"]),
+                (
+                    "pass2_depth_to_pass1_depth",
+                    d2,
+                    d1[rng.choice(len(d1), min(len(d1), 8000), replace=False)],
+                ),
+            ):
                 nn2 = nearest(d[rng.choice(len(d), min(len(d), 4000), replace=False)], other)
                 entry[tag + "_median_m"] = round(float(np.median(nn2)), 3)
                 entry[tag + "_within_10cm"] = round(float((nn2 < 0.1).mean()), 3)
@@ -1088,10 +1317,21 @@ def best_shift(a, b, reach=0.3, step=0.02):
     """The xy shift of `a` (coarse to fine grid) that minimises its median distance to `b`: [dx, dy, |d|]."""
     best = np.zeros(2)
     for size in (step * 4, step, step / 4):
-        grid = np.arange(-reach, reach + 1e-9, size) if size == step * 4 else np.arange(-2 * size * 4, 2 * size * 4 + 1e-9, size)
+        grid = (
+            np.arange(-reach, reach + 1e-9, size)
+            if size == step * 4
+            else np.arange(-2 * size * 4, 2 * size * 4 + 1e-9, size)
+        )
         centre = best.copy()
-        scores = [(float(np.median(nearest(a + [centre[0] + dx, centre[1] + dy, 0], b))), centre[0] + dx, centre[1] + dy)
-                  for dx in grid for dy in grid]
+        scores = [
+            (
+                float(np.median(nearest(a + [centre[0] + dx, centre[1] + dy, 0], b))),
+                centre[0] + dx,
+                centre[1] + dy,
+            )
+            for dx in grid
+            for dy in grid
+        ]
         _, bx, by = min(scores)
         best = np.array([bx, by])
     return [round(float(best[0]), 3), round(float(best[1]), 3), round(float(np.linalg.norm(best)), 3)]
@@ -1112,55 +1352,89 @@ def _stats(rows):
     def med(values, f=np.median):
         values = [v for v in values if v is not None]
         return f(values) if values else float("nan")
+
     errors = [r["error"] for r in rows if "error" in r]
     seen = [r["error_seen"] for r in rows if "error_seen" in r]
     checked = [r for r in rows if "on_ladder" in r]
     return dict(
-        n=len(rows), ranged=len(errors),
+        n=len(rows),
+        ranged=len(errors),
         abs_err=med(np.abs(errors)) if errors else float("nan"),
         p90_err=float(np.percentile(np.abs(errors), 90)) if errors else float("nan"),
-        bias=med(errors), seen_abs=med(np.abs(seen)) if seen else float("nan"), seen_bias=med(seen),
-        on_ladder=med([r["on_ladder"] for r in checked], np.mean), on_other=med([r["on_other"] for r in checked], np.mean),
+        bias=med(errors),
+        seen_abs=med(np.abs(seen)) if seen else float("nan"),
+        seen_bias=med(seen),
+        on_ladder=med([r["on_ladder"] for r in checked], np.mean),
+        on_other=med([r["on_other"] for r in checked], np.mean),
         on_nothing=med([r["on_nothing"] for r in checked], np.mean),
         weighted=med([r["on_ladder_weighted"] for r in checked], np.mean),
-        complete=med([r.get("completeness") for r in checked], np.mean), points=med([r["n"] for r in rows]),
+        complete=med([r.get("completeness") for r in checked], np.mean),
+        points=med([r["n"] for r in rows]),
         ray_abs=med([abs(r["ray_error"]) for r in rows if "ray_error" in r]),
         ray_bias=med([r["ray_error"] for r in rows if "ray_error" in r]),
         ray_10=med([r["ray_within_10cm"] for r in rows if "ray_error" in r], np.mean),
-        ms=med([r["ms"] for r in rows]), empty=sum(r["n"] == 0 for r in rows))
+        ms=med([r["ms"] for r in rows]),
+        empty=sum(r["n"] == 0 for r in rows),
+    )
 
 
 def table(groups, title):
-    lines = [f"**{title}**", "",
-             "| group | n | range err median abs / p90 / bias (m) | along-ray err abs / bias (m) | along-ray within 10 cm | on ladder | other | nothing | on ladder, weighted | lidar points covered | points | empty | ms |",
-             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    lines = [
+        f"**{title}**",
+        "",
+        "| group | n | range err median abs / p90 / bias (m) | along-ray err abs / bias (m) | along-ray within 10 cm | on ladder | other | nothing | on ladder, weighted | lidar points covered | points | empty | ms |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
     for name, rows in groups:
         if not rows:
             continue
         s = _stats(rows)
-        lines.append(f"| {name} | {s['n']} | {s['abs_err']:.2f} / {s['p90_err']:.2f} / {s['bias']:+.2f} | "
-                     f"{s['ray_abs']:.3f} / {s['ray_bias']:+.3f} | {s['ray_10']:.1%} | {s['on_ladder']:.1%} | {s['on_other']:.1%} | "
-                     f"{s['on_nothing']:.1%} | {s['weighted']:.1%} | {s['complete']:.1%} | {s['points']:.0f} | {s['empty']} | {s['ms']:.1f} |")
+        lines.append(
+            f"| {name} | {s['n']} | {s['abs_err']:.2f} / {s['p90_err']:.2f} / {s['bias']:+.2f} | "
+            f"{s['ray_abs']:.3f} / {s['ray_bias']:+.3f} | {s['ray_10']:.1%} | {s['on_ladder']:.1%} | {s['on_other']:.1%} | "
+            f"{s['on_nothing']:.1%} | {s['weighted']:.1%} | {s['complete']:.1%} | {s['points']:.0f} | {s['empty']} | {s['ms']:.1f} |"
+        )
     return "\n".join(lines) + "\n"
 
 
 def command_summary(args):
     results = json.loads((Path(args.out) / args.results).read_text())
     methods = list(dict.fromkeys(r["method"] for r in results))
-    text = [table([(m, [r for r in results if r["method"] == m]) for m in methods], "All labelled detections, by method")]
+    text = [
+        table(
+            [(m, [r for r in results if r["method"] == m]) for m in methods],
+            "All labelled detections, by method",
+        )
+    ]
     for m in args.detail:
         rows = [r for r in results if r["method"] == m]
-        text.append(table([(f"{lo}-{hi} m", [r for r in rows if r["lidar_range"] and lo <= r["lidar_range"] < hi])
-                           for lo, hi in BINS], f"{m} by lidar range"))
-        text.append(table([(ladder, [r for r in rows if r["ladder"] == ladder])
-                           for ladder in sorted({r["ladder"] for r in rows})], f"{m} by ladder"))
+        text.append(
+            table(
+                [
+                    (f"{lo}-{hi} m", [r for r in rows if r["lidar_range"] and lo <= r["lidar_range"] < hi])
+                    for lo, hi in BINS
+                ],
+                f"{m} by lidar range",
+            )
+        )
+        text.append(
+            table(
+                [
+                    (ladder, [r for r in rows if r["ladder"] == ladder])
+                    for ladder in sorted({r["ladder"] for r in rows})
+                ],
+                f"{m} by ladder",
+            )
+        )
     out = "\n".join(text)
     (Path(args.out) / (Path(args.results).stem + "_summary.md")).write_text(out)
     print(out)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--out", default=str(ROOT / "runs" / "depth_eval"))
     sub = parser.add_subparsers(dest="command", required=True)
     scan = sub.add_parser("scan")
@@ -1192,13 +1466,23 @@ def main():
     mount.add_argument("--bag", default="rosbag2_2026_11_28-00_48_42")
     mount.add_argument("--alternative", default="extrinsic_d5.json")
     mount.add_argument("--ladder", default="hall_A")
-    mount.add_argument("--split", type=float, default=20.0, help="seconds from the start: pass 1 before, pass 2 after")
+    mount.add_argument(
+        "--split", type=float, default=20.0, help="seconds from the start: pass 1 before, pass 2 after"
+    )
     summary = sub.add_parser("summary")
     summary.add_argument("--results", default="results.json")
     summary.add_argument("--detail", nargs="*", default=["object_points", "legacy_lift"])
     args = parser.parse_args()
-    {"summary": command_summary, "mount": command_mount, "pictures": command_pictures, "scan": command_scan, "lidar": command_lidar, "extrinsic": command_extrinsic, "label": command_label,
-     "eval": command_eval}[args.command](args)
+    {
+        "summary": command_summary,
+        "mount": command_mount,
+        "pictures": command_pictures,
+        "scan": command_scan,
+        "lidar": command_lidar,
+        "extrinsic": command_extrinsic,
+        "label": command_label,
+        "eval": command_eval,
+    }[args.command](args)
 
 
 if __name__ == "__main__":

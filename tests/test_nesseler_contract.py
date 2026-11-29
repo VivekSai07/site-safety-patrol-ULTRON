@@ -1,12 +1,12 @@
-from copy import deepcopy
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import unittest
-from unittest import mock
 import uuid
+from copy import deepcopy
+from pathlib import Path
+from unittest import mock
 
 from ultron.capture_session import CaptureSession
 from ultron.checklist import (
@@ -106,9 +106,7 @@ class DraftContractTests(unittest.TestCase):
                 evidence_ids=["label"],
                 provenance={"method": "fixture", "producer": "test"},
             )
-        self.assertEqual(
-            draft["field_observations"]["demo_label_text"]["coverage"], "CONFLICTING"
-        )
+        self.assertEqual(draft["field_observations"]["demo_label_text"]["coverage"], "CONFLICTING")
 
     def test_validation_rejects_hidden_conflicts_in_draft_and_history(self):
         draft = new_draft(session_id="hidden-conflict", ladder_id="ladder")
@@ -146,9 +144,7 @@ class DraftContractTests(unittest.TestCase):
         mapping = schema["x-form-mapping"]
         catalog = mapping["field_catalog"]
         self.assertNotEqual(schema["properties"]["form_id"]["const"], FORM_ID)
-        self.assertEqual(
-            schema["properties"]["form_id"]["const"], "ultron_synthetic_ladder_demo_v1"
-        )
+        self.assertEqual(schema["properties"]["form_id"]["const"], "ultron_synthetic_ladder_demo_v1")
         self.assertIn("Synthetic", mapping["catalog_notice"])
         self.assertIn("not an official form", mapping["catalog_notice"])
         self.assertIn("not a source-page mapping", mapping["catalog_notice"])
@@ -212,9 +208,7 @@ class DraftContractTests(unittest.TestCase):
                 restored["inspection_history"][0]["field_observations"]["demo_overview_note"]["coverage"],
                 "CONFLICTING",
             )
-            self.assertEqual(
-                restored["field_observations"]["demo_physical_review"]["coverage"], "HUMAN_ONLY"
-            )
+            self.assertEqual(restored["field_observations"]["demo_physical_review"]["coverage"], "HUMAN_ONLY")
             self.assertEqual(restored["human_review"]["status"], "PENDING")
         with self.assertRaisesRegex(ValueError, "schema or form"):
             serialize_draft(restored)
@@ -233,12 +227,19 @@ class DraftContractTests(unittest.TestCase):
                 lambda: validate_draft(generic),
                 lambda: serialize_draft(generic),
                 lambda: add_proposal(
-                    generic, "demo_label_text", value="X", coverage="OBSERVED",
-                    evidence_ids=["image"], provenance={"method": "fixture", "producer": "test"},
+                    generic,
+                    "demo_label_text",
+                    value="X",
+                    coverage="OBSERVED",
+                    evidence_ids=["image"],
+                    provenance={"method": "fixture", "producer": "test"},
                 ),
                 lambda: add_label_date_observation(
-                    generic, date_role="NEXT_INSPECTION", value="2027",
-                    evidence_ids=["image"], provenance={"method": "fixture", "producer": "test"},
+                    generic,
+                    date_role="NEXT_INSPECTION",
+                    value="2027",
+                    evidence_ids=["image"],
+                    provenance={"method": "fixture", "producer": "test"},
                 ),
                 lambda: append_inspection_record(generic, inspection_id="other", column_number=1),
             )
@@ -328,12 +329,19 @@ class DraftContractTests(unittest.TestCase):
         before = deepcopy(draft)
         with self.assertRaisesRegex(ValueError, "require a value"):
             add_proposal(
-                draft, "demo_label_text", value=None, coverage="OBSERVED",
-                evidence_ids=["label"], provenance={"method": "fixture", "producer": "test"},
+                draft,
+                "demo_label_text",
+                value=None,
+                coverage="OBSERVED",
+                evidence_ids=["label"],
+                provenance={"method": "fixture", "producer": "test"},
             )
         with self.assertRaisesRegex(ValueError, "require a value"):
             add_label_date_observation(
-                draft, date_role="NEXT_INSPECTION", value=None, evidence_ids=["label"],
+                draft,
+                date_role="NEXT_INSPECTION",
+                value=None,
+                evidence_ids=["label"],
                 provenance={"method": "fixture", "producer": "test"},
             )
         self.assertEqual(draft, before)
@@ -344,8 +352,12 @@ class DraftContractTests(unittest.TestCase):
 
         draft = new_draft(session_id="s", ladder_id="demo")
         add_proposal(
-            draft, "demo_label_text", value="X", coverage="OBSERVED",
-            evidence_ids=["label"], provenance={"method": "fixture", "producer": "test"},
+            draft,
+            "demo_label_text",
+            value="X",
+            coverage="OBSERVED",
+            evidence_ids=["label"],
+            provenance={"method": "fixture", "producer": "test"},
         )
         draft["field_observations"]["demo_label_text"]["proposals"][0]["value"] = None
         with self.assertRaisesRegex(ValueError, "requires a value"):
@@ -353,7 +365,10 @@ class DraftContractTests(unittest.TestCase):
 
         draft = new_draft(session_id="s", ladder_id="demo")
         add_label_date_observation(
-            draft, date_role="NEXT_INSPECTION", value="2027", evidence_ids=["label"],
+            draft,
+            date_role="NEXT_INSPECTION",
+            value="2027",
+            evidence_ids=["label"],
             provenance={"method": "fixture", "producer": "test"},
         )
         draft["label_date_observations"][0]["value"] = None
@@ -372,8 +387,12 @@ class DraftContractTests(unittest.TestCase):
             self._write_schema(schema)
             with self.assertRaisesRegex(ValueError, "human-only"):
                 add_proposal(
-                    draft, "demo_physical_review", value="done", coverage="OBSERVED",
-                    evidence_ids=["image"], provenance={"method": "fixture", "producer": "test"},
+                    draft,
+                    "demo_physical_review",
+                    value="done",
+                    coverage="OBSERVED",
+                    evidence_ids=["image"],
+                    provenance={"method": "fixture", "producer": "test"},
                 )
             self.assertEqual(draft["field_observations"]["demo_physical_review"]["coverage"], "HUMAN_ONLY")
 
@@ -414,14 +433,10 @@ class DraftContractTests(unittest.TestCase):
         )
         self.assertEqual(first["source_heading"], "Example B")
         with self.assertRaises(ValueError):
-            append_inspection_record(
-                draft, inspection_id="inspection-1", column_number=1
-            )
+            append_inspection_record(draft, inspection_id="inspection-1", column_number=1)
         self.assertEqual(len(draft["inspection_history"]), 1)
         self.assertEqual(len(draft["field_observations"]["demo_label_text"]["proposals"]), 2)
-        self.assertEqual(
-            draft["field_observations"]["demo_label_text"]["coverage"], "CONFLICTING"
-        )
+        self.assertEqual(draft["field_observations"]["demo_label_text"]["coverage"], "CONFLICTING")
         self.assertEqual(conflicting_date["coverage"], "CONFLICTING")
         self.assertEqual(
             [item["date_role"] for item in draft["label_date_observations"]],
@@ -439,9 +454,7 @@ class DraftContractTests(unittest.TestCase):
 
     def test_human_only_and_not_applicable_fields_stay_unresolved_or_reasoned(self):
         draft = new_draft(session_id="session-2", ladder_id="ladder-2")
-        self.assertEqual(
-            draft["field_observations"]["demo_physical_review"]["coverage"], "HUMAN_ONLY"
-        )
+        self.assertEqual(draft["field_observations"]["demo_physical_review"]["coverage"], "HUMAN_ONLY")
         with self.assertRaises(ValueError):
             add_proposal(
                 draft,
@@ -470,9 +483,7 @@ class DraftContractTests(unittest.TestCase):
             provenance={"method": "MANUAL_TRANSCRIPTION", "producer": "operator"},
         )
         self.assertEqual(
-            draft["field_observations"]["demo_overview_note"]["proposals"][0][
-                "untrusted"
-            ],
+            draft["field_observations"]["demo_overview_note"]["proposals"][0]["untrusted"],
             True,
         )
 
@@ -520,9 +531,7 @@ class CaptureSessionContractTests(unittest.TestCase):
         self.assertTrue(image["untrusted"])
         self.assertNotIn(str(self.source.resolve()), json.dumps(image))
         with self.assertRaises(FileExistsError):
-            CaptureSession.create(
-                root, ladder_id="ladder-B", session_id="session-A"
-            )
+            CaptureSession.create(root, ladder_id="ladder-B", session_id="session-A")
         self.assertEqual(stored.read_bytes(), self.source.read_bytes())
         with self.assertRaises(ValueError):
             session.add_image(self.source, ladder_id="neighbor-ladder")
@@ -542,10 +551,13 @@ class CaptureSessionContractTests(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             session.add_image(self.source, evidence_id="overview")
         reopened = CaptureSession.open(session.path)
-        self.assertEqual([item["evidence_id"] for item in reopened.list_evidence()], [
-            "label-crop",
-            "overview",
-        ])
+        self.assertEqual(
+            [item["evidence_id"] for item in reopened.list_evidence()],
+            [
+                "label-crop",
+                "overview",
+            ],
+        )
 
 
 if __name__ == "__main__":

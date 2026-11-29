@@ -1,4 +1,5 @@
 """Common rclpy entry point: init, construct, spin, clean shutdown on SIGINT/SIGTERM."""
+
 import signal
 
 
@@ -20,7 +21,7 @@ def run(node_name, factory, argv=None, multithreaded=False):
     finally:
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        if impl is not None and hasattr(impl, 'close'):
+        if impl is not None and hasattr(impl, "close"):
             impl.close()
         executor.shutdown()
         node.destroy_node()

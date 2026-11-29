@@ -21,17 +21,22 @@ def predict(ground_truth, image_root, detector):
         for detection in detector.detect(str(path)):
             coords = detection["box_xyxy"]
             score = float(detection["confidence"])
-            if len(coords) != 4 or not all(math.isfinite(float(x)) for x in coords) or not math.isfinite(score):
+            if (
+                len(coords) != 4
+                or not all(math.isfinite(float(x)) for x in coords)
+                or not math.isfinite(score)
+            ):
                 raise ValueError("Detector returned nonfinite or malformed predictions")
             if not 0 <= score <= 1:
                 raise ValueError("Detector returned an invalid confidence")
             x1, y1, x2, y2 = (float(x) for x in coords)
-            x1, x2 = max(0., x1), min(float(image["width"]), x2)
-            y1, y2 = max(0., y1), min(float(image["height"]), y2)
+            x1, x2 = max(0.0, x1), min(float(image["width"]), x2)
+            y1, y2 = max(0.0, y1), min(float(image["height"]), y2)
             if x2 <= x1 or y2 <= y1:
                 raise ValueError("Detector returned an empty or out-of-frame box")
-            predictions.append({"image_id": image_id, "category_id": 1,
-                                "bbox": [x1, y1, x2 - x1, y2 - y1], "score": score})
+            predictions.append(
+                {"image_id": image_id, "category_id": 1, "bbox": [x1, y1, x2 - x1, y2 - y1], "score": score}
+            )
     return predictions
 
 
@@ -52,8 +57,9 @@ def main(argv=None):
         parser.error("output already exists")
     try:
         ground_truth = json.loads(Path(args.ground_truth).read_text(encoding="utf-8"))
-        detector = YoloLadderDetector(str(checkpoint), family=args.family, device=args.device,
-                                      allow_download=False)
+        detector = YoloLadderDetector(
+            str(checkpoint), family=args.family, device=args.device, allow_download=False
+        )
         predictions = predict(ground_truth, args.image_root, detector)
         with output.open("x", encoding="utf-8") as file:
             json.dump(predictions, file, indent=2, allow_nan=False)
@@ -64,8 +70,10 @@ def main(argv=None):
                 hasher.update(block)
         digest = hasher.hexdigest()
         print(f"Wrote {len(predictions)} ladder predictions to {output}")
-        print(f"checkpoint_sha256={digest} family={args.family} device={args.device}; "
-              "inspection_label is unassessed")
+        print(
+            f"checkpoint_sha256={digest} family={args.family} device={args.device}; "
+            "inspection_label is unassessed"
+        )
     except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
         parser.exit(2, f"detection prediction error: {exc}\n")
 

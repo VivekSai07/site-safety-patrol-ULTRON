@@ -5,11 +5,12 @@ Simulation evidence only. Runs whichever `ultron` is on PYTHONPATH (before / aft
         --map LAD-003=L01,LAD-002=L04 --out OUT
 Writes OUT/ladders/<GT id>/sheet.json and OUT/summary.json in run_eval.py's layout (score with score_eval.py,
 --world room: the run's room is the original demo room)."""
+
 import argparse
 import json
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
 from ultron.pipeline.inspection import Inspection
 from ultron.pipeline.keyframes import KeyframeStore
@@ -30,7 +31,9 @@ class Survey:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--run", type=Path, required=True, help="a pipeline workspace: objects.json, keyframes.json")
+    ap.add_argument(
+        "--run", type=Path, required=True, help="a pipeline workspace: objects.json, keyframes.json"
+    )
     ap.add_argument("--map", required=True, help="OBJECT=GT,... which ground-truth ladder each object is")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--model", default="qwen3-vl:8b-instruct")
@@ -41,8 +44,14 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     saved = {o["id"]: o for o in json.loads((args.run / "objects.json").read_text())}
     keyframes = KeyframeStore(args.run)
-    vlm = CountingVlm(model=args.model, triage_model=args.model, base_url=args.base_url, api_key="ollama",
-                    cache_dir=args.cache, timeout=900)
+    vlm = CountingVlm(
+        model=args.model,
+        triage_model=args.model,
+        base_url=args.base_url,
+        api_key="ollama",
+        cache_dir=args.cache,
+        timeout=900,
+    )
     store = Store(args.out)
     summary = {}
     for object_id, ladder in mapping.items():
@@ -50,7 +59,9 @@ def main():
         fields.update(id=object_id, status="FOUND", result={})
         site_object = SiteObject(**fields)
         objects = Objects([site_object])
-        inspection = Inspection(objects, keyframes, vlm, store, Survey(), min_sightings=1, mission="SAME", by_section=True)
+        inspection = Inspection(
+            objects, keyframes, vlm, store, Survey(), min_sightings=1, mission="SAME", by_section=True
+        )
         start, calls0, requests0 = time.time(), vlm.calls, vlm.requests
         job = inspection.prepare(site_object)
         answer = inspection.ask(job)
@@ -59,12 +70,22 @@ def main():
         source = args.out / "ladders" / object_id
         if source.is_dir():
             source.rename(args.out / "ladders" / ladder)
-        summary[ladder] = {"object": object_id, "status": site_object.status, "result": site_object.result,
-                           "photos": [f.name for f in job["frames"]], "vlm_calls": vlm.calls - calls0, "vlm_requests": vlm.requests - requests0,
-                           "keyframes": len(keyframes.for_object(object_id)), "goals": [],
-                           "seconds": round(time.time() - start, 1)}
-        print(f"{object_id}={ladder}: {site_object.result.get('status')} calls {vlm.calls - calls0} "
-              f"{summary[ladder]['seconds']} s", flush=True)
+        summary[ladder] = {
+            "object": object_id,
+            "status": site_object.status,
+            "result": site_object.result,
+            "photos": [f.name for f in job["frames"]],
+            "vlm_calls": vlm.calls - calls0,
+            "vlm_requests": vlm.requests - requests0,
+            "keyframes": len(keyframes.for_object(object_id)),
+            "goals": [],
+            "seconds": round(time.time() - start, 1),
+        }
+        print(
+            f"{object_id}={ladder}: {site_object.result.get('status')} calls {vlm.calls - calls0} "
+            f"{summary[ladder]['seconds']} s",
+            flush=True,
+        )
         (args.out / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
 
 

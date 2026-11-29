@@ -8,6 +8,7 @@
 
 All return True once the robot stands at the request and may capture, False otherwise.
 """
+
 import json
 import time
 import urllib.error
@@ -28,17 +29,24 @@ class Operator:
         self.ask = ask
 
     def go_to(self, request):
-        reply = self.ask(f"{request.object_id}: {request.reason}. Drive to x={request.x} y={request.y} "
-                         f"yaw={request.yaw} and press Enter (or type s to skip): ")
+        reply = self.ask(
+            f"{request.object_id}: {request.reason}. Drive to x={request.x} y={request.y} "
+            f"yaw={request.yaw} and press Enter (or type s to skip): "
+        )
         return reply.strip().lower() not in ("s", "skip", "n")
 
 
 def http_json(url, timeout=10):
     """call(method, path, body) -> (status, parsed JSON or None) against the dashboard at `url`.
     An HTTP error returns its JSON body too (FastAPI: {"detail": ...}); no answer is status 0."""
+
     def call(method, path, body=None):
-        request = urllib.request.Request(url.rstrip("/") + path, json.dumps(body).encode() if body else None,
-                                         {"Content-Type": "application/json"}, method=method)
+        request = urllib.request.Request(
+            url.rstrip("/") + path,
+            json.dumps(body).encode() if body else None,
+            {"Content-Type": "application/json"},
+            method=method,
+        )
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.status, json.loads(response.read() or b"null")
@@ -49,6 +57,7 @@ def http_json(url, timeout=10):
                 return error.code, None
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             return 0, None
+
     return call
 
 
@@ -66,6 +75,7 @@ class DashboardNavigator:
     there: try another side), BUSY (the explorer drives, or is pausing), PREEMPTED (an operator
     goal is underway or replaced ours, or ours was cancelled: stand down), UNAVAILABLE (no
     dashboard, goals disabled, or no navigation). Only FAILED says anything about the place."""
+
     moves = True
     FINAL = {"SUCCEEDED": REACHED, "FAILED": FAILED, "CANCELED": PREEMPTED}
 
@@ -78,8 +88,9 @@ class DashboardNavigator:
         return self.outcome == REACHED
 
     def _go(self, request):
-        status, goal = self.call("POST", "/api/goal", {"x": request.x, "y": request.y, "yaw": request.yaw,
-                                                       "by": "pipeline"})
+        status, goal = self.call(
+            "POST", "/api/goal", {"x": request.x, "y": request.y, "yaw": request.yaw, "by": "pipeline"}
+        )
         if status == 409:
             text = detail(goal)
             return (PREEMPTED if "operator" in text else BUSY), text
@@ -103,14 +114,18 @@ class DashboardNavigator:
     def idle(self):
         """No operator goal underway: the pipeline may send one."""
         status, current = self.call("GET", "/api/goal")
-        return status == 200 and not (current and current.get("status") in ("SENT", "ACCEPTED")
-                                      and current.get("by", "operator") != "pipeline")
+        return status == 200 and not (
+            current
+            and current.get("status") in ("SENT", "ACCEPTED")
+            and current.get("by", "operator") != "pipeline"
+        )
 
 
 class Exploration:
     """The explorer seen through the dashboard (`/api/exploration`): its state, and a pause lease
     the pipeline holds while it collects views (docs/EXPLORATION_CONTRACT.md). Calls are short
     (timeout 2 s) since they run on the survey's thread."""
+
     DRIVING = {"STARTING", "EXPLORING", "RESUMING"}
 
     def __init__(self, call, lease_s=60.0):
@@ -121,8 +136,11 @@ class Exploration:
         return answer if status == 200 and isinstance(answer, dict) else None
 
     def _act(self, action, reason=""):
-        status, answer = self.call("POST", "/api/exploration", {"action": action, "by": "pipeline",
-                                                               "lease_s": self.lease_s, "reason": reason})
+        status, answer = self.call(
+            "POST",
+            "/api/exploration",
+            {"action": action, "by": "pipeline", "lease_s": self.lease_s, "reason": reason},
+        )
         return status in (200, 201), detail(answer)
 
     def pause(self, reason=""):
@@ -143,6 +161,7 @@ class ContractNavigator:
     the robot). The request counts as reached only once the backend reports the robot settled
     and ready to capture.
     """
+
     moves = True
 
     def __init__(self, backend, params, mission_id, map_id, map_version, spin=lambda: None, clock=time.time):
@@ -152,10 +171,19 @@ class ContractNavigator:
 
     def go_to(self, request):
         from ..autonomy.navigation_contract import make_goal
-        goal = make_goal(request.x, request.y, request.yaw, mission_id=self.mission_id, map_id=self.map_id,
-                         map_version=self.map_version, params=self.params, now=self.clock(),
-                         reason=f"INSPECT: {request.view} view of {request.object_id}, {request.reason}",
-                         asset_id=request.object_id)
+
+        goal = make_goal(
+            request.x,
+            request.y,
+            request.yaw,
+            mission_id=self.mission_id,
+            map_id=self.map_id,
+            map_version=self.map_version,
+            params=self.params,
+            now=self.clock(),
+            reason=f"INSPECT: {request.view} view of {request.object_id}, {request.reason}",
+            asset_id=request.object_id,
+        )
         rejected = self.backend.submit(goal)
         while rejected is None and not self.backend.done():
             self.spin()

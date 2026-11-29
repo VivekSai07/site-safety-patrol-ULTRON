@@ -13,6 +13,7 @@ cloud  lidar points, float32 x, y, z. "frame": "sensor" (the lidar frame, defaul
        when TF has no pose; "map" (moved into the map with TF, cropped, thinned) for discovery
        (ladders lying on the floor) once localisation runs
 """
+
 import json
 import struct
 import zlib
@@ -59,19 +60,29 @@ def frame_message(stamp, color, depth_mm, color_k, depth_k, rotation, translatio
     """color: HxWx3 uint8 RGB. depth_mm: HxW uint16. *_k: (fx, fy, cx, cy). pose: (x, y, yaw) or None.
     odom: the same moment's (x, y, yaw) in the odometry frame, or None (older relays send none)."""
     color, depth_mm = np.ascontiguousarray(color, np.uint8), np.ascontiguousarray(depth_mm, np.uint16)
-    return pack({"kind": "frame", "stamp": float(stamp), "pose": None if pose is None else [float(v) for v in pose],
-                 "odom": None if odom is None else [float(v) for v in odom],
-                 "color_shape": list(color.shape), "depth_shape": list(depth_mm.shape),
-                 "color_k": [float(v) for v in color_k], "depth_k": [float(v) for v in depth_k],
-                 "rotation": [float(v) for v in np.asarray(rotation).reshape(9)],
-                 "translation": [float(v) for v in np.asarray(translation).reshape(3)]},
-                {"color": color.tobytes(), "depth": depth_mm.tobytes()})
+    return pack(
+        {
+            "kind": "frame",
+            "stamp": float(stamp),
+            "pose": None if pose is None else [float(v) for v in pose],
+            "odom": None if odom is None else [float(v) for v in odom],
+            "color_shape": list(color.shape),
+            "depth_shape": list(depth_mm.shape),
+            "color_k": [float(v) for v in color_k],
+            "depth_k": [float(v) for v in depth_k],
+            "rotation": [float(v) for v in np.asarray(rotation).reshape(9)],
+            "translation": [float(v) for v in np.asarray(translation).reshape(3)],
+        },
+        {"color": color.tobytes(), "depth": depth_mm.tobytes()},
+    )
 
 
 def cloud_message(stamp, points, frame="sensor"):
     points = np.ascontiguousarray(points, np.float32).reshape(-1, 3)
-    return pack({"kind": "cloud", "stamp": float(stamp), "count": len(points), "frame": frame},
-                {"points": points.tobytes()})
+    return pack(
+        {"kind": "cloud", "stamp": float(stamp), "count": len(points), "frame": frame},
+        {"points": points.tobytes()},
+    )
 
 
 def thin(points, voxel=0.05):

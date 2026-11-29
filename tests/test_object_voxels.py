@@ -1,5 +1,6 @@
 """The 3D object layer: voxel overlap matching, revisit alignment, re-placement after a pose
 correction, and the occlusion-checked test of whether a photo shows an object."""
+
 import math
 import tempfile
 import unittest
@@ -16,7 +17,7 @@ CAMERA = Calibration((400.0, 400.0, 320.0, 240.0), (640, 480))
 
 def slab(x0, x1, y0, y1, z0, z1, step=0.05):
     """Points filling a box (metres, map frame), kept off voxel boundaries."""
-    g = np.mgrid[x0:x1 + 1e-9:step, y0:y1 + 1e-9:step, z0:z1 + 1e-9:step]
+    g = np.mgrid[x0 : x1 + 1e-9 : step, y0 : y1 + 1e-9 : step, z0 : z1 + 1e-9 : step]
     return np.stack([a.ravel() for a in g], axis=1) + 0.01
 
 
@@ -28,8 +29,13 @@ def solid(points, pose=(0.0, 0.0, 0.0), stamp=0.0, odom=None):
 def sighting(points, pose=(0.0, 0.0, 0.0), stamp=0.0, track=None, odom=None):
     s = solid(points, pose, stamp, odom)
     middle = v3.centres(s.keys)[:, :2].mean(axis=0)
-    return Sighting(Detection("ladder", [400, 200, 600, 900], 0.9, track), tuple(middle), 3.0,
-                    cells=s.cells().tolist(), solid=s)
+    return Sighting(
+        Detection("ladder", [400, 200, 600, 900], 0.9, track),
+        tuple(middle),
+        3.0,
+        cells=s.cells().tolist(),
+        solid=s,
+    )
 
 
 def ladder_a():  # an A-frame's two faces, 1.2 m wide, 2 m tall
@@ -50,7 +56,10 @@ class MatcherTest(unittest.TestCase):
 
     def test_identical_ladders_a_third_of_a_metre_apart_stay_two_whatever_the_tracker_says(self):
         a = [self.objects.observe(sighting(ladder_a(), stamp=t, track=1), float(t)) for t in range(3)][-1]
-        b = [self.objects.observe(sighting(ladder_b(), stamp=t, track=2), float(t), exclude={a.id}) for t in range(3, 6)][-1]
+        b = [
+            self.objects.observe(sighting(ladder_b(), stamp=t, track=2), float(t), exclude={a.id})
+            for t in range(3, 6)
+        ][-1]
         self.assertNotEqual(a.id, b.id)
         # The tracker swaps ids (it keeps one across neighbours): geometry overrules it.
         again = self.objects.observe(sighting(ladder_b(), stamp=7), 7.0, known=a.id)
@@ -69,8 +78,10 @@ class MatcherTest(unittest.TestCase):
         flat = self.objects.observe(sighting(slab(4.5, 6.5, 4.9, 5.3, 0.0, 0.1)), 1.0)
         self.assertNotEqual(standing.id, flat.id)
         # in 2D their floor cells overlap: the old footprint rule would have joined them
-        self.assertTrue(set(map(tuple, solid(slab(5.0, 6.0, 5.0, 5.05, 0.6, 2.0)).cells().tolist()))
-                        & set(map(tuple, solid(slab(4.5, 6.5, 4.9, 5.3, 0.0, 0.1)).cells().tolist())))
+        self.assertTrue(
+            set(map(tuple, solid(slab(5.0, 6.0, 5.0, 5.05, 0.6, 2.0)).cells().tolist()))
+            & set(map(tuple, solid(slab(4.5, 6.5, 4.9, 5.3, 0.0, 0.1)).cells().tolist()))
+        )
 
     def test_two_ladders_seen_apart_and_equally_supported_are_ambiguous(self):
         a = self.objects.observe(sighting(slab(5.0, 6.0, 5.0, 5.05, 0.0, 2.0)), 0.0)
@@ -88,6 +99,7 @@ class MatcherTest(unittest.TestCase):
 
     def test_association_is_fast(self):
         import time
+
         for k in range(8):  # eight ladders around the room, well seen
             for t in range(20):
                 self.objects.observe(sighting(ladder_a() + (2.0 * k, 0, 0), stamp=t), float(t), exclude=set())
@@ -195,7 +207,7 @@ class CorrectionTest(unittest.TestCase):
             survey = Survey(None, objects, None, Store())
             frame = Frame()
             frame.pose, frame.odom_pose = (2.5, 4.6, 0.0), odom
-            survey.correct(frame)                     # first correction seen: remembered
+            survey.correct(frame)  # first correction seen: remembered
             frame.pose, frame.odom_pose = (3.0, 4.6, 0.0), (3.0, 4.6, 0.0)  # SLAM fixed it: map == odom
             survey.correct(frame)
             [o] = objects.all()
@@ -235,7 +247,9 @@ class EvidenceTest(unittest.TestCase):
     def test_out_of_view(self):
         frame = type("F", (), {"pose": (0.0, 0.0, math.pi)})()
         behind = v3.camera_matrix(frame, None, None, 0.8)
-        self.assertEqual(v3.visible(self.keys, self.counts, behind, CAMERA, self.depth(2.92)).reason, "out of view")
+        self.assertEqual(
+            v3.visible(self.keys, self.counts, behind, CAMERA, self.depth(2.92)).reason, "out of view"
+        )
 
     def test_half_hidden_board_gives_the_box_of_the_part_in_view(self):
         depth = self.depth(2.92)
@@ -275,12 +289,15 @@ class SurveyEvidenceTest(unittest.TestCase):
 
     def setUp(self):
         try:
-            from test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+            from test_pipeline import CALIBRATION as cal
+            from test_pipeline import Rendered, facing, rectangle, rendered
         except ImportError:
-            from tests.test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+            from tests.test_pipeline import CALIBRATION as cal
+            from tests.test_pipeline import Rendered, facing, rectangle, rendered
         from ultron.pipeline.keyframes import KeyframeStore
         from ultron.pipeline.survey import Survey
         from ultron.protocol.store import Store
+
         self.helpers = (cal, facing, rectangle, rendered)
         self.root = tempfile.TemporaryDirectory()
         self.objects, self.keyframes = ObjectMap(self.root.name), KeyframeStore(self.root.name)
@@ -315,10 +332,11 @@ class SurveyEvidenceTest(unittest.TestCase):
             self.survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [ladder], float(stamp)))
         [found] = self.objects.all()
         [first, *_] = self.keyframes.for_object(found.id)
-        np.save(self.keyframes.root / first.depth, np.full((240, 320), 1.0, dtype=np.float16))  # now shows a wall
+        np.save(
+            self.keyframes.root / first.depth, np.full((240, 320), 1.0, dtype=np.float16)
+        )  # now shows a wall
         self.assertIn(first.id, self.survey.recheck_evidence())
         self.assertNotIn(first.id, [k.id for k in self.keyframes.for_object(found.id)])
-
 
     def test_project_boxes_puts_the_voxels_box_on_the_photo(self):
         cal, facing, rectangle, rendered = self.helpers
@@ -334,17 +352,24 @@ class SurveyEvidenceTest(unittest.TestCase):
 class SwitchTest(unittest.TestCase):
     def test_objects_2d_keeps_the_footprint_matching(self):
         try:
-            from test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+            from test_pipeline import CALIBRATION as cal
+            from test_pipeline import Rendered, facing, rectangle, rendered
         except ImportError:
-            from tests.test_pipeline import CALIBRATION as cal, Rendered, facing, rectangle, rendered
+            from tests.test_pipeline import CALIBRATION as cal
+            from tests.test_pipeline import Rendered, facing, rectangle, rendered
         from ultron.pipeline.keyframes import KeyframeStore
         from ultron.pipeline.survey import Survey
         from ultron.protocol.store import Store
+
         with tempfile.TemporaryDirectory() as root:
             objects = ObjectMap(root)
-            survey = Survey(Rendered(), objects, KeyframeStore(root), Store(root), cal, interval=0, voxels=False)
+            survey = Survey(
+                Rendered(), objects, KeyframeStore(root), Store(root), cal, interval=0, voxels=False
+            )
             for stamp in range(3):
-                survey.feed(rendered("a", facing((5.0, 5.0), 0, 3.0), [rectangle(5.0, 5.0, 0.3, 1.0)], float(stamp)))
+                survey.feed(
+                    rendered("a", facing((5.0, 5.0), 0, 3.0), [rectangle(5.0, 5.0, 0.3, 1.0)], float(stamp))
+                )
             [found] = objects.all()
             self.assertEqual(found.sightings, 3)
             self.assertIsNone(objects.voxels.get(found.id))

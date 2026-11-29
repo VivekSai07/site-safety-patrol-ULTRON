@@ -1,4 +1,5 @@
 """Part views, part crops, frame quality, the label reader in the form reader. No model, no network."""
+
 import math
 import unittest
 
@@ -33,7 +34,9 @@ def a_frame(position=(5.0, 5.0), along_x=True, height=2.0, lying=False):
 
 
 def keyframe(side, distance, box=(300, 0, 700, 1000), name="KF-00001"):
-    return Keyframe(name, "LAD-001", f"keyframes/{name}.jpg", 0.0, list(box), None, distance, side, 500.0, 0.9)
+    return Keyframe(
+        name, "LAD-001", f"keyframes/{name}.jpg", 0.0, list(box), None, distance, side, 500.0, 0.9
+    )
 
 
 def noise(size=(1280, 720), seed=0, level=None):
@@ -47,8 +50,8 @@ class CameraGeometryTest(unittest.TestCase):
     def test_feet_on_the_floor_fit_only_from_far_enough_and_cannot_reach_condition_detail(self):
         feet = parts.STANDING[0]
         distance, detail = parts.plan_range(feet, CAMERA)
-        self.assertAlmostEqual(distance, 1.73, delta=0.05)          # the floor enters the frame from here
-        self.assertLess(detail, form.CONDITION)                     # ~340 px/m: wear on a foot cap is out of reach
+        self.assertAlmostEqual(distance, 1.73, delta=0.05)  # the floor enters the frame from here
+        self.assertLess(detail, form.CONDITION)  # ~340 px/m: wear on a foot cap is out of reach
         self.assertEqual(parts.ceiling(feet, CAMERA), {"5.1": True, "5.2": False})
 
     def test_the_middle_band_is_planned_close_enough_for_condition_rows(self):
@@ -66,7 +69,7 @@ class CameraGeometryTest(unittest.TestCase):
 
 class PartViewTest(unittest.TestCase):
     def test_the_broad_side_is_asked_first_with_the_middle_band_first(self):
-        ladder = a_frame(along_x=True)                                # spread along x: rungs face +-x
+        ladder = a_frame(along_x=True)  # spread along x: rungs face +-x
         self.assertEqual(sorted(parts.face_sides(ladder)), [0, 4])
         requests = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, limit=8)
         self.assertEqual(requests[0].view, "part:middle")
@@ -78,11 +81,13 @@ class PartViewTest(unittest.TestCase):
 
     def test_blocked_faces_fall_back_to_45_degrees_and_tried_views_are_not_asked_again(self):
         ladder = a_frame(along_x=True)
-        blocked = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, is_free=lambda x, y: abs(y - 5.0) > 0.3,
-                                      only={"middle"})
+        blocked = parts.part_requests(
+            ladder, [keyframe(2, 3.0)], CAMERA, is_free=lambda x, y: abs(y - 5.0) > 0.3, only={"middle"}
+        )
         self.assertTrue(blocked and blocked[0].side in (1, 3, 5, 7))
-        again = parts.part_requests(ladder, [keyframe(2, 3.0)], CAMERA, only={"middle"},
-                                    exclude={("part:middle", s) for s in (0, 4)})
+        again = parts.part_requests(
+            ladder, [keyframe(2, 3.0)], CAMERA, only={"middle"}, exclude={("part:middle", s) for s in (0, 4)}
+        )
         self.assertTrue(again and again[0].side not in (0, 4))
 
     def test_a_part_a_keyframe_already_shows_is_not_asked_again_and_the_replan_asks_the_other_face(self):
@@ -110,38 +115,50 @@ class PartViewTest(unittest.TestCase):
         views = missing_views(ladder, [keyframe(2, 3.0)], part_views=True)
         self.assertTrue(any(r.view.startswith("part:") for r in views))
         self.assertLessEqual(sum(r.view.startswith("part:") for r in views), parts.MAX_PART_VIEWS)
-        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], part_views=False) if r.view.startswith("part:")])
+        self.assertFalse(
+            [
+                r
+                for r in missing_views(ladder, [keyframe(2, 3.0)], part_views=False)
+                if r.view.startswith("part:")
+            ]
+        )
         # nothing standable within close range on any side (behind a no-cross line): no close-ups
         far_only = lambda x, y: math.dist((x, y), ladder.position) > 3.0  # noqa: E731
-        self.assertFalse([r for r in missing_views(ladder, [keyframe(2, 3.0)], far_only, part_views=True) if r.view.startswith("part:")])
+        self.assertFalse(
+            [
+                r
+                for r in missing_views(ladder, [keyframe(2, 3.0)], far_only, part_views=True)
+                if r.view.startswith("part:")
+            ]
+        )
 
 
 class FrameQualityTest(unittest.TestCase):
     def test_blur_and_bad_exposure_are_told_apart_from_a_good_frame(self):
         from PIL import ImageDraw
 
-        def room():                                         # smooth walls, no pixel noise (like a render)
+        def room():  # smooth walls, no pixel noise (like a render)
             ramp = np.linspace(70, 180, 1280, dtype=np.float32)[None, :, None].repeat(720, 0).repeat(3, 2)
             return Image.fromarray(ramp.astype(np.uint8))
 
         scene = room()
         draw = ImageDraw.Draw(scene)
-        for x in range(300, 1000, 90):                      # rungs and rails: edges at every scale
+        for x in range(300, 1000, 90):  # rungs and rails: edges at every scale
             draw.rectangle([x, 80, x + 12, 650], fill=(20, 20, 20))
             draw.rectangle([250, x - 200, 1050, x - 190], fill=(230, 230, 230))
         box = [200, 100, 800, 900]
         good = evidence.frame_quality(scene, box)
         canvas = room()
-        canvas.paste(scene.resize((640, 360), Image.LANCZOS), (320, 180))   # the same ladder from twice as far
+        canvas.paste(scene.resize((640, 360), Image.LANCZOS), (320, 180))  # the same ladder from twice as far
         far = evidence.frame_quality(canvas, [250, 250, 750, 750])
         blurred = evidence.frame_quality(scene.filter(ImageFilter.BoxBlur(2)), box)
-        smeared = evidence.frame_quality(room(), box)       # nothing in focus at all
+        smeared = evidence.frame_quality(room(), box)  # nothing in focus at all
         dark = evidence.frame_quality(noise(level=10), box)
         self.assertTrue(good.usable and far.usable)
         self.assertFalse(smeared.usable)
         self.assertEqual((dark.usable, dark.reason), (False, "too dark"))
         dropped = evidence.drop_blurred({"good": good, "blurred": blurred, "far": far})
-        self.assertNotIn("far", dropped)                    # a coarser sharp frame is not taken for a blurred one
+        self.assertNotIn("far", dropped)  # a coarser sharp frame is not taken for a blurred one
         self.assertTrue(not blurred.usable or "motion blur" in dropped.get("blurred", ""))
         self.assertLess(blurred.focus, evidence.BLUR_SHARE * good.focus)
 
@@ -154,26 +171,33 @@ class FrameQualityTest(unittest.TestCase):
 class CropTest(unittest.TestCase):
     def frames(self):
         middle_distance, _ = parts.plan_range(parts.STANDING[2], CAMERA)
-        keyframes = [keyframe(4, 2.5, (350, 60, 650, 980), "KF-00001"),
-                     keyframe(4, middle_distance, (150, 0, 850, 1000), "KF-00002"),
-                     keyframe(5, 1.8, (300, 0, 700, 1000), "KF-00003"),
-                     keyframe(3, 1.0, (200, 0, 800, 1000), "KF-00004")]
-        images = {"KF-00001": noise(seed=1), "KF-00002": noise(seed=2), "KF-00003": noise(seed=3),
-                  "KF-00004": noise(seed=4).filter(ImageFilter.GaussianBlur(8))}  # motion blurred
+        keyframes = [
+            keyframe(4, 2.5, (350, 60, 650, 980), "KF-00001"),
+            keyframe(4, middle_distance, (150, 0, 850, 1000), "KF-00002"),
+            keyframe(5, 1.8, (300, 0, 700, 1000), "KF-00003"),
+            keyframe(3, 1.0, (200, 0, 800, 1000), "KF-00004"),
+        ]
+        images = {
+            "KF-00001": noise(seed=1),
+            "KF-00002": noise(seed=2),
+            "KF-00003": noise(seed=3),
+            "KF-00004": noise(seed=4).filter(ImageFilter.GaussianBlur(8)),
+        }  # motion blurred
         return keyframes, images
 
     def test_crops_are_cut_at_native_resolution_from_sharp_frames_with_camera_detail(self):
         keyframes, images = self.frames()
-        plan = evidence.plan(a_frame(along_x=True), keyframes,
-                             lambda k: Frame(images[k.id], name=k.id), CAMERA)
-        self.assertIn("KF-00004", plan.dropped)                      # blurred: not used
-        self.assertEqual(plan.photos[0].id, "KF-00001")              # the whole ladder in view leads
+        plan = evidence.plan(
+            a_frame(along_x=True), keyframes, lambda k: Frame(images[k.id], name=k.id), CAMERA
+        )
+        self.assertIn("KF-00004", plan.dropped)  # blurred: not used
+        self.assertEqual(plan.photos[0].id, "KF-00001")  # the whole ladder in view leads
         by_part = {}
         for crop in plan.crops:
-            by_part.setdefault(crop.part, crop)                       # the best crop of each part comes first
+            by_part.setdefault(crop.part, crop)  # the best crop of each part comes first
         self.assertIn("middle", by_part)
         middle = by_part["middle"]
-        self.assertEqual(plan.photos[middle.photo].id, "KF-00002")   # the close view gives the middle band
+        self.assertEqual(plan.photos[middle.photo].id, "KF-00002")  # the close view gives the middle band
         self.assertGreaterEqual(middle.detail, form.CONDITION)
         x0, y0, x1, y1 = evidence.pixel_box(middle.box, (1280, 720))
         self.assertLessEqual(abs(middle.image.width - (x1 - x0)), 2)  # native pixels, not resampled
@@ -197,21 +221,48 @@ class SectionCropTest(unittest.TestCase):
         def ask(self, prompt, frames, name, schema, quick=True):
             self.calls.append((name, len(frames), prompt))
             if name == "identity":
-                return {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium", "anzahl_sprossen": None,
-                        "leiterlaenge": None, "hersteller": "LW", "artikel_typ_nummer": None, "inventar_nummer": None,
-                        "plakette": {"present": True, "next_month": 3, "next_year": 2026, "text": "26",
-                                     "image": None, "box": None}}
+                return {
+                    "aufstiegsart": "Stehleiter",
+                    "werkstoff": "Aluminium",
+                    "anzahl_sprossen": None,
+                    "leiterlaenge": None,
+                    "hersteller": "LW",
+                    "artikel_typ_nummer": None,
+                    "inventar_nummer": None,
+                    "plakette": {
+                        "present": True,
+                        "next_month": 3,
+                        "next_year": 2026,
+                        "text": "26",
+                        "image": None,
+                        "box": None,
+                    },
+                }
             keys = schema["properties"]["criteria"]["items"]["properties"]["key"]["enum"]
-            return {"observations": [{"image": self.cite, "shows": "two rails, five rungs"}],
-                    "criteria": [{"key": k, "state": self.state, "severity": "none", "seen": "straight rail",
-                                  "reason": "sichtbar", "image": self.cite, "box": list(self.box) if self.box else None,
-                                  "confidence": 0.9} for k in keys],
-                    "missing_parts": ["feet"]}
+            return {
+                "observations": [{"image": self.cite, "shows": "two rails, five rungs"}],
+                "criteria": [
+                    {
+                        "key": k,
+                        "state": self.state,
+                        "severity": "none",
+                        "seen": "straight rail",
+                        "reason": "sichtbar",
+                        "image": self.cite,
+                        "box": list(self.box) if self.box else None,
+                        "confidence": 0.9,
+                    }
+                    for k in keys
+                ],
+                "missing_parts": ["feet"],
+            }
 
     def setUp(self):
         self.frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
-        self.crops = [Crop(1, "middle", [100, 0, 900, 900], noise((800, 650)), 840, 0.77),
-                      Crop(0, "feet", [300, 700, 700, 1000], noise((500, 210)), 340, 1.73)]
+        self.crops = [
+            Crop(1, "middle", [100, 0, 900, 900], noise((800, 650)), 840, 0.77),
+            Crop(0, "feet", [300, 700, 700, 1000], noise((500, 210)), 340, 1.73),
+        ]
 
     def test_each_section_sees_the_overview_and_its_own_parts_and_citations_go_back_to_photos(self):
         vlm = self.Vlm(cite=0)
@@ -220,22 +271,26 @@ class SectionCropTest(unittest.TestCase):
         self.assertEqual(names, [f"section-{n}" for n in range(1, 8)] + ["identity"])
         rails = vlm.calls[0][2]
         self.assertIn("Image 0: close crop of the ladder's middle band (photo 1)", rails)
-        self.assertIn("Image 1: overview of the whole ladder (photo 0)", rails)   # crops lead, overview last
+        self.assertIn("Image 1: overview of the whole ladder (photo 0)", rails)  # crops lead, overview last
         self.assertIn("1. observations", rails)
         feet = vlm.calls[4][2]
         self.assertIn("feet band (photo 0)", feet)
         self.assertNotIn("middle band", feet)
         by_id = {c["id"]: c for c in answer["criteria"]}
-        self.assertEqual((by_id["1.2"]["status"], by_id["1.2"]["image"], by_id["1.2"]["box"]),
-                         (form.OK, 1, [100, 0, 900, 900]))            # crop 0 is photo 1's middle band
-        self.assertEqual(by_id["1.3"]["status"], form.NOT_VISIBLE)     # burrs need 2000 px/m: refused
-        self.assertEqual(by_id["5.2"]["status"], form.NOT_VISIBLE)     # foot wear from 340 px/m: refused
-        self.assertEqual(by_id["5.1"]["status"], form.OK)              # a foot there or not: 150 px/m is enough
+        self.assertEqual(
+            (by_id["1.2"]["status"], by_id["1.2"]["image"], by_id["1.2"]["box"]),
+            (form.OK, 1, [100, 0, 900, 900]),
+        )  # crop 0 is photo 1's middle band
+        self.assertEqual(by_id["1.3"]["status"], form.NOT_VISIBLE)  # burrs need 2000 px/m: refused
+        self.assertEqual(by_id["5.2"]["status"], form.NOT_VISIBLE)  # foot wear from 340 px/m: refused
+        self.assertEqual(by_id["5.1"]["status"], form.OK)  # a foot there or not: 150 px/m is enough
         self.assertIn("[Bild 0: straight rail]", by_id["1.2"]["remark"])
         self.assertEqual(answer["missing_parts"], ["feet"])
 
     def test_an_ok_without_a_box_or_only_from_the_overview_is_not_taken(self):
-        answer = sections.read(self.Vlm(cite=0, box=None), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
+        answer = sections.read(
+            self.Vlm(cite=0, box=None), self.frames, [300.0, 840.0], 643.6, crops=self.crops
+        )
         self.assertEqual({c["status"] for c in answer["criteria"]}, {form.NOT_VISIBLE})
         # section 3 is shown the middle crop and the overview: citing the overview (image 1) is refused
         answer = sections.read(self.Vlm(cite=1), self.frames, [300.0, 840.0], 643.6, crops=self.crops)
@@ -252,22 +307,39 @@ class SectionCropTest(unittest.TestCase):
 
 class LabelFusionTest(unittest.TestCase):
     def page1(self, **changes):
-        base = {"inventar_nr": None, "hersteller": "LW-Leitern", "artikel_typ_nr": "85294", "aufstiegsart": None,
-                "anzahl_stufen": 6, "leiterlaenge_m": None, "naechste_pruefung_mm_yyyy": "03/2026",
-                "plakette_status": fuse.EXPIRED, "flags": [],
-                "evidence": {"plakette": {"photo": 1, "box": [400, 300, 500, 400], "literal_text": "26, 3 punched"},
-                             "hersteller": {"method": "vlm", "photo": 1}}}
+        base = {
+            "inventar_nr": None,
+            "hersteller": "LW-Leitern",
+            "artikel_typ_nr": "85294",
+            "aufstiegsart": None,
+            "anzahl_stufen": 6,
+            "leiterlaenge_m": None,
+            "naechste_pruefung_mm_yyyy": "03/2026",
+            "plakette_status": fuse.EXPIRED,
+            "flags": [],
+            "evidence": {
+                "plakette": {"photo": 1, "box": [400, 300, 500, 400], "literal_text": "26, 3 punched"},
+                "hersteller": {"method": "vlm", "photo": 1},
+            },
+        }
         base.update(changes)
         return base
 
     def test_the_reader_stands_the_model_fills_gaps_and_disagreements_are_flagged(self):
         ladder, plakette, conflicts, provenance = merge(
-            self.page1(), {"hersteller": "LW Leitern", "artikel_typ_nummer": "85249", "werkstoff": "Aluminium",
-                           "inventar_nummer": "Nr. 4", "anzahl_sprossen": None},
-            {"present": True, "next_month": 4, "next_year": 2026})
-        self.assertEqual(ladder["hersteller"], "LW-Leitern")              # same text, no conflict
-        self.assertEqual(ladder["artikel_typ_nummer"], "85294")           # the reader's
-        self.assertEqual(ladder["inventar_nummer"], "Nr. 4")              # the reader had none: the model's
+            self.page1(),
+            {
+                "hersteller": "LW Leitern",
+                "artikel_typ_nummer": "85249",
+                "werkstoff": "Aluminium",
+                "inventar_nummer": "Nr. 4",
+                "anzahl_sprossen": None,
+            },
+            {"present": True, "next_month": 4, "next_year": 2026},
+        )
+        self.assertEqual(ladder["hersteller"], "LW-Leitern")  # same text, no conflict
+        self.assertEqual(ladder["artikel_typ_nummer"], "85294")  # the reader's
+        self.assertEqual(ladder["inventar_nummer"], "Nr. 4")  # the reader had none: the model's
         self.assertEqual(ladder["anzahl_sprossen"], 6)
         self.assertEqual(provenance["inventar_nummer"], "model")
         self.assertTrue(provenance["artikel_typ_nummer"].startswith("label_reader"))
@@ -276,31 +348,47 @@ class LabelFusionTest(unittest.TestCase):
 
     def test_a_label_read_from_too_far_or_edge_on_does_not_stand(self):
         model = {"hersteller": "LW Leitern", "artikel_typ_nummer": "85249", "aufstiegsart": "Stehleiter"}
-        ladder, plakette, conflicts, provenance = merge(self.page1(), dict(model), {"present": False}, trusted=False)
-        self.assertEqual(ladder, model)                                     # nothing overridden, nothing filled
+        ladder, plakette, conflicts, provenance = merge(
+            self.page1(), dict(model), {"present": False}, trusted=False
+        )
+        self.assertEqual(ladder, model)  # nothing overridden, nothing filled
         self.assertEqual(plakette, {"present": False})
         self.assertEqual({c["field"] for c in conflicts}, {"artikel_typ_nummer"})
         self.assertEqual(conflicts[0]["kept"], "model")
         self.assertEqual(set(provenance.values()), {"model"})
         sources = [{"photo": 1, "cls": "type_instruction_label", "box": [500, 300, 520, 700]}]
-        self.assertFalse(trusted(sources, [300.0, 860.0]))   # 860 px/m: below READING
+        self.assertFalse(trusted(sources, [300.0, 860.0]))  # 860 px/m: below READING
         self.assertTrue(trusted(sources, [300.0, 1600.0]))
-        self.assertFalse(trusted(sources, [300.0, None]))    # unknown range: not trusted either
+        self.assertFalse(trusted(sources, [300.0, None]))  # unknown range: not trusted either
         self.assertFalse(trusted(sources, None))
 
     def test_text_values_and_the_sticker_date_need_an_image_and_a_box(self):
-        reading = {"fields": {"hersteller": {"value": "Layher", "confidence": 0.9, "image": 0},
-                              "artikel_typ_nr": {"value": "34937", "confidence": 0.9, "image": 0},
-                              "leiterlaenge_m": {"value": "3,75", "confidence": 0.9, "image": 0, "box": [10, 10, 300, 90]},
-                              "inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 5, "box": [10, 10, 300, 90]}},
-                   "plakette": {"kind": "round_sticker", "marked": True, "month": 3, "year": 2027, "legible": True,
-                                "damaged": False, "confidence": 0.9, "literal_text": "27", "image": 0, "box": None}}
+        reading = {
+            "fields": {
+                "hersteller": {"value": "Layher", "confidence": 0.9, "image": 0},
+                "artikel_typ_nr": {"value": "34937", "confidence": 0.9, "image": 0},
+                "leiterlaenge_m": {"value": "3,75", "confidence": 0.9, "image": 0, "box": [10, 10, 300, 90]},
+                "inventar_nr": {"value": "Nr. 1", "confidence": 0.9, "image": 5, "box": [10, 10, 300, 90]},
+            },
+            "plakette": {
+                "kind": "round_sticker",
+                "marked": True,
+                "month": 3,
+                "year": 2027,
+                "legible": True,
+                "damaged": False,
+                "confidence": 0.9,
+                "literal_text": "27",
+                "image": 0,
+                "box": None,
+            },
+        }
         sources = [{"photo": 0, "cls": "type_instruction_label", "box": [100, 100, 400, 500]}]
         page = fuse.fuse(reading, [], sources, True, (2026, 11))
-        self.assertEqual(page["hersteller"], "Layher")                     # a name: no box needed
-        self.assertIsNone(page["artikel_typ_nr"])                          # no box: dropped
+        self.assertEqual(page["hersteller"], "Layher")  # a name: no box needed
+        self.assertIsNone(page["artikel_typ_nr"])  # no box: dropped
         self.assertEqual(page["leiterlaenge_m"], "3,75")
-        self.assertIsNone(page["inventar_nr"])                             # image 5 was never shown
+        self.assertIsNone(page["inventar_nr"])  # image 5 was never shown
         self.assertEqual((page["plakette_status"], page["naechste_pruefung_mm_yyyy"]), (fuse.ILLEGIBLE, None))
         self.assertIn("NOT_LOCATED:artikel_typ_nr", page["flags"])
         self.assertIn("NOT_LOCATED:plakette", page["flags"])
@@ -311,27 +399,40 @@ class LabelFusionTest(unittest.TestCase):
         page1 = self.page1(aufstiegsart="Schiebeleiter")
         for labels in ({"page1": page1, "sources": [], "trusted": False}, {"page1": page1, "sources": []}):
             answer = sections.read(SectionCropTest.Vlm(cite=0), frames, None, None, labels=labels)
-            self.assertEqual(answer["ladder"]["aufstiegsart"], "Stehleiter")    # the model's, not the reader's
+            self.assertEqual(answer["ladder"]["aufstiegsart"], "Stehleiter")  # the model's, not the reader's
             self.assertEqual(answer["ladder"]["hersteller"], "LW")
             reader = answer["label_reader"]
             self.assertFalse(reader["trusted"])
             self.assertTrue(reader["needs_manual_review"])
             self.assertEqual(reader["unconfirmed"]["artikel_typ_nr"], "85294")
-        answer = sections.read(SectionCropTest.Vlm(cite=0), frames, None, None,
-                               labels={"page1": page1, "sources": [], "trusted": True})
+        answer = sections.read(
+            SectionCropTest.Vlm(cite=0),
+            frames,
+            None,
+            None,
+            labels={"page1": page1, "sources": [], "trusted": True},
+        )
         self.assertEqual(answer["ladder"]["artikel_typ_nummer"], "85294")
 
     def test_an_unreadable_sticker_stays_unread_whatever_the_model_claims(self):
         _, plakette, conflicts, _ = merge(
-            self.page1(naechste_pruefung_mm_yyyy=None, plakette_status=fuse.ILLEGIBLE), {},
-            {"present": True, "next_month": 8, "next_year": 2027})
+            self.page1(naechste_pruefung_mm_yyyy=None, plakette_status=fuse.ILLEGIBLE),
+            {},
+            {"present": True, "next_month": 8, "next_year": 2027},
+        )
         self.assertEqual((plakette["present"], plakette["next_year"]), (True, None))
         self.assertEqual(conflicts[0]["field"], "plakette")
 
     def test_without_a_label_in_view_or_without_the_reader_the_model_counts(self):
         model = {"present": True, "next_month": 8, "next_year": 2027, "image": 0, "box": [1, 1, 50, 50]}
-        no_label = self.page1(hersteller=None, artikel_typ_nr=None, anzahl_stufen=None, naechste_pruefung_mm_yyyy=None,
-                              plakette_status=fuse.ILLEGIBLE, flags=[fuse.FLAG_NO_LABEL])
+        no_label = self.page1(
+            hersteller=None,
+            artikel_typ_nr=None,
+            anzahl_stufen=None,
+            naechste_pruefung_mm_yyyy=None,
+            plakette_status=fuse.ILLEGIBLE,
+            flags=[fuse.FLAG_NO_LABEL],
+        )
         for page1 in (no_label, None):
             _, plakette, conflicts, _ = merge(page1, {"hersteller": "X"}, dict(model))
             self.assertEqual((plakette["next_year"], conflicts), (2027, []))
@@ -345,12 +446,32 @@ class LabelFusionTest(unittest.TestCase):
         class Vlm:
             def ask(self, prompt, frames, name, schema, quick=True):
                 if name == "locate":
-                    return {"detections": [{"cls": "type_instruction_label", "box": [400, 200, 600, 800],
-                                            "confidence": 0.9, "note": ""}]}
-                return {"fields": {"hersteller": {"value": "LW-Leitern", "confidence": 0.9, "image": 0}},
-                        "plakette": {"kind": "none_seen", "marked": False, "month": None, "year": None,
-                                     "legible": False, "damaged": False, "confidence": 0, "literal_text": "",
-                                     "image": None}, "endkontrolle_seen": False, "notes": ""}
+                    return {
+                        "detections": [
+                            {
+                                "cls": "type_instruction_label",
+                                "box": [400, 200, 600, 800],
+                                "confidence": 0.9,
+                                "note": "",
+                            }
+                        ]
+                    }
+                return {
+                    "fields": {"hersteller": {"value": "LW-Leitern", "confidence": 0.9, "image": 0}},
+                    "plakette": {
+                        "kind": "none_seen",
+                        "marked": False,
+                        "month": None,
+                        "year": None,
+                        "legible": False,
+                        "damaged": False,
+                        "confidence": 0,
+                        "literal_text": "",
+                        "image": None,
+                    },
+                    "endkontrolle_seen": False,
+                    "notes": "",
+                }
 
         frames = [Frame(noise((640, 480), seed=s), name=f"p{s}") for s in range(2)]
         result = read_labels(Vlm(), frames, [200.0, 900.0], today=(2026, 11))
@@ -381,16 +502,28 @@ class ReplanTest(unittest.TestCase):
                 return frames
 
         inspection = Inspection(None, Keyframes(), None, None, optics=CAMERA, max_replan_views=3)
-        answer = {"criteria": [{"id": "1.2", "status": form.OK, "image": 0, "box": [1, 1, 500, 500],
-                                "confidence": 0.9}], "missing_parts": ["feet", "wheels"], "ladder": {}}
+        answer = {
+            "criteria": [
+                {"id": "1.2", "status": form.OK, "image": 0, "box": [1, 1, 500, 500], "confidence": 0.9}
+            ],
+            "missing_parts": ["feet", "wheels"],
+            "ladder": {},
+        }
         job = {"frames": [None, None], "details": [840.0, 350.0]}
         requests = inspection.replan_requests(ladder, job, answer)
         self.assertLessEqual(len(requests), 3)
         self.assertTrue(requests)
         self.assertTrue(all(r.view.startswith("part:") for r in requests))
-        self.assertIn(("part:middle", 4), {(r.view, r.side) for r in requests})  # the other face of the middle band
-        none = inspection.replan_requests(ladder, job, answer, tried={(r.view, r.side) for r in requests} | {
-            (f"part:{p}", s) for p in ("feet", "lower", "middle", "upper", "top") for s in range(8)})
+        self.assertIn(
+            ("part:middle", 4), {(r.view, r.side) for r in requests}
+        )  # the other face of the middle band
+        none = inspection.replan_requests(
+            ladder,
+            job,
+            answer,
+            tried={(r.view, r.side) for r in requests}
+            | {(f"part:{p}", s) for p in ("feet", "lower", "middle", "upper", "top") for s in range(8)},
+        )
         self.assertEqual(none, [])
 
 
@@ -401,52 +534,69 @@ class LabelViewTest(unittest.TestCase):
         self.assertEqual(request.view, "part:label")
         reach = math.dist((request.x, request.y), ladder.position) - parts.extent(ladder, 4) - CAMERA.forward
         self.assertGreaterEqual(CAMERA.detail(0.75, reach), form.READING)
-        self.assertIsNone(parts.label_request(ladder, 4, 1.4, CAMERA))   # 0.5 m above the lens: never 1500 px/m
+        self.assertIsNone(
+            parts.label_request(ladder, 4, 1.4, CAMERA)
+        )  # 0.5 m above the lens: never 1500 px/m
         self.assertIsNone(parts.label_request(ladder, 4, 0.75, CAMERA, keyframes=[keyframe(4, 0.38)]))
         row = CAMERA.row(0.75, 1.2)
         self.assertAlmostEqual(parts.height_in_frame(CAMERA, 1.2, row), 0.75, places=3)
 
     def test_an_ok_cited_from_a_crop_of_another_part_is_refused(self):
         frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
-        lower = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria)
+        lower = Crop(
+            1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria
+        )
         answer = sections.read(SectionCropTest.Vlm(cite=0), frames, [300.0, 900.0], 643.6, crops=[lower])
         by_id = {c["id"]: c for c in answer["criteria"]}
-        self.assertEqual(by_id["1.2"]["status"], form.OK)                  # rails: the lower band shows them
-        self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)         # feet: not in the lower crop
+        self.assertEqual(by_id["1.2"]["status"], form.OK)  # rails: the lower band shows them
+        self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)  # feet: not in the lower crop
         self.assertIn("zeigt dieses Teil nicht", by_id["5.1"]["remark"])
 
     def test_a_defect_not_pinned_to_its_part_is_unknown_and_one_from_too_far_a_suspicion(self):
         frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
-        lower = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria)
+        lower = Crop(
+            1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria
+        )
 
         def judged(crop, cite=0, box=(100, 100, 900, 900), state="DEFECT", details=(300.0, 900.0)):
             vlm = SectionCropTest.Vlm(cite=cite, box=box)
             vlm.state = state
-            return {c["id"]: c for c in sections.read(vlm, frames, list(details), 643.6, crops=[crop])["criteria"]}
+            return {
+                c["id"]: c for c in sections.read(vlm, frames, list(details), 643.6, crops=[crop])["criteria"]
+            }
 
         got = judged(lower)
         self.assertEqual((got["1.2"]["status"], got["1.2"]["confidence"]), (form.DEFECT, 0.9))  # its own crop
-        self.assertEqual(got["5.1"]["status"], form.NOT_VISIBLE)                                # feet: not shown
+        self.assertEqual(got["5.1"]["status"], form.NOT_VISIBLE)  # feet: not shown
         self.assertIn("nicht belegt", got["5.1"]["remark"])
-        self.assertEqual(judged(lower, cite=1)["1.2"]["status"], form.NOT_VISIBLE)              # the overview
+        self.assertEqual(judged(lower, cite=1)["1.2"]["status"], form.NOT_VISIBLE)  # the overview
         # no box, or a point: neither an OK nor a defect is taken; a box past the image edge is clamped
         for box in (None, [0, 0, 0, 0]):
             self.assertEqual(judged(lower, box=box)["1.2"]["status"], form.NOT_VISIBLE)
             self.assertEqual(judged(lower, box=box, state="OK")["1.2"]["status"], form.NOT_VISIBLE)
         wide = judged(lower, box=[0, 0, 2000, 1400], state="OK")["1.2"]
-        self.assertEqual((wide["status"], wide["box"]), (form.OK, lower.box))                  # the whole crop, not beyond
+        self.assertEqual((wide["status"], wide["box"]), (form.OK, lower.box))  # the whole crop, not beyond
         # a wear defect (CONDITION, 800 px/m) from a crop at 400 px/m is a suspicion; a bent rail (SHAPE) stands
-        coarse = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 400, 1.6, rows=parts.STANDING[1].criteria)
+        coarse = Crop(
+            1, "lower", [100, 300, 900, 1000], noise((800, 400)), 400, 1.6, rows=parts.STANDING[1].criteria
+        )
         got = judged(coarse, details=(300.0, 400.0))
-        self.assertEqual((got["1.4"]["status"], got["1.4"]["confidence"], got["1.1"]["confidence"]), (form.DEFECT, 0.0, 0.9))
+        self.assertEqual(
+            (got["1.4"]["status"], got["1.4"]["confidence"], got["1.1"]["confidence"]),
+            (form.DEFECT, 0.0, 0.9),
+        )
         # a spreader defect depends on the ladder's type, read from shape: a suspicion, however well pinned
         self.assertEqual((got["3.1"]["status"], got["3.1"]["confidence"]), (form.DEFECT, 0.0))
         self.assertIn("Leitertyp", got["3.1"]["remark"])
         # assess turns that zero-confidence defect into a suspicion for a person (amber), not a red verdict
-        sheet = assess.assess({"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"},
-                               "criteria": [got["1.4"]]}, photo_count=2)
-        self.assertEqual((sheet["criteria"]["1.4"]["status"], sheet["criteria"]["1.4"]["suspected"]),
-                         (form.HUMAN_CHECK, True))
+        sheet = assess.assess(
+            {"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"}, "criteria": [got["1.4"]]},
+            photo_count=2,
+        )
+        self.assertEqual(
+            (sheet["criteria"]["1.4"]["status"], sheet["criteria"]["1.4"]["suspected"]),
+            (form.HUMAN_CHECK, True),
+        )
 
 
 class ApplicabilityTest(unittest.TestCase):
@@ -461,5 +611,7 @@ class ApplicabilityTest(unittest.TestCase):
         frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
         answer = sections.read(Vlm(), frames, [300.0, 840.0], 643.6)
         by_id = {c["id"]: c for c in answer["criteria"]}
-        self.assertEqual(by_id["3.1"]["status"], form.NOT_VISIBLE)     # type decides, in assess
-        self.assertEqual(by_id["6.1"]["status"], form.NOT_APPLICABLE)  # no accessory fitted: the model may say so
+        self.assertEqual(by_id["3.1"]["status"], form.NOT_VISIBLE)  # type decides, in assess
+        self.assertEqual(
+            by_id["6.1"]["status"], form.NOT_APPLICABLE
+        )  # no accessory fitted: the model may say so

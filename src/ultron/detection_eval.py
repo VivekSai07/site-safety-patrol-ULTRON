@@ -4,9 +4,8 @@ import argparse
 import hashlib
 import json
 import math
-from pathlib import Path
 import sys
-
+from pathlib import Path
 
 CLASSES = {1: "ladder", 2: "inspection_label"}
 
@@ -128,9 +127,18 @@ def _iou(a, b):
     return (intersection / scale) / (area_a / scale + area_b / scale - intersection / scale)
 
 
-def evaluate(ground_truth, predictions, *, domain, prediction_kind, prediction_source,
-             assessed_classes, confidence_thresholds=(0.5,), iou_thresholds=(0.5,),
-             training_ground_truth=None):
+def evaluate(
+    ground_truth,
+    predictions,
+    *,
+    domain,
+    prediction_kind,
+    prediction_source,
+    assessed_classes,
+    confidence_thresholds=(0.5,),
+    iou_thresholds=(0.5,),
+    training_ground_truth=None,
+):
     """Return deterministic per-class box counts; no inference is performed."""
     if domain not in ("real", "synthetic"):
         raise ValueError("domain must be real or synthetic")
@@ -139,8 +147,10 @@ def evaluate(ground_truth, predictions, *, domain, prediction_kind, prediction_s
     if not isinstance(prediction_source, str) or not prediction_source.strip():
         raise ValueError("prediction_source is required")
     assessed_classes = list(assessed_classes)
-    if not assessed_classes or len(set(assessed_classes)) != len(assessed_classes) or any(
-        name not in CLASSES.values() for name in assessed_classes
+    if (
+        not assessed_classes
+        or len(set(assessed_classes)) != len(assessed_classes)
+        or any(name not in CLASSES.values() for name in assessed_classes)
     ):
         raise ValueError("assessed_classes must contain unique supported class names")
     confidences = sorted(set(_threshold(v, "confidence threshold") for v in confidence_thresholds))
@@ -184,8 +194,9 @@ def evaluate(ground_truth, predictions, *, domain, prediction_kind, prediction_s
                 for _, iid, _, box, score in detections:
                     if score < confidence:
                         continue
-                    candidates = [(_iou(box, a[3]), a[0]) for a in truth
-                                  if a[1] == iid and a[0] not in matched]
+                    candidates = [
+                        (_iou(box, a[3]), a[0]) for a in truth if a[1] == iid and a[0] not in matched
+                    ]
                     candidates.sort(key=lambda pair: (-pair[0], pair[1]))
                     if candidates and candidates[0][0] >= iou:
                         matched.add(candidates[0][1])
@@ -193,14 +204,28 @@ def evaluate(ground_truth, predictions, *, domain, prediction_kind, prediction_s
                     else:
                         fp += 1
                 fn = len(truth) - tp
-                results.append({"category_id": cid, "class": name, "status": "assessed",
-                                "confidence_threshold": confidence, "iou_threshold": iou,
-                                "tp": tp, "fp": fp, "fn": fn,
-                                "precision": tp / (tp + fp) if tp + fp else None,
-                                "recall": tp / (tp + fn) if tp + fn else None})
-    return {"dataset_domain": domain, "prediction_kind": prediction_kind,
-            "prediction_source": prediction_source, "split_check": split_status,
-            "images": len(images), "results": results}
+                results.append(
+                    {
+                        "category_id": cid,
+                        "class": name,
+                        "status": "assessed",
+                        "confidence_threshold": confidence,
+                        "iou_threshold": iou,
+                        "tp": tp,
+                        "fp": fp,
+                        "fn": fn,
+                        "precision": tp / (tp + fp) if tp + fp else None,
+                        "recall": tp / (tp + fn) if tp + fn else None,
+                    }
+                )
+    return {
+        "dataset_domain": domain,
+        "prediction_kind": prediction_kind,
+        "prediction_source": prediction_source,
+        "split_check": split_status,
+        "images": len(images),
+        "results": results,
+    }
 
 
 def _json_file(path):
@@ -213,8 +238,11 @@ def _json_file(path):
         return result
 
     content = Path(path).read_bytes()
-    data = json.loads(content, object_pairs_hook=unique_pairs,
-                      parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"invalid JSON number: {value}")))
+    data = json.loads(
+        content,
+        object_pairs_hook=unique_pairs,
+        parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"invalid JSON number: {value}")),
+    )
     return data, hashlib.sha256(content).hexdigest()
 
 
@@ -224,7 +252,9 @@ def main(argv=None):
     parser.add_argument("--predictions", required=True, help="independent COCO prediction JSON array")
     parser.add_argument("--domain", required=True, choices=("real", "synthetic"))
     parser.add_argument("--prediction-kind", required=True, choices=("detector", "fixture"))
-    parser.add_argument("--prediction-source", required=True, help="model/checkpoint provenance or fixture description")
+    parser.add_argument(
+        "--prediction-source", required=True, help="model/checkpoint provenance or fixture description"
+    )
     parser.add_argument("--assessed-class", required=True, action="append", choices=tuple(CLASSES.values()))
     parser.add_argument("--confidence", action="append", type=float, help="repeatable, proposed default 0.5")
     parser.add_argument("--iou", action="append", type=float, help="repeatable, proposed default 0.5")
@@ -235,12 +265,20 @@ def main(argv=None):
             raise ValueError("ground truth and predictions must be separate files")
         gt, gt_hash = _json_file(args.ground_truth)
         predictions, pred_hash = _json_file(args.predictions)
-        training, training_hash = _json_file(args.training_ground_truth) if args.training_ground_truth else (None, None)
-        report = evaluate(gt, predictions, domain=args.domain, prediction_kind=args.prediction_kind,
-                          prediction_source=args.prediction_source, assessed_classes=args.assessed_class,
-                          confidence_thresholds=args.confidence if args.confidence is not None else (0.5,),
-                          iou_thresholds=args.iou if args.iou is not None else (0.5,),
-                          training_ground_truth=training)
+        training, training_hash = (
+            _json_file(args.training_ground_truth) if args.training_ground_truth else (None, None)
+        )
+        report = evaluate(
+            gt,
+            predictions,
+            domain=args.domain,
+            prediction_kind=args.prediction_kind,
+            prediction_source=args.prediction_source,
+            assessed_classes=args.assessed_class,
+            confidence_thresholds=args.confidence if args.confidence is not None else (0.5,),
+            iou_thresholds=args.iou if args.iou is not None else (0.5,),
+            training_ground_truth=training,
+        )
         report["input_sha256"] = {"ground_truth": gt_hash, "predictions": pred_hash}
         if training_hash:
             report["input_sha256"]["training_ground_truth"] = training_hash

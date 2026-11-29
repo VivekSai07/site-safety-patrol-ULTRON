@@ -1,4 +1,5 @@
 """Compare Page 1 output with hand-checked expected values."""
+
 import re
 
 
@@ -29,4 +30,7 @@ def match(field, got, want):
 
 def score(page1, expected):
     """{field: (got, want, ok)} for the fields listed in `expected`."""
-    return {field: (page1.get(field), want, match(field, page1.get(field), want)) for field, want in expected.items()}
+    return {
+        field: (page1.get(field), want, match(field, page1.get(field), want))
+        for field, want in expected.items()
+    }

@@ -1,4 +1,5 @@
 """Deterministic 2D visibility simulator; observations are scripted, not inferred."""
+
 import math
 
 
@@ -22,7 +23,12 @@ def observe(scenario):
             if not ladder.get("detectable", True):
                 continue
             if visible(pose, ladder["position"], sensor["range_m"], sensor["fov_degrees"]):
-                yield {"type": "observation", "step": step,
-                       "track_id": ladder["id"], "position": ladder["position"],
-                       "checks": ladder["checks"], "label": ladder["label"],
-                       "confidence": ladder["confidence"]}
+                yield {
+                    "type": "observation",
+                    "step": step,
+                    "track_id": ladder["id"],
+                    "position": ladder["position"],
+                    "checks": ladder["checks"],
+                    "label": ladder["label"],
+                    "confidence": ladder["confidence"],
+                }

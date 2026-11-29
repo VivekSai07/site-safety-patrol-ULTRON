@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import hashlib
 import json
 import mimetypes
-from pathlib import Path
 import re
 import shutil
-from typing import Any, Mapping
 import uuid
-
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
 
 SESSION_SCHEMA_VERSION = "1.0.0"
 SESSION_MODE = "SIMULATION_KINEMATIC"
 IMAGE_SUFFIXES = frozenset({".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff", ".bmp"})
-EVIDENCE_KINDS = frozenset(
-    {"OVERVIEW", "LABEL", "INSPECTION_STICKER", "DETAIL", "DERIVED_CROP", "OTHER"}
-)
+EVIDENCE_KINDS = frozenset({"OVERVIEW", "LABEL", "INSPECTION_STICKER", "DETAIL", "DERIVED_CROP", "OTHER"})
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
@@ -69,15 +66,10 @@ class CaptureSession:
         if not isinstance(ladder_id, str) or not ladder_id.strip():
             raise ValueError("ladder_id must be a non-empty string")
         generated_id = session_id or (
-            "session-"
-            + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-            + "-"
-            + uuid.uuid4().hex[:12]
+            "session-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + "-" + uuid.uuid4().hex[:12]
         )
         _safe_id(generated_id, "session_id")
-        if operator_id is not None and (
-            not isinstance(operator_id, str) or not operator_id.strip()
-        ):
+        if operator_id is not None and (not isinstance(operator_id, str) or not operator_id.strip()):
             raise ValueError("operator_id must be None or a non-empty string")
         session_path = Path(root) / generated_id
         session_path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,13 +132,9 @@ class CaptureSession:
         """
         if not isinstance(kind, str) or kind not in EVIDENCE_KINDS:
             raise ValueError(f"kind must be one of {sorted(EVIDENCE_KINDS)}")
-        if ladder_id is not None and (
-            not isinstance(ladder_id, str) or not ladder_id.strip()
-        ):
+        if ladder_id is not None and (not isinstance(ladder_id, str) or not ladder_id.strip()):
             raise ValueError("ladder_id must be None or a non-empty string")
-        associated_ladder = (
-            ladder_id if ladder_id is not None else self.metadata["ladder_id"]
-        )
+        associated_ladder = ladder_id if ladder_id is not None else self.metadata["ladder_id"]
         if associated_ladder != self.metadata["ladder_id"]:
             raise ValueError("evidence ladder association must match the session")
         if kind == "DERIVED_CROP" and parent_evidence_id is None:
@@ -192,8 +180,7 @@ class CaptureSession:
                 "source_filename": source_path.name,
                 "sha256": digest.hexdigest(),
                 "size_bytes": size,
-                "media_type": mimetypes.guess_type("image" + suffix)[0]
-                or "application/octet-stream",
+                "media_type": mimetypes.guess_type("image" + suffix)[0] or "application/octet-stream",
                 "parent_evidence_id": parent_evidence_id,
                 "pose": _json_copy(dict(pose)) if pose is not None else None,
                 "camera": _json_copy(dict(camera)) if camera is not None else None,

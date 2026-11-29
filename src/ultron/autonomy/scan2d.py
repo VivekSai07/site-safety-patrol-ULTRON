@@ -5,8 +5,9 @@ mount, so lidar_link's XY plane is horizontal); each bin keeps its nearest retur
 scan covers only the sector not blocked by the robot's own body: a blind sector published
 as "no return" would let SLAM clear map cells it never observed.
 """
-from dataclasses import dataclass
+
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -18,7 +19,7 @@ class ScanGeometry:
     angle_increment: float
     range_min: float
     range_max: float
-    z_min: float      # base_link heights
+    z_min: float  # base_link heights
     z_max: float
     mount_z: float
 
@@ -33,7 +34,7 @@ def open_sector(blind_columns, azimuth_deg, margin_deg=2.0):
     if free.all():
         return -math.pi, math.pi
     if not free.any():
-        raise ValueError('Lidar is blocked in every direction')
+        raise ValueError("Lidar is blocked in every direction")
     n = len(free)
     start = int(np.argmin(free))  # a blocked column; walk the ring from there
     best, run, run_start = (0, 0), 0, None
@@ -50,21 +51,29 @@ def open_sector(blind_columns, azimuth_deg, margin_deg=2.0):
     first = (start + best[0]) % n
     last = (first + best[1] - 1) % n
     if last < first:
-        raise ValueError('Open sector wraps through 180 deg; unsupported scan layout')
+        raise ValueError("Open sector wraps through 180 deg; unsupported scan layout")
     low = float(azimuth_deg[first]) + margin_deg
     high = float(azimuth_deg[last]) - margin_deg
     if high <= low:
-        raise ValueError('Open sector narrower than the margin')
+        raise ValueError("Open sector narrower than the margin")
     return math.radians(low), math.radians(high)
 
 
 def geometry_from(config, blind_columns, azimuth_deg):
     projection = config.scan_projection
     low, high = open_sector(blind_columns, azimuth_deg)
-    increment = math.radians(projection['angle_increment_deg'])
+    increment = math.radians(projection["angle_increment_deg"])
     high = low + math.floor((high - low) / increment) * increment
-    return ScanGeometry(low, high, increment, projection['range_min_m'], projection['range_max_m'],
-                        projection['z_min_m'], projection['z_max_m'], config.lidar.mount_xyz_m[2])
+    return ScanGeometry(
+        low,
+        high,
+        increment,
+        projection["range_min_m"],
+        projection["range_max_m"],
+        projection["z_min_m"],
+        projection["z_max_m"],
+        config.lidar.mount_xyz_m[2],
+    )
 
 
 def project(points, geometry):
@@ -73,9 +82,14 @@ def project(points, geometry):
     z_base = pts[:, 2] + geometry.mount_z
     rng = np.hypot(pts[:, 0], pts[:, 1])
     angle = np.arctan2(pts[:, 1], pts[:, 0])
-    keep = ((z_base >= geometry.z_min) & (z_base <= geometry.z_max) & (rng >= geometry.range_min)
-            & (rng <= geometry.range_max) & (angle >= geometry.angle_min - geometry.angle_increment / 2)
-            & (angle <= geometry.angle_max + geometry.angle_increment / 2))
+    keep = (
+        (z_base >= geometry.z_min)
+        & (z_base <= geometry.z_max)
+        & (rng >= geometry.range_min)
+        & (rng <= geometry.range_max)
+        & (angle >= geometry.angle_min - geometry.angle_increment / 2)
+        & (angle <= geometry.angle_max + geometry.angle_increment / 2)
+    )
     index = np.rint((angle[keep] - geometry.angle_min) / geometry.angle_increment).astype(np.int64)
     ranges = np.full(geometry.bins, np.inf)
     np.minimum.at(ranges, np.clip(index, 0, geometry.bins - 1), rng[keep])

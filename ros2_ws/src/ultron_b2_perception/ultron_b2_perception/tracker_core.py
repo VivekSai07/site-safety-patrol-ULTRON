@@ -16,14 +16,15 @@ Rules (radii PROPOSED):
 Candidates are scoped to (map_id, map_version); changing the map clears the session state.
 Ordered history (first/last seen, detection ids) is preserved.
 """
-from dataclasses import dataclass, field
+
 import itertools
 import math
+from dataclasses import dataclass, field
 
 import numpy as np
 
-NEW, MATCHED, AMBIGUOUS, MISSING = 'NEW', 'MATCHED', 'AMBIGUOUS', 'MISSING'
-UNKNOWN_TYPE = 'UNKNOWN'
+NEW, MATCHED, AMBIGUOUS, MISSING = "NEW", "MATCHED", "AMBIGUOUS", "MISSING"
+UNKNOWN_TYPE = "UNKNOWN"
 
 
 def types_compatible(a, b):
@@ -39,7 +40,7 @@ class Candidate:
     state: str
     first_seen: float
     last_seen: float
-    asset_id: str = ''
+    asset_id: str = ""
     yaw: float = 0.0
     ambiguous_with: set = field(default_factory=set)
     observation_count: int = 0
@@ -51,18 +52,29 @@ class Candidate:
     seen_this_session: bool = False
 
     def as_dict(self):
-        return {'candidate_id': self.candidate_id, 'asset_id': self.asset_id,
-                'position': [float(v) for v in self.position], 'covariance': self.covariance.tolist(),
-                'ladder_type': self.ladder_type, 'state': self.state, 'yaw': self.yaw,
-                'ambiguous_with': sorted(self.ambiguous_with), 'observation_count': self.observation_count,
-                'first_seen': self.first_seen, 'last_seen': self.last_seen,
-                'detection_ids': list(self.detection_ids), 'from_oracle': self.from_oracle,
-                'prior': self.prior, 'seen_this_session': self.seen_this_session}
+        return {
+            "candidate_id": self.candidate_id,
+            "asset_id": self.asset_id,
+            "position": [float(v) for v in self.position],
+            "covariance": self.covariance.tolist(),
+            "ladder_type": self.ladder_type,
+            "state": self.state,
+            "yaw": self.yaw,
+            "ambiguous_with": sorted(self.ambiguous_with),
+            "observation_count": self.observation_count,
+            "first_seen": self.first_seen,
+            "last_seen": self.last_seen,
+            "detection_ids": list(self.detection_ids),
+            "from_oracle": self.from_oracle,
+            "prior": self.prior,
+            "seen_this_session": self.seen_this_session,
+        }
 
 
 class LadderTracker:
-    def __init__(self, *, radius=0.65, ambiguity_ratio=0.5, missing_after=3, max_detection_ids=20,
-                 id_prefix='CAND'):
+    def __init__(
+        self, *, radius=0.65, ambiguity_ratio=0.5, missing_after=3, max_detection_ids=20, id_prefix="CAND"
+    ):
         self.radius = float(radius)
         self.ambiguity_ratio = float(ambiguity_ratio)
         self.missing_after = int(missing_after)
@@ -85,18 +97,25 @@ class LadderTracker:
     def seed(self, priors):
         """Load prior candidates for the current map (e.g. registry assets from earlier patrols)."""
         for p in priors:
-            cid = p.get('candidate_id') or p['asset_id']
+            cid = p.get("candidate_id") or p["asset_id"]
             self.candidates[cid] = Candidate(
-                candidate_id=cid, asset_id=p.get('asset_id', ''), position=np.asarray(p['position'], float),
-                covariance=np.asarray(p.get('covariance', np.eye(3) * 0.04), float).reshape(3, 3),
-                ladder_type=p.get('ladder_type', UNKNOWN_TYPE), state=p.get('state', MATCHED),
-                first_seen=float(p.get('first_seen', 0.0)), last_seen=float(p.get('last_seen', 0.0)),
-                ambiguous_with=set(p.get('ambiguous_with', ())), from_oracle=bool(p.get('from_oracle', False)),
-                observation_count=int(p.get('observation_count', 0)), prior=True)
+                candidate_id=cid,
+                asset_id=p.get("asset_id", ""),
+                position=np.asarray(p["position"], float),
+                covariance=np.asarray(p.get("covariance", np.eye(3) * 0.04), float).reshape(3, 3),
+                ladder_type=p.get("ladder_type", UNKNOWN_TYPE),
+                state=p.get("state", MATCHED),
+                first_seen=float(p.get("first_seen", 0.0)),
+                last_seen=float(p.get("last_seen", 0.0)),
+                ambiguous_with=set(p.get("ambiguous_with", ())),
+                from_oracle=bool(p.get("from_oracle", False)),
+                observation_count=int(p.get("observation_count", 0)),
+                prior=True,
+            )
 
     def _new_id(self):
         while True:
-            cid = f'{self.id_prefix}-{next(self._ids):04d}'
+            cid = f"{self.id_prefix}-{next(self._ids):04d}"
             if cid not in self.candidates:
                 return cid
 
@@ -104,16 +123,20 @@ class LadderTracker:
     def update(self, observations, stamp, view_checks=()):
         """Fuse one frame of observations. Returns the set of changed candidate ids."""
         if self.map_key is None:
-            raise RuntimeError('tracker has no map scope; call set_map first')
+            raise RuntimeError("tracker has no map scope; call set_map first")
         changed, claimed, uncertain = set(), set(), set()
-        for obs in sorted(observations, key=lambda o: (o['position'][0], o['position'][1])):
-            pos = np.asarray(obs['position'], float)
+        for obs in sorted(observations, key=lambda o: (o["position"][0], o["position"][1])):
+            pos = np.asarray(obs["position"], float)
             if not np.all(np.isfinite(pos)):
                 continue
-            near = sorted(((math.hypot(c.position[0] - pos[0], c.position[1] - pos[1]), c)
-                           for c in self.candidates.values()
-                           if types_compatible(c.ladder_type, obs.get('ladder_type', UNKNOWN_TYPE))),
-                          key=lambda dc: dc[0])
+            near = sorted(
+                (
+                    (math.hypot(c.position[0] - pos[0], c.position[1] - pos[1]), c)
+                    for c in self.candidates.values()
+                    if types_compatible(c.ladder_type, obs.get("ladder_type", UNKNOWN_TYPE))
+                ),
+                key=lambda dc: dc[0],
+            )
             near = [(d, c) for d, c in near if d <= self.radius]
             target = None
             if len(near) == 1:
@@ -151,17 +174,25 @@ class LadderTracker:
 
     def _create(self, obs, pos, stamp, state):
         cid = self._new_id()
-        cand = Candidate(candidate_id=cid, position=pos.copy(),
-                         covariance=np.asarray(obs.get('covariance', np.eye(3) * 0.04), float).reshape(3, 3),
-                         ladder_type=obs.get('ladder_type', UNKNOWN_TYPE), state=state, first_seen=stamp,
-                         last_seen=stamp, yaw=float(obs.get('yaw', 0.0)), observation_count=1,
-                         detection_ids=[obs['detection_id']] if obs.get('detection_id') else [],
-                         from_oracle=bool(obs.get('from_oracle', False)), seen_this_session=True)
+        cand = Candidate(
+            candidate_id=cid,
+            position=pos.copy(),
+            covariance=np.asarray(obs.get("covariance", np.eye(3) * 0.04), float).reshape(3, 3),
+            ladder_type=obs.get("ladder_type", UNKNOWN_TYPE),
+            state=state,
+            first_seen=stamp,
+            last_seen=stamp,
+            yaw=float(obs.get("yaw", 0.0)),
+            observation_count=1,
+            detection_ids=[obs["detection_id"]] if obs.get("detection_id") else [],
+            from_oracle=bool(obs.get("from_oracle", False)),
+            seen_this_session=True,
+        )
         self.candidates[cid] = cand
         return cand
 
     def _fuse(self, cand, obs, pos, stamp):
-        C_obs = np.asarray(obs.get('covariance', np.eye(3) * 0.04), float).reshape(3, 3)
+        C_obs = np.asarray(obs.get("covariance", np.eye(3) * 0.04), float).reshape(3, 3)
         try:
             gain = cand.covariance @ np.linalg.inv(cand.covariance + C_obs)
             cand.position = cand.position + gain @ (pos - cand.position)
@@ -175,9 +206,9 @@ class LadderTracker:
         cand.last_seen = stamp
         cand.misses = 0
         cand.seen_this_session = True
-        cand.from_oracle = cand.from_oracle or bool(obs.get('from_oracle', False))
-        if obs.get('detection_id'):
-            cand.detection_ids = (cand.detection_ids + [obs['detection_id']])[-self.max_detection_ids:]
+        cand.from_oracle = cand.from_oracle or bool(obs.get("from_oracle", False))
+        if obs.get("detection_id"):
+            cand.detection_ids = (cand.detection_ids + [obs["detection_id"]])[-self.max_detection_ids :]
         # NEW (not in prior memory for this map) stays NEW for the session; ambiguity is sticky.
         if cand.ambiguous_with:
             cand.state = AMBIGUOUS

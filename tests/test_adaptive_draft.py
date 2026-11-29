@@ -2,12 +2,12 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import unittest
-from unittest import mock
 import uuid
+from pathlib import Path
+from unittest import mock
 
 try:
     from PIL import Image
@@ -59,25 +59,16 @@ class AdaptiveDateHistoryTests(SyntheticCatalogTestCase):
                 (None, "UNREADABLE", "sticker-c"),
             ],
         )
-        catalog = {
-            field["id"]: field
-            for field in load_form_schema()["x-form-mapping"]["field_catalog"]
-        }
+        catalog = {field["id"]: field for field in load_form_schema()["x-form-mapping"]["field_catalog"]}
         for rows in histories:
             with self.subTest(rows=rows):
                 draft = self._draft_with_date_history(rows)
-                self.assertEqual(
-                    _date_role_coverage(draft, "NEXT_INSPECTION"), "CONFLICTING"
-                )
+                self.assertEqual(_date_role_coverage(draft, "NEXT_INSPECTION"), "CONFLICTING")
                 unresolved = next(
-                    item
-                    for item in _unresolved_dates(draft)
-                    if item["date_role"] == "NEXT_INSPECTION"
+                    item for item in _unresolved_dates(draft) if item["date_role"] == "NEXT_INSPECTION"
                 )
                 self.assertEqual(unresolved["coverage"], "CONFLICTING")
-                self.assertEqual(
-                    unresolved["conflicting_values"], ["2027-01", "2027-02"]
-                )
+                self.assertEqual(unresolved["conflicting_values"], ["2027-01", "2027-02"])
                 self.assertEqual(
                     unresolved["evidence_ids"],
                     ["sticker-a", "sticker-b", "sticker-c"],
@@ -175,9 +166,7 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
                             "value": "2024-06",
                             "coverage": "OBSERVED",
                             "evidence_ids": ["label-crop"],
-                            "provenance": self._provenance(
-                                "LOCAL_FIXTURE", "fixture-reader"
-                            ),
+                            "provenance": self._provenance("LOCAL_FIXTURE", "fixture-reader"),
                         },
                         {
                             "date_role": "RECURRING_INSPECTION",
@@ -324,9 +313,7 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
         self.assertEqual(selection["selected_original_view_count"], len(selected_ids))
         self.assertEqual(selection["crop_ids"], ["label-crop"])
         stored_evidence = CaptureSession.open(session).list_evidence()
-        self.assertEqual(
-            len([item for item in stored_evidence if item["kind"] == "DERIVED_CROP"]), 1
-        )
+        self.assertEqual(len([item for item in stored_evidence if item["kind"] == "DERIVED_CROP"]), 1)
         crop = next(item for item in stored_evidence if item["evidence_id"] == "label-crop")
         self.assertEqual(crop["parent_evidence_id"], "label")
         self.assertEqual(
@@ -348,9 +335,14 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
             if field["id"] == "demo_overview_note"
         )
         self.assertIn(
-            {"field_id": "demo_overview_note", "label_de": color_label,
-             "source_page": 1, "coverage": "CONFLICTING", "human_only": False,
-             "reason": "Second conflicting manual description."},
+            {
+                "field_id": "demo_overview_note",
+                "label_de": color_label,
+                "source_page": 1,
+                "coverage": "CONFLICTING",
+                "human_only": False,
+                "reason": "Second conflicting manual description.",
+            },
             selection["unresolved_fields"],
         )
         token = draft["field_observations"]["demo_label_text"]["proposals"][1]
@@ -366,19 +358,27 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
         )
         self.assertEqual(draft["label_date_observations"][1]["coverage"], "UNREADABLE")
         self.assertIn(
-            {"date_role": "NEXT_INSPECTION", "coverage": "UNREADABLE",
-             "latest_value": None, "conflicting_values": [],
-             "evidence_ids": ["sticker"]},
+            {
+                "date_role": "NEXT_INSPECTION",
+                "coverage": "UNREADABLE",
+                "latest_value": None,
+                "conflicting_values": [],
+                "evidence_ids": ["sticker"],
+            },
             selection["unresolved_dates"],
         )
-        self.assertTrue(any(
-            item["field_id"] == "demo_physical_review" and item["human_only"]
-            for item in selection["unresolved_fields"]
-        ))
-        self.assertTrue(any(
-            item["field_id"] == "demo_last_inspection_date" and item["coverage"] == "NOT_ASSESSED"
-            for item in selection["unresolved_fields"]
-        ))
+        self.assertTrue(
+            any(
+                item["field_id"] == "demo_physical_review" and item["human_only"]
+                for item in selection["unresolved_fields"]
+            )
+        )
+        self.assertTrue(
+            any(
+                item["field_id"] == "demo_last_inspection_date" and item["coverage"] == "NOT_ASSESSED"
+                for item in selection["unresolved_fields"]
+            )
+        )
         self.assertEqual(draft["human_review"]["status"], "PENDING")
         self.assertEqual(draft["human_review"]["signature"], None)
         self.assertNotIn("verdict", draft)
@@ -427,8 +427,11 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
         path.write_text(json.dumps(schema), encoding="utf-8")
         with mock.patch.dict(os.environ, {"ULTRON_FORM_SCHEMA": str(path)}):
             result = build_adaptive_draft(
-                self._manifest(), sessions_root=self.workspace / "local-sessions",
-                ladder_id="ladder-A", session_id="local-session", base_dir=self.workspace,
+                self._manifest(),
+                sessions_root=self.workspace / "local-sessions",
+                ladder_id="ladder-A",
+                session_id="local-session",
+                base_dir=self.workspace,
             )
             draft = json.loads(Path(result["draft_json"]).read_text())
             self.assertEqual(draft["form_id"], "local_adaptive_fixture")
@@ -438,8 +441,10 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
         with mock.patch.dict(os.environ, {"ULTRON_FORM_SCHEMA": str(self.workspace / "missing.json")}):
             with self.assertRaises(ValueError):
                 build_adaptive_draft(
-                    self._manifest(), sessions_root=self.workspace / "invalid-sessions",
-                    ladder_id="ladder-A", base_dir=self.workspace,
+                    self._manifest(),
+                    sessions_root=self.workspace / "invalid-sessions",
+                    ladder_id="ladder-A",
+                    base_dir=self.workspace,
                 )
         self.assertFalse((self.workspace / "invalid-sessions").exists())
 
@@ -464,8 +469,10 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
             with mock.patch.object(adaptive_draft, "_validate_manifest", side_effect=switch_catalog):
                 with self.assertRaisesRegex(ValueError, "catalog changed"):
                     build_adaptive_draft(
-                        self._manifest(), sessions_root=self.workspace / "switched-sessions",
-                        ladder_id="ladder-A", base_dir=self.workspace,
+                        self._manifest(),
+                        sessions_root=self.workspace / "switched-sessions",
+                        ladder_id="ladder-A",
+                        base_dir=self.workspace,
                     )
         self.assertFalse((self.workspace / "switched-sessions").exists())
 
@@ -483,9 +490,7 @@ class AdaptiveDraftTests(SyntheticCatalogTestCase):
 
     def test_cli_builds_local_review_without_network_or_hardware(self):
         manifest_path = self.workspace / "manifest.json"
-        manifest_path.write_text(
-            json.dumps(self._manifest(ladder_id="ladder-CLI")), encoding="utf-8"
-        )
+        manifest_path.write_text(json.dumps(self._manifest(ladder_id="ladder-CLI")), encoding="utf-8")
         from ultron import __main__ as cli
 
         argv = [

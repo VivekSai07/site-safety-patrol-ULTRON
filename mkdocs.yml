@@ -1,0 +1,15 @@
+site_name: ULTRON · Site Safety Patrol
+site_description: Autonomous construction-site safety patrol on the Unitree B2
+repo_url: https://github.com/VivekSai07/site-safety-patrol-ULTRON
+docs_dir: docs
+theme:
+  name: material
+  features: [navigation.instant, search.highlight, content.code.copy]
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+markdown_extensions: [tables, admonition, toc: {permalink: true}, pymdownx.superfences]
+validation:
+  links: {not_found: info, absolute_links: info, unrecognized_links: info}

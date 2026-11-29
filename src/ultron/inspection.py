@@ -1,4 +1,5 @@
 """Scoped visual prescreening from the team's build bible, not certification."""
+
 REQUIRED = {
     "LEANING_SINGLE": ["stiles", "rungs", "bottom_feet"],
     "A_FRAME_STEPLADDER": ["stiles", "rungs", "front_feet", "rear_feet", "spreader", "hinge_visual"],
@@ -26,7 +27,7 @@ def fuse(previous, new):
 
 def verdict(checks, required, label_status):
     required = tuple(required)
-    failures = [k for k,v in checks.items() if v == "FAIL"]
+    failures = [k for k, v in checks.items() if v == "FAIL"]
     missing = [k for k in required if checks.get(k) != "PASS"]
     if failures or label_status == "OVERDUE":
         status = "FLAGGED"
@@ -40,5 +41,11 @@ def verdict(checks, required, label_status):
     else:
         status = "AUTOMATED_PASS"
         reason = "No defect detected within scoped visual fields; tactile/functional checks pending"
-    return dict(status=status, reason=reason, missing=missing, safe_to_use=False,
-                tactile_checks_pending=True, human_signoff_required=True)
+    return dict(
+        status=status,
+        reason=reason,
+        missing=missing,
+        safe_to_use=False,
+        tactile_checks_pending=True,
+        human_signoff_required=True,
+    )

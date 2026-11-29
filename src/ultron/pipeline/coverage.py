@@ -1,4 +1,5 @@
 """Which views of an object are still missing, and where the robot should stand to get them."""
+
 import math
 
 from .catalog import KINDS
@@ -34,6 +35,7 @@ def missing_views(site_object, keyframes, is_free=None, exclude=(), camera=None,
     patrol's own calls have not been measured with it. `camera` is the `parts.Camera` that plans them
     (default: the sim B2 rig).
     """
+
     def placement(view, side):
         """The first standable distance for this view and side, or None."""
         if (view.name, side) in exclude:
@@ -61,15 +63,26 @@ def missing_views(site_object, keyframes, is_free=None, exclude=(), camera=None,
             continue
         sides = [side for side in seen_sides if usable(view, side)]
         if not any(name == view.name for name, _ in seen) and sides:
-            requests.append(_request(site_object, view, sides[0], f"no {view.name} view yet", placement(view, sides[0])))
+            requests.append(
+                _request(site_object, view, sides[0], f"no {view.name} view yet", placement(view, sides[0]))
+            )
     # Then more directions, working outwards from the ones already seen.
     wanted = kind.sides - len(seen_sides)
     if wanted > 0 and seen_sides:
-        by_closeness = sorted((s for s in range(8) if s not in seen_sides and usable(kind.views[0], s)),
-                              key=lambda s: min(min((s - t) % 8, (t - s) % 8) for t in seen_sides))
+        by_closeness = sorted(
+            (s for s in range(8) if s not in seen_sides and usable(kind.views[0], s)),
+            key=lambda s: min(min((s - t) % 8, (t - s) % 8) for t in seen_sides),
+        )
         for side in by_closeness[:wanted]:
-            requests.append(_request(site_object, kind.views[0], side, f"seen from {len(seen_sides)} of {kind.sides} sides",
-                                     placement(kind.views[0], side)))
+            requests.append(
+                _request(
+                    site_object,
+                    kind.views[0],
+                    side,
+                    f"seen from {len(seen_sides)} of {kind.sides} sides",
+                    placement(kind.views[0], side),
+                )
+            )
     # Part close-ups only for a ladder the robot can get near at all (a close view is standable from some
     # side): one seen through a door beyond a no-cross line is mapped, not walked up to.
     close = next((view for view in kind.views if view.name == "close"), None)

@@ -3,19 +3,20 @@
 Saved to `objects.json` after every change, so the survey can stop at any moment and a
 later run (or the inspection stage) picks up exactly where it was.
 """
+
 import json
 import math
-from pathlib import Path
 import threading
+from pathlib import Path
 
 import numpy as np
 
+from . import voxels as v3
 from .catalog import KINDS
 from .lift import CELL
 from .types import SiteObject
-from . import voxels as v3
 
-TRACK_JUMP = 3.0   # radii: a tracked object that moves this far in the map is a tracker mix-up
+TRACK_JUMP = 3.0  # radii: a tracked object that moves this far in the map is a tracker mix-up
 MERGE_REACH = 2.0  # radii: a weak object this close to a strong one of its kind is the same thing
 RELATIVELY_WEAK = 0.25  # an object with under this share of a neighbour's sightings is its fragment
 AMBIGUOUS = object()
@@ -23,46 +24,46 @@ SAME_SIGHTING_GAP = 6.0  # seconds: without positions, detections this close in 
 # Footprints. On the hall recording the footprints of one wall box seen on the robot's two passes
 # lie up to 0.32 m apart (pose and extrinsics error), while the two ladders, 3 m apart, are 1.6 m
 # apart edge to edge: a margin of 0.4 m joins the first and keeps the second apart.
-REPEATED = 2        # sightings a cell needs before it belongs to an object's footprint ...
+REPEATED = 2  # sightings a cell needs before it belongs to an object's footprint ...
 # ... and this share of all the object's sightings: otherwise rare stray cells pile up over many
 # patrols (on the recording the A-frame grew from 1.2 x 2.1 m to 2.2 x 3.8 m over six replays; with
 # the share it stays 1.2-1.3 x 2.0-2.1 m)
 REPEATED_SHARE = 0.05
-MARGIN = 4          # cells around a footprint that still count as touching it
-MIN_SHARE = 0.2     # of a sighting's cells that must touch a footprint for the sighting to be that object
+MARGIN = 4  # cells around a footprint that still count as touching it
+MIN_SHARE = 0.2  # of a sighting's cells that must touch a footprint for the sighting to be that object
 # Two objects known to be different, standing closer than MARGIN (identical ladders 0.3 m apart),
 # both touch a sighting of either. Seen together from further away, each also picks up a few cells
 # of the other. The sighting then belongs to the one that holds the cells under it strongly.
 CLEARLY_MORE = 2.0  # times the other's support
-MIN_SUPPORT = 0.2   # of the object's strongest cell, on average under the sighting
-ON_TOP = 0.8        # of a fragment's cells inside a neighbour's footprint: a part of it, even if seen apart
+MIN_SUPPORT = 0.2  # of the object's strongest cell, on average under the sighting
+ON_TOP = 0.8  # of a fragment's cells inside a neighbour's footprint: a part of it, even if seen apart
 # 3D (voxels.py). A sighting with depth points is matched by where they lie in space; floor cells
 # and radii decide only for objects without voxels (stored before, or seen without depth).
 # On the demo-room replays almost every sighting given to the wrong ladder came by the detector's
 # track id (52 of 57 and 364 of 366 on two recordings): the tracker keeps an id across neighbours
 # 0.3-1.4 m apart, inside TRACK_JUMP. With voxels the track id is a hint the geometry must confirm.
-MATCH = 0.3         # share of a sighting's voxel weight within a voxel of an object's core voxels
-CLOSE = 0.2         # share within a coarse voxel (0.3-0.6 m): may be a new face of that object (see SIZE)
+MATCH = 0.3  # share of a sighting's voxel weight within a voxel of an object's core voxels
+CLOSE = 0.2  # share within a coarse voxel (0.3-0.6 m): may be a new face of that object (see SIZE)
 TRACK_AGREES = 0.5  # the tracked object holds at least this share of the best object's support
-RIVAL = 0.7         # a second object (seen apart from the best) with this share of its support: unclear
-REACH = 8           # voxels: objects further than this from a sighting are not scored
+RIVAL = 0.7  # a second object (seen apart from the best) with this share of its support: unclear
+REACH = 8  # voxels: objects further than this from a sighting are not scored
 # Seconds unseen before an object is matched after alignment (pose drift on a revisit). On the hall
 # recording the robot's second pass meets the wall boxes 9 s after the first, 0.3 m off.
 REVISIT_AGE = 5.0
-ALIGNED = 0.5       # support after alignment ...
-ALIGN_GAIN = 0.2    # ... and this much more than without
-MERGE_3D = 0.6      # of the smaller object's voxels next to the other's, after alignment: one object
-REVISIT_KEEP = 10.0 # seconds a revisit's alignment is applied to that object's next sightings
-MERGE_CLOSE = 0.6   # of the smaller object's voxels within a coarse voxel of the other's ...
-MERGE_HOLD = 0.12   # ... and support strength (either way) at least this: pieces of one object
+ALIGNED = 0.5  # support after alignment ...
+ALIGN_GAIN = 0.2  # ... and this much more than without
+MERGE_3D = 0.6  # of the smaller object's voxels next to the other's, after alignment: one object
+REVISIT_KEEP = 10.0  # seconds a revisit's alignment is applied to that object's next sightings
+MERGE_CLOSE = 0.6  # of the smaller object's voxels within a coarse voxel of the other's ...
+MERGE_HOLD = 0.12  # ... and support strength (either way) at least this: pieces of one object
 # A face of an object seen for the first time (an A-frame from its end after its side) lies up to
 # a metre from the faces seen before, touching them only at a corner. It joins the one object it is
 # close to (CLOSE) if the two together are still the size of one: their core's horizontal extent at
 # most SIZE x the kind's extent (two A-frames 0.3 m apart together are 3 m across; one is 1.4 m).
 SIZE = 1.5
 LYING_LENGTH = 4.0  # metres: the extent of a kind that may lie, for a sighting flat on the floor
-LOW = 0.4           # metres: a sighting whose voxels all stay below this is flat on the floor
-SAME_HEIGHT = 0.5   # height bands (5-95 % of voxels) of two faces of one object overlap this much
+LOW = 0.4  # metres: a sighting whose voxels all stay below this is flat on the floor
+SAME_HEIGHT = 0.5  # height bands (5-95 % of voxels) of two faces of one object overlap this much
 
 
 def _cell(key):
@@ -92,7 +93,9 @@ def support(cells, site_object):
     if not counts or not len(cells):
         return 0.0
     top = max(counts.values())
-    near = [max(counts.get(f"{i + di},{j + dj}", 0) for di in (-1, 0, 1) for dj in (-1, 0, 1)) for i, j in cells]
+    near = [
+        max(counts.get(f"{i + di},{j + dj}", 0) for di in (-1, 0, 1) for dj in (-1, 0, 1)) for i, j in cells
+    ]
     return float(np.mean(near)) / top
 
 
@@ -101,7 +104,7 @@ def offset(cells, area):
     an object lies from where its stored footprint says, whichever face of it the view shows."""
     cells = np.asarray(cells, dtype=int).reshape(-1, 2)
     gaps = cells[:, None, :] - area[None, :, :]
-    nearest = gaps[np.arange(len(cells)), (gaps ** 2).sum(axis=2).argmin(axis=1)]
+    nearest = gaps[np.arange(len(cells)), (gaps**2).sum(axis=2).argmin(axis=1)]
     return nearest.mean(axis=0) * CELL
 
 
@@ -134,7 +137,11 @@ def one_size(kind, keys, more):
 
 def _centre(site_object):
     cells = footprint(site_object)
-    return [round(float(v), 3) for v in (cells.mean(axis=0) + 0.5) * CELL] if len(cells) else site_object.position
+    return (
+        [round(float(v), 3) for v in (cells.mean(axis=0) + 0.5) * CELL]
+        if len(cells)
+        else site_object.position
+    )
 
 
 def _join(target, other, voxel_map=None):
@@ -163,13 +170,19 @@ class ObjectMap:
         self.voxels = v3.VoxelMap(self.path.with_name("voxels.npz"))  # 3D sidecar, saved now and then
         for stale in set(self.voxels.objects) - set(self._objects):
             self.voxels.drop(stale)
-        self._revisit = {}      # id -> (4x4 map transform, stamp): this revisit's drift, applied to the next sightings
-        self.matched_solid = None  # the sighting as stored with the last match (moved by a revisit's alignment)
-        self.last_match = None  # how the last sighting was matched: ("3d" | "tracker" | "aligned" | "new" | ..., detail)
+        self._revisit = {}  # id -> (4x4 map transform, stamp): this revisit's drift, applied to the next sightings
+        self.matched_solid = (
+            None  # the sighting as stored with the last match (moved by a revisit's alignment)
+        )
+        self.last_match = (
+            None  # how the last sighting was matched: ("3d" | "tracker" | "aligned" | "new" | ..., detail)
+        )
 
     def _save(self):
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps([o.to_json() for o in self._objects.values()], ensure_ascii=False, indent=1))
+        temporary.write_text(
+            json.dumps([o.to_json() for o in self._objects.values()], ensure_ascii=False, indent=1)
+        )
         temporary.replace(self.path)
 
     def all(self):
@@ -185,8 +198,12 @@ class ObjectMap:
         A single sighting is not trusted: detectors produce one-off false hits. An object the vision
         model confirmed is, however few its sightings (the sweep adds objects from two).
         """
-        return [o for o in self._objects.values() if (o.sightings >= min_sightings or o.verified) and (
-            o.status == "FOUND" or o.status in ("INSPECTED", "UNREACHABLE") and o.id in again)]
+        return [
+            o
+            for o in self._objects.values()
+            if (o.sightings >= min_sightings or o.verified)
+            and (o.status == "FOUND" or o.status in ("INSPECTED", "UNREACHABLE") and o.id in again)
+        ]
 
     def _new_id(self, kind):
         number = sum(o.kind == kind for o in self._objects.values()) + 1
@@ -287,8 +304,11 @@ class ObjectMap:
             if tracked[0] >= MATCH and tracked[0] >= TRACK_AGREES * best[0]:
                 self.last_match = ("tracker", round(tracked[0], 2))
                 return tracked[2]
-            if (tracked[1] >= CLOSE and (best[0] < MATCH or best is tracked)
-                    and (tracked[3] is None or self._one_size(kind, sight, tracked[3], tracked[2].sightings))):
+            if (
+                tracked[1] >= CLOSE
+                and (best[0] < MATCH or best is tracked)
+                and (tracked[3] is None or self._one_size(kind, sight, tracked[3], tracked[2].sightings))
+            ):
                 self.last_match = ("tracker-near", round(tracked[1], 2))  # a new face of it, nobody else's
                 return tracked[2]
         if best is not None and best[0] >= MATCH:
@@ -320,7 +340,9 @@ class ObjectMap:
             return AMBIGUOUS
         # A new face of the one object it is close to, if together they are the size of one.
         close = [c for c in scored if c[1] >= CLOSE]
-        if len(close) == 1 and (close[0][3] is None or self._one_size(kind, sight, close[0][3], close[0][2].sightings)):
+        if len(close) == 1 and (
+            close[0][3] is None or self._one_size(kind, sight, close[0][3], close[0][2].sightings)
+        ):
             self.last_match = ("near", round(close[0][1], 2))
             return close[0][2]
         self.last_match = ("new", round(best[0], 2) if best else 0.0)
@@ -329,10 +351,18 @@ class ObjectMap:
     def _match(self, kind, position, stamp, exclude):
         same_kind = [o for o in self._objects.values() if o.kind == kind and o.id not in exclude]
         if position is None:
-            recent = [o for o in same_kind if o.position is None and 0 <= stamp - o.last_seen <= SAME_SIGHTING_GAP]
+            recent = [
+                o for o in same_kind if o.position is None and 0 <= stamp - o.last_seen <= SAME_SIGHTING_GAP
+            ]
             return max(recent, key=lambda o: o.last_seen, default=None)
-        near = sorted((o for o in same_kind if o.position and math.dist(o.position, position) <= KINDS[kind].same_object_radius),
-                      key=lambda o: math.dist(o.position, position))
+        near = sorted(
+            (
+                o
+                for o in same_kind
+                if o.position and math.dist(o.position, position) <= KINDS[kind].same_object_radius
+            ),
+            key=lambda o: math.dist(o.position, position),
+        )
         if len(near) > 1 and near[1].id in near[0].apart:
             return AMBIGUOUS  # two different objects stand within reach: position cannot decide
         return near[0] if near else None
@@ -369,12 +399,19 @@ class ObjectMap:
                 sighting.cells = solid.cells().tolist()  # the footprint follows the 3D placement
             else:
                 found = self._objects.get(known) if known not in exclude else None
-                if found and position and found.position and (
-                        math.dist(found.position, position) > TRACK_JUMP * KINDS[kind].same_object_radius):
+                if (
+                    found
+                    and position
+                    and found.position
+                    and (math.dist(found.position, position) > TRACK_JUMP * KINDS[kind].same_object_radius)
+                ):
                     found = None  # the tracker swapped identities
                 if not found:
-                    found = (self._match_footprint(kind, sighting, exclude) if sighting.cells
-                             else self._match(kind, position, stamp, exclude))
+                    found = (
+                        self._match_footprint(kind, sighting, exclude)
+                        if sighting.cells
+                        else self._match(kind, position, stamp, exclude)
+                    )
             if found is AMBIGUOUS:
                 return None
             if found is None:
@@ -385,8 +422,11 @@ class ObjectMap:
             found.sightings += 1
             if sighting.zband and found.id not in frozen:
                 n = found.sightings - 1  # running mean over the sightings that measured it
-                found.zband = list(sighting.zband) if not found.zband else [
-                    round((found.zband[i] * n + sighting.zband[i]) / (n + 1), 3) for i in range(2)]
+                found.zband = (
+                    list(sighting.zband)
+                    if not found.zband
+                    else [round((found.zband[i] * n + sighting.zband[i]) / (n + 1), 3) for i in range(2)]
+                )
             if found.id in frozen:
                 pass
             elif sighting.cells:
@@ -398,10 +438,17 @@ class ObjectMap:
                 found.position = _centre(found)
             # An assumed range is a guess: it may seed a position but never drags a measured one.
             # Once an object has a footprint, its position is the footprint's middle.
-            elif position is not None and not found.cells and not (sighting.approximate and found.sightings > 1):
+            elif (
+                position is not None
+                and not found.cells
+                and not (sighting.approximate and found.sightings > 1)
+            ):
                 n = found.sightings - 1
-                found.position = list(position) if found.position is None else [
-                    round((found.position[i] * n + position[i]) / (n + 1), 3) for i in range(2)]
+                found.position = (
+                    list(position)
+                    if found.position is None
+                    else [round((found.position[i] * n + position[i]) / (n + 1), 3) for i in range(2)]
+                )
             found.last_seen = stamp
             self._save()
             return found
@@ -432,12 +479,24 @@ class ObjectMap:
                 return self._same_in_3d(site_object, o)
             area = footprint(o)
             if len(cells) and len(area):  # footprints decide where both objects have one
-                return (touching(cells, area, 1) >= ON_TOP if o.id in site_object.apart
-                        else touching(cells, area) >= MIN_SHARE)
+                return (
+                    touching(cells, area, 1) >= ON_TOP
+                    if o.id in site_object.apart
+                    else touching(cells, area) >= MIN_SHARE
+                )
             return math.dist(o.position, site_object.position) <= (
-                radius if o.id in site_object.apart else MERGE_REACH * radius)
-        return [o for o in self._objects.values() if o.kind == site_object.kind and o.id != site_object.id
-                and o.position and o.status not in ("REJECTED", "MOVED") and touches(o)]
+                radius if o.id in site_object.apart else MERGE_REACH * radius
+            )
+
+        return [
+            o
+            for o in self._objects.values()
+            if o.kind == site_object.kind
+            and o.id != site_object.id
+            and o.position
+            and o.status not in ("REJECTED", "MOVED")
+            and touches(o)
+        ]
 
     def _as_solid(self, site_object):
         """An object's core voxels as a sighting-like Solid, for object-to-object overlap."""
@@ -467,12 +526,25 @@ class ObjectMap:
     def _same_in_3d(self, a, b):
         """Two objects of one kind (not seen in one frame) whose voxels are one thing: the smaller's
         core lies on the other's, directly or (seen at different times) after alignment."""
-        if a.kind != b.kind or b.id in a.apart or a.status in ("REJECTED", "MOVED") or b.status in ("REJECTED", "MOVED"):
+        if (
+            a.kind != b.kind
+            or b.id in a.apart
+            or a.status in ("REJECTED", "MOVED")
+            or b.status in ("REJECTED", "MOVED")
+        ):
             return False
-        if not (self.voxels.get(a.id) and self.voxels.get(b.id) and self.voxels.get(a.id).counts and self.voxels.get(b.id).counts):
+        if not (
+            self.voxels.get(a.id)
+            and self.voxels.get(b.id)
+            and self.voxels.get(a.id).counts
+            and self.voxels.get(b.id).counts
+        ):
             return False
         small, large = sorted((a, b), key=lambda o: len(self.voxels.get(o.id).counts))
-        if not same_height(self.voxels.get(small.id).core(small.sightings)[0], self.voxels.get(large.id).core(large.sightings)[0]):
+        if not same_height(
+            self.voxels.get(small.id).core(small.sightings)[0],
+            self.voxels.get(large.id).core(large.sightings)[0],
+        ):
             return False
         strength, close = self.overlap(small, large)
         back = self.overlap(large, small)[0]
@@ -481,15 +553,22 @@ class ObjectMap:
         # strength 0.15-0.36; two A-frames 0.3 m apart 0.29 close, strength 0.02-0.05.)
         if close >= MERGE_CLOSE and max(strength, back) >= MERGE_HOLD:
             return True
-        apart_in_time = small.first_seen > large.last_seen + REVISIT_AGE or large.first_seen > small.last_seen + REVISIT_AGE
+        apart_in_time = (
+            small.first_seen > large.last_seen + REVISIT_AGE
+            or large.first_seen > small.last_seen + REVISIT_AGE
+        )
         return apart_in_time and self.overlap(small, large, aligned=True)[0] >= MERGE_3D
 
     def fragment_of(self, weak, min_sightings=3):
         """The well-seen neighbour (see `beside`) that `weak` is a fragment of, or None: a detector
         that loses and regains an object, or boxes only part of it, leaves objects with far fewer
         sightings than the one they stand beside."""
-        near = [o for o in self.beside(weak) if o.sightings >= max(min_sightings, weak.sightings)
-                and weak.sightings < max(min_sightings, RELATIVELY_WEAK * o.sightings)]
+        near = [
+            o
+            for o in self.beside(weak)
+            if o.sightings >= max(min_sightings, weak.sightings)
+            and weak.sightings < max(min_sightings, RELATIVELY_WEAK * o.sightings)
+        ]
         return min(near, key=lambda o: math.dist(o.position, weak.position), default=None)
 
     def consolidate(self, min_sightings=3, keep=(), only_3d=False):
@@ -506,8 +585,14 @@ class ObjectMap:
                     continue
                 target = None if only_3d else self.fragment_of(weak, min_sightings)
                 if target is None:  # a duplicate in 3D (a revisit after drift): the better-seen one keeps it
-                    target = next((o for o in sorted(self._objects.values(), key=lambda o: -o.sightings)
-                                   if o.id != weak.id and o.sightings >= weak.sightings and self._same_in_3d(weak, o)), None)
+                    target = next(
+                        (
+                            o
+                            for o in sorted(self._objects.values(), key=lambda o: -o.sightings)
+                            if o.id != weak.id and o.sightings >= weak.sightings and self._same_in_3d(weak, o)
+                        ),
+                        None,
+                    )
                 if target is None:
                     continue
                 _join(target, weak, self.voxels)
@@ -522,7 +607,9 @@ class ObjectMap:
                     target.id = weak.id
                     self._objects[target.id] = target
                     for found in self._objects.values():
-                        found.apart = sorted({target.id if i == removed else i for i in found.apart} - {found.id})
+                        found.apart = sorted(
+                            {target.id if i == removed else i for i in found.apart} - {found.id}
+                        )
                 merged = {old: (target.id if new == removed else new) for old, new in merged.items()}
                 merged[removed] = target.id
             for found in self._objects.values():
@@ -537,17 +624,35 @@ class ObjectMap:
         with self._lock:
             wrong = self._objects.pop(object_id)
             cells = footprint(wrong)
-            near = [o for o in self._objects.values() if o.kind == kind and o.position and wrong.position and (
-                touching(cells, footprint(o)) >= MIN_SHARE if len(cells) and o.cells
-                else math.dist(o.position, wrong.position) <= KINDS[kind].same_object_radius)]
+            near = [
+                o
+                for o in self._objects.values()
+                if o.kind == kind
+                and o.position
+                and wrong.position
+                and (
+                    touching(cells, footprint(o)) >= MIN_SHARE
+                    if len(cells) and o.cells
+                    else math.dist(o.position, wrong.position) <= KINDS[kind].same_object_radius
+                )
+            ]
             if near:
                 target = min(near, key=lambda o: math.dist(o.position, wrong.position))
                 _join(target, wrong, self.voxels)
             else:
-                target = SiteObject(self._new_id(kind), kind, wrong.position, wrong.sightings,
-                                    wrong.first_seen, wrong.last_seen, verified=True, cells=dict(wrong.cells),
-                                    views=wrong.views, detected=wrong.detected,
-                                    sides={k: list(v) for k, v in wrong.sides.items()})
+                target = SiteObject(
+                    self._new_id(kind),
+                    kind,
+                    wrong.position,
+                    wrong.sightings,
+                    wrong.first_seen,
+                    wrong.last_seen,
+                    verified=True,
+                    cells=dict(wrong.cells),
+                    views=wrong.views,
+                    detected=wrong.detected,
+                    sides={k: list(v) for k, v in wrong.sides.items()},
+                )
                 self._objects[target.id] = target
                 self.voxels.rename(object_id, target.id)
             for found in self._objects.values():
@@ -576,7 +681,9 @@ class ObjectMap:
                     continue
                 cells = {}
                 for chunk in self.voxels.get(object_id).chunks:
-                    under = np.unique(np.floor(v3.placed(chunk.local, chunk.pose)[:, :2] / CELL).astype(int), axis=0)
+                    under = np.unique(
+                        np.floor(v3.placed(chunk.local, chunk.pose)[:, :2] / CELL).astype(int), axis=0
+                    )
                     for i, j in under.tolist():
                         cells[f"{i},{j}"] = cells.get(f"{i},{j}", 0) + 1
                 found.cells = cells

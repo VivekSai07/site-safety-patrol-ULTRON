@@ -1,4 +1,5 @@
 """One ladder, several photos: locate -> zoom -> barcode -> read -> fuse, with debug images."""
+
 import json
 import os
 import time
@@ -11,8 +12,12 @@ from ..protocol.vlm import OpenAIVlm, VlmError
 from . import barcode, fuse, locate, zoom
 from .read import Sized, read
 
-COLORS = {"type_instruction_label": (0, 160, 255), "pruefplakette": (255, 60, 60),
-          "pruefplakette_embedded": (255, 150, 0), "handwritten_id": (40, 200, 80)}
+COLORS = {
+    "type_instruction_label": (0, 160, 255),
+    "pruefplakette": (255, 60, 60),
+    "pruefplakette_embedded": (255, 150, 0),
+    "handwritten_id": (40, 200, 80),
+}
 MAX_LABEL_CROPS, MAX_STICKER_CROPS, MAX_ID_CROPS = 2, 2, 1
 
 
@@ -21,26 +26,55 @@ class PromptJsonVlm(OpenAIVlm):
     "Unexpected empty grammar stack"): use compact examples, not response_format."""
 
     def _ask(self, model, prompt, frames, name, schema, detail, effort=""):
-        return super()._ask(model, prompt + "\nReturn compact JSON only.", frames, name, schema, detail, effort)
+        return super()._ask(
+            model, prompt + "\nReturn compact JSON only.", frames, name, schema, detail, effort
+        )
 
     def _post(self, body):
         name = body.pop("response_format")["json_schema"]["name"]
         if name == "locate":
-            example = {"detections": [{"cls": "type_instruction_label", "box": [10, 20, 200, 300],
-                                       "confidence": 0.9, "note": ""}]}
+            example = {
+                "detections": [
+                    {
+                        "cls": "type_instruction_label",
+                        "box": [10, 20, 200, 300],
+                        "confidence": 0.9,
+                        "note": "",
+                    }
+                ]
+            }
         elif name == "read":
-            fields = ("hersteller", "artikel_typ_nr", "aufstiegsart", "anzahl_stufen",
-                      "leiterlaenge_m", "inventar_nr")
-            example = {"fields": {field: {"value": None, "confidence": 0, "image": None} for field in fields},
-                       "plakette": {"kind": "none_seen", "marked": False, "month": None, "year": None,
-                                    "legible": False, "damaged": False, "confidence": 0,
-                                    "literal_text": "", "image": None},
-                       "endkontrolle_seen": False, "notes": ""}
+            fields = (
+                "hersteller",
+                "artikel_typ_nr",
+                "aufstiegsart",
+                "anzahl_stufen",
+                "leiterlaenge_m",
+                "inventar_nr",
+            )
+            example = {
+                "fields": {field: {"value": None, "confidence": 0, "image": None} for field in fields},
+                "plakette": {
+                    "kind": "none_seen",
+                    "marked": False,
+                    "month": None,
+                    "year": None,
+                    "legible": False,
+                    "damaged": False,
+                    "confidence": 0,
+                    "literal_text": "",
+                    "image": None,
+                },
+                "endkontrolle_seen": False,
+                "notes": "",
+            }
         else:
             raise VlmError(f"unsupported compact JSON request: {name}")
         text = body["messages"][0]["content"][-1]
-        text["text"] += ("\n\nAnswer with one JSON object only, no prose. Use these keys; "
-                         "the values are examples, not observations:\n" + json.dumps(example, separators=(",", ":")))
+        text["text"] += (
+            "\n\nAnswer with one JSON object only, no prose. Use these keys; "
+            "the values are examples, not observations:\n" + json.dumps(example, separators=(",", ":"))
+        )
         body["temperature"] = 0
         return super()._post(body)
 
@@ -49,14 +83,27 @@ def backend(name, cache_dir):
     """{vlm, model, max_side, max_images, box_pixels} for 'cloud' or 'ollama'."""
     if name == "cloud":
         if not os.environ.get("OPENAI_API_KEY"):
-            raise VlmError("cloud backend needs OPENAI_API_KEY (and OPENAI_BASE_URL for Gemini or another provider)")
+            raise VlmError(
+                "cloud backend needs OPENAI_API_KEY (and OPENAI_BASE_URL for Gemini or another provider)"
+            )
         vlm = OpenAIVlm(cache_dir=cache_dir, timeout=300)
-        return {"vlm": vlm, "model": f"{vlm.triage_model} / {vlm.model}", "max_side": 1568,
-                "max_images": 6, "box_pixels": False}
+        return {
+            "vlm": vlm,
+            "model": f"{vlm.triage_model} / {vlm.model}",
+            "max_side": 1568,
+            "max_images": 6,
+            "box_pixels": False,
+        }
     if name == "ollama":
         model = os.environ.get("ULTRON_OLLAMA_MODEL", "qwen2.5vl:3b")
-        vlm = PromptJsonVlm(model=model, triage_model=model, api_key="ollama", cache_dir=cache_dir, timeout=900,
-                            base_url=os.environ.get("ULTRON_OLLAMA_URL", "http://localhost:11434/v1"))
+        vlm = PromptJsonVlm(
+            model=model,
+            triage_model=model,
+            api_key="ollama",
+            cache_dir=cache_dir,
+            timeout=900,
+            base_url=os.environ.get("ULTRON_OLLAMA_URL", "http://localhost:11434/v1"),
+        )
         # Qwen2.5-VL is trained on absolute pixel boxes of the image it receives.
         return {"vlm": vlm, "model": model, "max_side": 640, "max_images": 3, "box_pixels": True}
     raise ValueError(f"unknown backend {name!r}")
@@ -69,9 +116,12 @@ def annotate(image, detections, view_crops):
     for crop in view_crops:
         color = COLORS.get(crop["cls"], (255, 255, 0))
         draw.rectangle(crop["pixels"], outline=color, width=width)
-        draw.text((crop["pixels"][0] + width, crop["pixels"][1] + width),
-                  f"{crop['cls']} c={crop['confidence']:.2f} s={crop['score']}", fill=color,
-                  font_size=max(14, image.width // 60))
+        draw.text(
+            (crop["pixels"][0] + width, crop["pixels"][1] + width),
+            f"{crop['cls']} c={crop['confidence']:.2f} s={crop['score']}",
+            fill=color,
+            font_size=max(14, image.width // 60),
+        )
     return image
 
 
@@ -112,12 +162,22 @@ def read_located(vlm, all_crops, overview, max_side, max_images, today, errors, 
     for crop in select(all_crops, max_images):
         if crop is None:
             read_images.append(overview["image"])
-            sources.append({"cls": "overview", "box": None, **{k: v for k, v in overview.items() if k != "image"}})
+            sources.append(
+                {"cls": "overview", "box": None, **{k: v for k, v in overview.items() if k != "image"}}
+            )
         else:
             read_images.append(crop["image"])
-            sources.append({"photo": crop["photo"], "cls": crop["cls"], "box": crop["box"],
-                            **({"crop": crop["file"]} if "file" in crop else {})})
-    label_images = [img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])]
+            sources.append(
+                {
+                    "photo": crop["photo"],
+                    "cls": crop["cls"],
+                    "box": crop["box"],
+                    **({"crop": crop["file"]} if "file" in crop else {}),
+                }
+            )
+    label_images = [
+        img for c in all_crops if c["cls"] == "type_instruction_label" for img in (c["raw"], c["image"])
+    ]
     codes = barcode.read(label_images + list(code_images))
     try:
         reading = read(vlm, read_images, max_side)
@@ -159,16 +219,38 @@ def run_ladder(ladder, paths, vlm, max_side, out_dir, today, box_pixels=False, m
         shown.thumbnail((1400, 1400))
         shown.save(out_dir / annotated, quality=85)
         all_crops += view_crops
-        views.append({"photo": frame.name, "path": str(path), "annotated": annotated,
-                      "sharpness": round(zoom.sharpness(frame.image.resize((frame.image.width // 4, frame.image.height // 4))), 1),
-                      "best_score": max((c["score"] for c in view_crops), default=0.0), "detections": detections})
+        views.append(
+            {
+                "photo": frame.name,
+                "path": str(path),
+                "annotated": annotated,
+                "sharpness": round(
+                    zoom.sharpness(frame.image.resize((frame.image.width // 4, frame.image.height // 4))), 1
+                ),
+                "best_score": max((c["score"] for c in view_crops), default=0.0),
+                "detections": detections,
+            }
+        )
 
     best_view = max(views, key=lambda v: (v["best_score"], v["sharpness"]))
-    overview = {"image": images[best_view["photo"]], "photo": best_view["photo"], "crop": best_view["annotated"]}
-    page1, sources, reading = read_located(vlm, all_crops, overview, max_side, max_images, today, errors,
-                                           images.values())
+    overview = {
+        "image": images[best_view["photo"]],
+        "photo": best_view["photo"],
+        "crop": best_view["annotated"],
+    }
+    page1, sources, reading = read_located(
+        vlm, all_crops, overview, max_side, max_images, today, errors, images.values()
+    )
     for crop in all_crops:
         crop.pop("raw"), crop.pop("image")
-    return {"ladder": ladder, "page1": page1, "master_data": fuse.to_master_data(page1), "views": views,
-            "crops": all_crops, "read_sources": sources, "raw_reading": reading, "errors": errors,
-            "seconds": round(time.time() - started, 1)}
+    return {
+        "ladder": ladder,
+        "page1": page1,
+        "master_data": fuse.to_master_data(page1),
+        "views": views,
+        "crops": all_crops,
+        "read_sources": sources,
+        "raw_reading": reading,
+        "errors": errors,
+        "seconds": round(time.time() - started, 1),
+    }

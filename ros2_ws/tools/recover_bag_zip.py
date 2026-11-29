@@ -16,6 +16,7 @@ Standard library only. Writes `<out>/recovery_report.json`.
 
     python3 ros2_ws/tools/recover_bag_zip.py bag.zip --out /data/bags [--metadata metadata.yaml]
 """
+
 from __future__ import annotations
 
 import argparse
@@ -29,8 +30,13 @@ import zipfile
 import zlib
 from pathlib import Path
 
-SIGNATURES = {"local_file": b"PK\x03\x04", "central_dir": b"PK\x01\x02", "eocd": b"PK\x05\x06",
-              "zip64_eocd": b"PK\x06\x06", "data_descriptor": b"PK\x07\x08"}
+SIGNATURES = {
+    "local_file": b"PK\x03\x04",
+    "central_dir": b"PK\x01\x02",
+    "eocd": b"PK\x05\x06",
+    "zip64_eocd": b"PK\x06\x06",
+    "data_descriptor": b"PK\x07\x08",
+}
 CHUNK = 1 << 22
 
 
@@ -78,8 +84,16 @@ def _local_header(f, offset):
             if csize == 0xFFFFFFFF and vals:
                 csize = vals.pop(0)
         i += 4 + size
-    return {"offset": offset, "name": name, "flag": flag, "method": method, "crc": crc,
-            "compressed_size": csize, "uncompressed_size": usize, "data_offset": offset + 30 + nlen + elen}
+    return {
+        "offset": offset,
+        "name": name,
+        "flag": flag,
+        "method": method,
+        "crc": crc,
+        "compressed_size": csize,
+        "uncompressed_size": usize,
+        "data_offset": offset + 30 + nlen + elen,
+    }
 
 
 def _safe_target(out, name):
@@ -100,8 +114,15 @@ def extract_with_central_directory(zip_path, out):
             target.parent.mkdir(parents=True, exist_ok=True)
             with z.open(info) as src, open(target, "wb") as dst:  # ZipExtFile verifies the CRC at EOF
                 shutil.copyfileobj(src, dst, CHUNK)
-            entries.append({"name": info.filename, "bytes": target.stat().st_size, "expected_bytes": info.file_size,
-                            "complete": target.stat().st_size == info.file_size, "crc_checked": True})
+            entries.append(
+                {
+                    "name": info.filename,
+                    "bytes": target.stat().st_size,
+                    "expected_bytes": info.file_size,
+                    "complete": target.stat().st_size == info.file_size,
+                    "crc_checked": True,
+                }
+            )
     return entries
 
 
@@ -122,7 +143,9 @@ def extract_streaming(zip_path, out, local_offsets):
             crc, written, ended = 0, 0, False
             inflater = zlib.decompressobj(-15) if h["method"] == 8 else None
             if h["method"] not in (0, 8) or (inflater is None and not known):
-                entries.append({"name": h["name"], "skipped": f"method {h['method']} unsupported or size unknown"})
+                entries.append(
+                    {"name": h["name"], "skipped": f"method {h['method']} unsupported or size unknown"}
+                )
                 continue
             remaining = h["compressed_size"] if known else None
             with open(target, "wb") as dst:
@@ -150,9 +173,17 @@ def extract_streaming(zip_path, out, local_offsets):
                     dst.write(tail)
                     crc, written = zlib.crc32(tail, crc), written + len(tail)
             expected = h["uncompressed_size"] if h["uncompressed_size"] not in (0, 0xFFFFFFFF) else None
-            entries.append({"name": h["name"], "bytes": written, "expected_bytes": expected,
-                            "stream_ended": ended, "complete": ended and (expected is None or expected == written),
-                            "crc32": f"{crc:08x}", "crc_checked": bool(known and h["crc"] and h["crc"] == crc)})
+            entries.append(
+                {
+                    "name": h["name"],
+                    "bytes": written,
+                    "expected_bytes": expected,
+                    "stream_ended": ended,
+                    "complete": ended and (expected is None or expected == written),
+                    "crc32": f"{crc:08x}",
+                    "crc_checked": bool(known and h["crc"] and h["crc"] == crc),
+                }
+            )
     return entries
 
 
@@ -169,8 +200,10 @@ def sqlite_integrity(db):
 def topic_counts(db):
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
     try:
-        rows = con.execute("SELECT t.name, COUNT(m.id) FROM topics t LEFT JOIN messages m ON m.topic_id = t.id "
-                           "GROUP BY t.id").fetchall()
+        rows = con.execute(
+            "SELECT t.name, COUNT(m.id) FROM topics t LEFT JOIN messages m ON m.topic_id = t.id "
+            "GROUP BY t.id"
+        ).fetchall()
     finally:
         con.close()
     return dict(rows)
@@ -219,7 +252,7 @@ def _record(payload):
         for t in types:
             if t in sizes:
                 n = sizes[t]
-                raw = payload[pos:pos + n]
+                raw = payload[pos : pos + n]
                 if len(raw) != n:
                     return None
                 if t == 0:
@@ -232,7 +265,7 @@ def _record(payload):
                     out.append(int.from_bytes(raw, "big", signed=True))
             elif t >= 12:
                 n = (t - 12) // 2 if t % 2 == 0 else (t - 13) // 2
-                raw = payload[pos:pos + n]
+                raw = payload[pos : pos + n]
                 if len(raw) != n:
                     return None
                 out.append(bytes(raw) if t % 2 == 0 else bytes(raw).decode("utf-8", errors="replace"))
@@ -251,6 +284,7 @@ def iter_leaf_records(db):
     chain points past the end of a truncated file are skipped. Freed pages may yield stale rows.
     """
     import mmap
+
     with open(db, "rb") as f:
         size = f.seek(0, 2)
         if size < 100:
@@ -268,27 +302,27 @@ def iter_leaf_records(db):
                 hdr = base + (100 if pno == 1 else 0)
                 if m[hdr] != 0x0D:
                     continue
-                ncells = struct.unpack(">H", m[hdr + 3:hdr + 5])[0]
+                ncells = struct.unpack(">H", m[hdr + 3 : hdr + 5])[0]
                 for c in range(ncells):
                     try:
-                        ptr = struct.unpack(">H", m[hdr + 8 + 2 * c: hdr + 10 + 2 * c])[0]
+                        ptr = struct.unpack(">H", m[hdr + 8 + 2 * c : hdr + 10 + 2 * c])[0]
                         if not 0 < ptr < page_size:
                             continue
                         plen, i = _varint(m, base + ptr)
                         rowid, i = _varint(m, i)
                         if plen <= max_local:
-                            payload = m[i:i + plen]
+                            payload = m[i : i + plen]
                         else:
                             k = min_local + (plen - min_local) % (usable - 4)
                             local = k if k <= max_local else min_local
-                            parts, got = [m[i:i + local]], local
-                            nxt = struct.unpack(">I", m[i + local:i + local + 4])[0]
+                            parts, got = [m[i : i + local]], local
+                            nxt = struct.unpack(">I", m[i + local : i + local + 4])[0]
                             while got < plen and 0 < nxt <= n_pages:
                                 ob = (nxt - 1) * page_size
                                 take = min(usable - 4, plen - got)
-                                parts.append(m[ob + 4: ob + 4 + take])
+                                parts.append(m[ob + 4 : ob + 4 + take])
                                 got += take
-                                nxt = struct.unpack(">I", m[ob:ob + 4])[0]
+                                nxt = struct.unpack(">I", m[ob : ob + 4])[0]
                             if got < plen:
                                 continue
                             payload = b"".join(parts)
@@ -308,13 +342,20 @@ def recover_by_page_scan(src, dst):
     for rowid, v in iter_leaf_records(src):
         if len(v) == 5 and v[0] in ("table", "index") and isinstance(v[4], str):
             schema_sql[v[1]] = v[4]
-        elif len(v) == 4 and v[0] is None and isinstance(v[1], int) and isinstance(v[2], int) \
-                and isinstance(v[3], bytes):
+        elif (
+            len(v) == 4
+            and v[0] is None
+            and isinstance(v[1], int)
+            and isinstance(v[2], int)
+            and isinstance(v[3], bytes)
+        ):
             tables["messages"].setdefault(rowid, (rowid, v[1], v[2], v[3]))
         elif len(v) in (5, 6) and v[0] is None and all(isinstance(x, str) for x in v[1:]) and "/" in v[2]:
             tables["topics"].setdefault(rowid, (rowid, *v[1:5]))
         elif len(v) == 3 and v[0] is None and isinstance(v[1], int) and isinstance(v[2], str):
-            key = "schema" if v[2] in ("humble", "iron", "jazzy", "rolling", "galactic", "foxy") else "metadata"
+            key = (
+                "schema" if v[2] in ("humble", "iron", "jazzy", "rolling", "galactic", "foxy") else "metadata"
+            )
             tables[key].setdefault(rowid, (rowid, v[1], v[2]))
     d = sqlite3.connect(dst)
     for sql in HUMBLE_SCHEMA:
@@ -326,8 +367,11 @@ def recover_by_page_scan(src, dst):
     d.execute("CREATE INDEX timestamp_idx ON messages (timestamp ASC)")
     d.commit()
     d.close()
-    return {"topics_found": len(tables["topics"]), "messages_found": len(tables["messages"]),
-            "original_schema_found": sorted(schema_sql)}
+    return {
+        "topics_found": len(tables["topics"]),
+        "messages_found": len(tables["messages"]),
+        "original_schema_found": sorted(schema_sql),
+    }
 
 
 def parse_metadata_counts(path):
@@ -367,7 +411,10 @@ def recover(zip_path, out, metadata=None, sqlite3_cli=None):
     out.mkdir(parents=True, exist_ok=True)
     report = {"zip": str(zip_path), "zip_bytes": zip_path.stat().st_size}
     scan = scan_signatures(zip_path)
-    report["signatures"] = {"counts": scan["counts"], "local_file_offsets": scan["offsets"]["local_file"][:20]}
+    report["signatures"] = {
+        "counts": scan["counts"],
+        "local_file_offsets": scan["offsets"]["local_file"][:20],
+    }
     try:
         report["entries"] = extract_with_central_directory(zip_path, out)
         report["mode"] = "central_directory"
@@ -393,8 +440,11 @@ def recover(zip_path, out, metadata=None, sqlite3_cli=None):
                 except (OSError, RuntimeError) as exc:
                     if fixed.exists():
                         fixed.unlink()
-                    info["recovery"] = {"method": "leaf page scan", "cli_note": str(exc)[:300],
-                                        **recover_by_page_scan(db, fixed)}
+                    info["recovery"] = {
+                        "method": "leaf page scan",
+                        "cli_note": str(exc)[:300],
+                        **recover_by_page_scan(db, fixed),
+                    }
                 info["recovered_path"] = str(fixed)
                 info["recovered_integrity"] = sqlite_integrity(fixed)
                 db = fixed
@@ -404,15 +454,27 @@ def recover(zip_path, out, metadata=None, sqlite3_cli=None):
                 info["topic_counts_error"] = str(exc)
             dbs.append(info)
     report["databases"] = dbs
-    meta = Path(metadata) if metadata else next((_safe_target(out, e["name"]) for e in report["entries"]
-                                                 if e.get("name", "").endswith("metadata.yaml") and e.get("complete")), None)
+    meta = (
+        Path(metadata)
+        if metadata
+        else next(
+            (
+                _safe_target(out, e["name"])
+                for e in report["entries"]
+                if e.get("name", "").endswith("metadata.yaml") and e.get("complete")
+            ),
+            None,
+        )
+    )
     if meta and meta.exists():
         expected = parse_metadata_counts(meta)
         report["metadata_source"] = str(meta)
         for info in dbs:
             got = info.get("topic_counts", {})
-            info["survival"] = {t: {"expected": n, "recovered": got.get(t, 0),
-                                    "fraction": (got.get(t, 0) / n) if n else None} for t, n in sorted(expected.items())}
+            info["survival"] = {
+                t: {"expected": n, "recovered": got.get(t, 0), "fraction": (got.get(t, 0) / n) if n else None}
+                for t, n in sorted(expected.items())
+            }
             total = sum(expected.values())
             info["survival_total_fraction"] = sum(got.get(t, 0) for t in expected) / total if total else None
     (out / "recovery_report.json").write_text(json.dumps(report, indent=1))
@@ -422,14 +484,25 @@ def recover(zip_path, out, metadata=None, sqlite3_cli=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("zip", type=Path)
-    ap.add_argument("--out", type=Path, required=True, help="extraction folder (keep outside any git repository)")
+    ap.add_argument(
+        "--out", type=Path, required=True, help="extraction folder (keep outside any git repository)"
+    )
     ap.add_argument("--metadata", type=Path, default=None, help="metadata.yaml if the zip's copy is missing")
     ap.add_argument("--sqlite3-cli", default=None, help="sqlite3 binary for .recover (default: PATH lookup)")
     args = ap.parse_args(argv)
     rep = recover(args.zip, args.out, args.metadata, args.sqlite3_cli)
-    summary = {"mode": rep["mode"], "entries": [(e.get("name"), e.get("bytes"), e.get("complete")) for e in rep["entries"]],
-               "databases": [{k: v for k, v in d.items() if k in ("path", "integrity", "recovered_path",
-                                                                    "survival_total_fraction")} for d in rep["databases"]]}
+    summary = {
+        "mode": rep["mode"],
+        "entries": [(e.get("name"), e.get("bytes"), e.get("complete")) for e in rep["entries"]],
+        "databases": [
+            {
+                k: v
+                for k, v in d.items()
+                if k in ("path", "integrity", "recovered_path", "survival_total_fraction")
+            }
+            for d in rep["databases"]
+        ],
+    }
     print(json.dumps(summary, indent=1))
     return 0
 

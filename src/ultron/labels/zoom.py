@@ -1,21 +1,31 @@
 """Stage 2: padded crops from the full-resolution photo, upscaled and contrast-enhanced, plus view ranking."""
+
 import math
 
 import numpy as np
 from PIL import Image
 
-PAD = 0.15          # share of the box size added on every side (keeps "Nr. 1" next to a label)
-MIN_SIDE = 1200     # crops are upscaled until their long side reaches this
+PAD = 0.15  # share of the box size added on every side (keeps "Nr. 1" next to a label)
+MIN_SIDE = 1200  # crops are upscaled until their long side reaches this
 EMBEDDED_SHARE = 0.4  # lower part of a type label searched again for an embedded Prüfplakette
 
 
 def pixel_box(box, size, pad=PAD):
     """Thousandths box -> padded pixel box (x0, y0, x1, y1), clipped to the image."""
     width, height = size
-    x0, y0, x1, y1 = box[0] * width / 1000, box[1] * height / 1000, box[2] * width / 1000, box[3] * height / 1000
+    x0, y0, x1, y1 = (
+        box[0] * width / 1000,
+        box[1] * height / 1000,
+        box[2] * width / 1000,
+        box[3] * height / 1000,
+    )
     dx, dy = (x1 - x0) * pad, (y1 - y0) * pad
-    return (max(0, int(x0 - dx)), max(0, int(y0 - dy)),
-            min(width, int(math.ceil(x1 + dx))), min(height, int(math.ceil(y1 + dy))))
+    return (
+        max(0, int(x0 - dx)),
+        max(0, int(y0 - dy)),
+        min(width, int(math.ceil(x1 + dx))),
+        min(height, int(math.ceil(y1 + dy))),
+    )
 
 
 def embedded_box(box):
@@ -34,6 +44,7 @@ def enhance(image):
         import cv2
     except ImportError:
         from PIL import ImageOps
+
         return ImageOps.autocontrast(image.convert("RGB"), cutoff=1)
     lab = cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2LAB)
     lab[..., 0] = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(lab[..., 0])
@@ -67,7 +78,17 @@ def crops(image, detections):
             raw = image.crop(px)
             area = (px[2] - px[0]) * (px[3] - px[1])
             sharp = sharpness(raw)
-            out.append({"cls": cls, "box": box, "pixels": px, "confidence": det["confidence"],
-                        "note": det["note"], "raw": raw, "image": enhance(raw), "sharpness": round(sharp, 1),
-                        "score": round(det["confidence"] * math.log(area) * math.log1p(sharp), 2)})
+            out.append(
+                {
+                    "cls": cls,
+                    "box": box,
+                    "pixels": px,
+                    "confidence": det["confidence"],
+                    "note": det["note"],
+                    "raw": raw,
+                    "image": enhance(raw),
+                    "sharpness": round(sharp, 1),
+                    "score": round(det["confidence"] * math.log(area) * math.log1p(sharp), 2),
+                }
+            )
     return out

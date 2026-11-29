@@ -4,6 +4,7 @@ Every `interval` seconds one frame gets a quick look. While a ladder is in view 
 frames are collected; when it leaves the view, the sharpest overview, detail and label
 frames go to the full reading and one inspection column is written.
 """
+
 import threading
 import uuid
 
@@ -15,14 +16,25 @@ VIEW_ORDER = ("overview", "detail", "label")
 
 
 class Patrol:
-    def __init__(self, vlm, store, *, interval=2.0, min_sharpness=0.0, gap=2, per_view=2, max_views=12,
-                 calibration=None, mission=None):
+    def __init__(
+        self,
+        vlm,
+        store,
+        *,
+        interval=2.0,
+        min_sharpness=0.0,
+        gap=2,
+        per_view=2,
+        max_views=12,
+        calibration=None,
+        mission=None,
+    ):
         self.vlm, self.store = vlm, store
-        self.interval = interval            # seconds between quick looks
+        self.interval = interval  # seconds between quick looks
         self.min_sharpness = min_sharpness  # frames blurrier than this are skipped
-        self.gap = gap                      # quick looks without a ladder that end a sighting
-        self.per_view = per_view            # frames kept per view kind for the full reading
-        self.max_views = max_views          # a sighting is closed after this many ladder frames
+        self.gap = gap  # quick looks without a ladder that end a sighting
+        self.per_view = per_view  # frames kept per view kind for the full reading
+        self.max_views = max_views  # a sighting is closed after this many ladder frames
         self.calibration = calibration
         self.mission = mission or "PATROL-" + uuid.uuid4().hex[:6]
         self._views, self._misses, self._last_look, self._id_text = [], 0, None, None
@@ -44,8 +56,15 @@ class Patrol:
         look = dict(look, box=clean_box(look.get("box")), sharpness=round(sharpness, 1))
         self.store.save_live(frame)
         seen = bool(look.get("ladder_present")) and look.get("view") in VIEW_ORDER
-        self.store.emit("look", frame=frame.name, ladder=seen, view=look.get("view"), box=look["box"],
-                        note=look.get("note"), pose=frame.pose)
+        self.store.emit(
+            "look",
+            frame=frame.name,
+            ladder=seen,
+            view=look.get("view"),
+            box=look["box"],
+            note=look.get("note"),
+            pose=frame.pose,
+        )
         if not seen:
             self._misses += 1
             if self._views and self._misses >= self.gap:
@@ -80,7 +99,7 @@ class Patrol:
         chosen = []
         for kind in VIEW_ORDER:
             of_kind = [v for v in views if v[1]["view"] == kind]
-            chosen += sorted(of_kind, key=lambda v: v[1]["sharpness"], reverse=True)[:self.per_view]
+            chosen += sorted(of_kind, key=lambda v: v[1]["sharpness"], reverse=True)[: self.per_view]
         return chosen
 
     def _position(self, views):
@@ -102,11 +121,17 @@ class Patrol:
         try:
             answer = self.vlm.inspect(frames)
             inspection = assess(answer, len(frames))
-            self.store.record(inspection, frames, position=self._position(views), mission=self.mission,
-                              model=getattr(self.vlm, "model", None))
+            self.store.record(
+                inspection,
+                frames,
+                position=self._position(views),
+                mission=self.mission,
+                model=getattr(self.vlm, "model", None),
+            )
         except (VlmError, OSError, ValueError) as error:
-            self.store.emit("error", stage="inspection", message=str(error),
-                            frames=[frame.name for frame in frames])
+            self.store.emit(
+                "error", stage="inspection", message=str(error), frames=[frame.name for frame in frames]
+            )
 
     def run(self, source):
         """Consume a frame source until it ends, then finish any open sighting."""

@@ -29,9 +29,12 @@ class Probe(Node):
     def receive(self, message):
         values = [motor.q for motor in message.motor_state[:12]]
         values += list(message.imu_state.quaternion) + list(message.imu_state.accelerometer)
-        if (len(message.motor_state) < 12 or len(message.imu_state.quaternion) != 4
-                or len(message.imu_state.accelerometer) != 3
-                or not all(math.isfinite(value) for value in values)):
+        if (
+            len(message.motor_state) < 12
+            or len(message.imu_state.quaternion) != 4
+            or len(message.imu_state.accelerometer) != 3
+            or not all(math.isfinite(value) for value in values)
+        ):
             self.invalid = True
         now = time.monotonic()
         if self.first is None:
@@ -48,13 +51,21 @@ def main():
         while time.monotonic() < deadline and (node.first is None or time.monotonic() - node.first < 3):
             rclpy.spin_once(node, timeout_sec=0.25)
         if node.count < 2 or node.invalid:
-            raise RuntimeError(f"invalid or insufficient LowState samples: count={node.count}, invalid={node.invalid}")
+            raise RuntimeError(
+                f"invalid or insufficient LowState samples: count={node.count}, invalid={node.invalid}"
+            )
         if "--require-lowcmd" in sys.argv and (node.command_count < 2 or node.invalid_command):
-            raise RuntimeError(f"invalid or insufficient stand commands: count={node.command_count}, invalid={node.invalid_command}")
+            raise RuntimeError(
+                f"invalid or insufficient stand commands: count={node.command_count}, invalid={node.invalid_command}"
+            )
         print(f"observed ROS topics: {node.get_topic_names_and_types()}")
         rate = (node.count - 1) / (node.last - node.first)
-        print(f"observed /lowstate type=unitree_go/msg/LowState count={node.count} receive_rate_hz={rate:.2f} finite_12_joint_q_and_imu=true")
-        print(f"observed /lowcmd type=unitree_go/msg/LowCmd count={node.command_count} finite_12_motor_q={not node.invalid_command}")
+        print(
+            f"observed /lowstate type=unitree_go/msg/LowState count={node.count} receive_rate_hz={rate:.2f} finite_12_joint_q_and_imu=true"
+        )
+        print(
+            f"observed /lowcmd type=unitree_go/msg/LowCmd count={node.command_count} finite_12_motor_q={not node.invalid_command}"
+        )
     finally:
         node.destroy_node()
         rclpy.shutdown()

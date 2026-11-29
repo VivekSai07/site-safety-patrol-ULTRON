@@ -1,8 +1,9 @@
 """Digital Kontrollblatt: verdict rules, evidence files, stream handling and the live API."""
-from datetime import date
-from pathlib import Path
+
 import tempfile
 import unittest
+from datetime import date
+from pathlib import Path
 
 try:
     import numpy as np
@@ -25,16 +26,40 @@ def reading(overrides=None, ladder=None, sticker=None):
     """A model answer in which every criterion is visibly fine, except `overrides`."""
     criteria = []
     for criterion in form.CRITERIA:
-        entry = {"id": criterion.id, "status": "ok", "severity": "none", "remark": "unauffällig",
-                 "image": 0, "box": [100, 100, 600, 600], "confidence": 0.9}
+        entry = {
+            "id": criterion.id,
+            "status": "ok",
+            "severity": "none",
+            "remark": "unauffällig",
+            "image": 0,
+            "box": [100, 100, 600, 600],
+            "confidence": 0.9,
+        }
         entry.update((overrides or {}).get(criterion.id, {}))
         criteria.append(entry)
-    return {"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium", "anzahl_sprossen": 6,
-                       "leiterlaenge": None, "hersteller": "Layher", "artikel_typ_nummer": None,
-                       "inventar_nummer": "Nr. 1", **(ladder or {})},
-            "plakette": sticker or {"present": True, "next_month": 6, "next_year": 2027, "text": "06/2027",
-                                    "image": 0, "box": [10, 10, 100, 100]},
-            "criteria": criteria, "summary": "ok"}
+    return {
+        "ladder": {
+            "aufstiegsart": "Stehleiter",
+            "werkstoff": "Aluminium",
+            "anzahl_sprossen": 6,
+            "leiterlaenge": None,
+            "hersteller": "Layher",
+            "artikel_typ_nummer": None,
+            "inventar_nummer": "Nr. 1",
+            **(ladder or {}),
+        },
+        "plakette": sticker
+        or {
+            "present": True,
+            "next_month": 6,
+            "next_year": 2027,
+            "text": "06/2027",
+            "image": 0,
+            "box": [10, 10, 100, 100],
+        },
+        "criteria": criteria,
+        "summary": "ok",
+    }
 
 
 def frame(name, stamp=0.0, pose=None):
@@ -44,6 +69,7 @@ def frame(name, stamp=0.0, pose=None):
 
 class FakeVlm:
     """Sees a ladder in frames whose name starts with "ladder"; the marking follows the name."""
+
     model = "fake"
 
     def __init__(self, answer=None):
@@ -51,9 +77,13 @@ class FakeVlm:
 
     def triage(self, frame):
         seen = frame.name.startswith("ladder")
-        return {"ladder_present": seen, "view": "overview" if seen else "none",
-                "box": [200, 100, 800, 900] if seen else None,
-                "id_text": frame.name.split("-")[1] if seen and "-" in frame.name else None, "note": ""}
+        return {
+            "ladder_present": seen,
+            "view": "overview" if seen else "none",
+            "box": [200, 100, 800, 900] if seen else None,
+            "id_text": frame.name.split("-")[1] if seen and "-" in frame.name else None,
+            "note": "",
+        }
 
     def inspect(self, frames):
         self.inspected.append([f.name for f in frames])
@@ -62,7 +92,9 @@ class FakeVlm:
 
 class FormTest(unittest.TestCase):
     def test_form_matches_the_paper_sheet(self):
-        per_section = {number: sum(c.section == number for c in form.CRITERIA) for number, _, _ in form.SECTIONS}
+        per_section = {
+            number: sum(c.section == number for c in form.CRITERIA) for number, _, _ in form.SECTIONS
+        }
         self.assertEqual(per_section, {"1": 5, "2": 5, "3": 3, "4": 5, "5": 3, "6": 1, "7": 1})
         self.assertEqual(len(form.MASTER_DATA), 12)
         self.assertEqual(len(form.RESULTS), 3)
@@ -87,8 +119,16 @@ class AssessTest(unittest.TestCase):
     def test_minor_defect_means_repair_and_critical_means_remove(self):
         minor = assess(reading({"5.2": {"status": "defect", "severity": "minor"}}), 1, TODAY)
         self.assertEqual((minor["result"], traffic_light(minor)), (form.RESULT_REPAIR, "amber"))
-        critical = assess(reading({"5.2": {"status": "defect", "severity": "minor"},
-                                   "2.2": {"status": "defect", "severity": "critical"}}), 1, TODAY)
+        critical = assess(
+            reading(
+                {
+                    "5.2": {"status": "defect", "severity": "minor"},
+                    "2.2": {"status": "defect", "severity": "critical"},
+                }
+            ),
+            1,
+            TODAY,
+        )
         self.assertEqual((critical["result"], traffic_light(critical)), (form.RESULT_REMOVE, "red"))
         self.assertEqual(critical["defects"], ["2.2", "5.2"])
 
@@ -97,7 +137,9 @@ class AssessTest(unittest.TestCase):
         self.assertEqual(result["result"], form.RESULT_REMOVE)
 
     def test_unsure_defect_goes_to_the_human_instead_of_a_verdict(self):
-        result = assess(reading({"1.2": {"status": "defect", "severity": "critical", "confidence": 0.3}}), 1, TODAY)
+        result = assess(
+            reading({"1.2": {"status": "defect", "severity": "critical", "confidence": 0.3}}), 1, TODAY
+        )
         self.assertEqual(result["result"], form.RESULT_OK)
         self.assertEqual(result["criteria"]["1.2"]["status"], form.HUMAN_CHECK)
         self.assertEqual(traffic_light(result), "amber")
@@ -121,35 +163,53 @@ class AssessTest(unittest.TestCase):
         self.assertEqual(seen, ["1.1", "2.1", "2.2", "3.1", "5.1", "6.1"])
         self.assertEqual(result["criteria"]["1.3"]["status"], form.NOT_VISIBLE)
         self.assertEqual(traffic_light(result), "grey")
-        self.assertEqual(result["flags"], [FLAG_NO_STICKER])          # a date cannot be read from there
-        self.assertEqual(result["master"]["hersteller"], None)        # nor a manufacturer
+        self.assertEqual(result["flags"], [FLAG_NO_STICKER])  # a date cannot be read from there
+        self.assertEqual(result["master"]["hersteller"], None)  # nor a manufacturer
         self.assertEqual(result["master"]["aufstiegsart"], "Stehleiter")  # the shape can be
 
     def test_a_close_up_supports_fine_rows_and_label_text(self):
         result = assess(reading(), 2, TODAY, details=[320.0, 2200.0])
         self.assertEqual(result["master"]["hersteller"], "Layher")
-        fine = reading({c.id: {"image": 1} for c in form.CRITERIA}, sticker={
-            "present": True, "next_month": 6, "next_year": 2027, "text": "06/2027", "image": 1, "box": None})
+        fine = reading(
+            {c.id: {"image": 1} for c in form.CRITERIA},
+            sticker={
+                "present": True,
+                "next_month": 6,
+                "next_year": 2027,
+                "text": "06/2027",
+                "image": 1,
+                "box": None,
+            },
+        )
         result = assess(fine, 2, TODAY, details=[320.0, 2200.0])
         self.assertEqual((result["coverage"], result["flags"]), (1.0, []))
 
     def test_a_defect_reported_from_afar_is_kept(self):
-        result = assess(reading({"1.2": {"status": "defect", "severity": "critical"}}), 1, TODAY, details=[320.0])
+        result = assess(
+            reading({"1.2": {"status": "defect", "severity": "critical"}}), 1, TODAY, details=[320.0]
+        )
         self.assertEqual(result["result"], form.RESULT_REMOVE)
 
     def test_missing_and_malformed_model_output_is_never_a_pass(self):
         result = assess({"criteria": [{"id": "1.1", "status": "great"}, "junk", {"id": "9.9"}]}, 1, TODAY)
         self.assertEqual(result["coverage"], 0.0)
-        self.assertTrue(all(c["status"] in (form.NOT_VISIBLE, form.HUMAN_CHECK) for c in result["criteria"].values()))
+        self.assertTrue(
+            all(c["status"] in (form.NOT_VISIBLE, form.HUMAN_CHECK) for c in result["criteria"].values())
+        )
         self.assertEqual(result["flags"], [FLAG_NO_STICKER])
 
     def test_leaning_ladder_has_no_spreader_rows(self):
         result = assess(reading(ladder={"aufstiegsart": "Anlegeleiter"}), 1, TODAY)
-        self.assertEqual({result["criteria"][i]["status"] for i in ("3.1", "3.2", "3.3")}, {form.NOT_APPLICABLE})
+        self.assertEqual(
+            {result["criteria"][i]["status"] for i in ("3.1", "3.2", "3.3")}, {form.NOT_APPLICABLE}
+        )
 
     def test_sticker_dates(self):
         def flags(**sticker):
-            return assess(reading(sticker={"present": True, "text": "", "image": 0, "box": None, **sticker}), 1, TODAY)["flags"]
+            return assess(
+                reading(sticker={"present": True, "text": "", "image": 0, "box": None, **sticker}), 1, TODAY
+            )["flags"]
+
         self.assertEqual(flags(next_month=10, next_year=2026), [FLAG_OVERDUE])
         self.assertEqual(flags(next_month=11, next_year=2026), [])  # due this month: still valid
         self.assertEqual(flags(next_month=None, next_year=2026), [])  # year only: valid to December
@@ -181,23 +241,48 @@ class SectionReaderTest(unittest.TestCase):
             if name in self.fail:
                 raise VlmError("timeout")
             if name == "identity":
-                return {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium", "anzahl_sprossen": 7,
-                        "leiterlaenge": None, "hersteller": "Erfunden GmbH", "artikel_typ_nummer": None,
-                        "inventar_nummer": None, "plakette": {"present": False, "next_month": None,
-                                                              "next_year": None, "text": None, "image": None, "box": None}}
+                return {
+                    "aufstiegsart": "Stehleiter",
+                    "werkstoff": "Aluminium",
+                    "anzahl_sprossen": 7,
+                    "leiterlaenge": None,
+                    "hersteller": "Erfunden GmbH",
+                    "artikel_typ_nummer": None,
+                    "inventar_nummer": None,
+                    "plakette": {
+                        "present": False,
+                        "next_month": None,
+                        "next_year": None,
+                        "text": None,
+                        "image": None,
+                        "box": None,
+                    },
+                }
             keys = schema["properties"]["criteria"]["items"]["properties"]["key"]["enum"]
-            return {"criteria": [{"key": key, "state": "DEFECT" if key == "sprossen.beschaedigung" else "OK",
-                                  "severity": "critical" if key == "sprossen.beschaedigung" else "none",
-                                  "reason": "sichtbar", "image": 0, "box": [100, 100, 600, 600], "confidence": 0.9}
-                                 for key in keys]}
+            return {
+                "criteria": [
+                    {
+                        "key": key,
+                        "state": "DEFECT" if key == "sprossen.beschaedigung" else "OK",
+                        "severity": "critical" if key == "sprossen.beschaedigung" else "none",
+                        "reason": "sichtbar",
+                        "image": 0,
+                        "box": [100, 100, 600, 600],
+                        "confidence": 0.9,
+                    }
+                    for key in keys
+                ]
+            }
 
     def read(self, details=None, fail=()):
         from ultron.protocol import sections
+
         vlm = self.SectionVlm(fail)
         return sections.read(vlm, [frame("a.jpg")], details, focal_px=640.0), vlm
 
     def test_rubric_and_form_describe_the_same_23_rows(self):
         from ultron.protocol import sections
+
         paired = sections.sections()
         self.assertEqual([len(rows) for _, rows in paired], [5, 5, 3, 5, 3, 1, 1])
         self.assertEqual(paired[1][1][3][1]["key"], "sprossen.verbindung")
@@ -205,15 +290,22 @@ class SectionReaderTest(unittest.TestCase):
 
     def test_eight_focused_calls_with_guidance_and_distances(self):
         answer, vlm = self.read(details=[320.0])
-        self.assertEqual([name for name, _ in vlm.calls], [f"section-{n}" for n in range(1, 8)] + ["identity"])
+        self.assertEqual(
+            [name for name, _ in vlm.calls], [f"section-{n}" for n in range(1, 8)] + ["identity"]
+        )
         feet = vlm.calls[4][1]
         self.assertIn("fuesse.vollstaendigkeit", feet)
-        self.assertIn("obscured feet remain unknown", feet)       # guidance from the shared rubric
-        self.assertNotIn("holme.verformung", feet)                 # one section at a time
+        self.assertIn("obscured feet remain unknown", feet)  # guidance from the shared rubric
+        self.assertNotIn("holme.verformung", feet)  # one section at a time
         self.assertIn("Image 0: photo 0, the whole frame, taken from about 2.0 m", feet)
-        self.assertIn("fuesse.vollstaendigkeit - Vollständigkeit/Befestigung [visual] needs >= 150 px/m: images 0", feet)
-        self.assertIn("fuesse.abnutzung - Abnutzung/Beschädigung [visual] needs >= 800 px/m: no image is detailed enough", feet)
-        self.assertIn("1. observations", feet)                     # describe first, then judge
+        self.assertIn(
+            "fuesse.vollstaendigkeit - Vollständigkeit/Befestigung [visual] needs >= 150 px/m: images 0", feet
+        )
+        self.assertIn(
+            "fuesse.abnutzung - Abnutzung/Beschädigung [visual] needs >= 800 px/m: no image is detailed enough",
+            feet,
+        )
+        self.assertIn("1. observations", feet)  # describe first, then judge
         self.assertIn("fuesse.funktion - Funktionsfähigkeit [person]:", feet)
         self.assertIn("No photo is close enough to read a label", vlm.calls[-1][1])
         self.assertEqual(len(answer["criteria"]), 23)
@@ -221,9 +313,9 @@ class SectionReaderTest(unittest.TestCase):
     def test_the_answer_goes_through_the_same_rules(self):
         answer, _ = self.read(details=[320.0])
         result = assess(answer, 1, TODAY, details=[320.0])
-        self.assertEqual(result["result"], form.RESULT_REMOVE)       # the broken rung is kept
+        self.assertEqual(result["result"], form.RESULT_REMOVE)  # the broken rung is kept
         self.assertEqual(result["criteria"]["1.3"]["status"], form.NOT_VISIBLE)  # burrs from 2 m: no
-        self.assertIsNone(result["master"]["hersteller"])            # label text without a close-up: no
+        self.assertIsNone(result["master"]["hersteller"])  # label text without a close-up: no
         self.assertEqual(result["master"]["werkstoff"], "Aluminium")
 
     def test_a_close_up_lets_the_label_be_read(self):
@@ -262,8 +354,12 @@ class StoreTest(unittest.TestCase):
 
     def test_same_marking_fills_the_next_column_of_the_same_sheet(self):
         self.record()
-        sheet = self.record(reading({"5.1": {"status": "defect", "severity": "critical"}},
-                                    ladder={"inventar_nummer": "NR 1", "hersteller": "Other"}))
+        sheet = self.record(
+            reading(
+                {"5.1": {"status": "defect", "severity": "critical"}},
+                ladder={"inventar_nummer": "NR 1", "hersteller": "Other"},
+            )
+        )
         self.assertEqual((sheet["id"], len(sheet["inspections"])), ("LAD-001", 2))
         self.assertEqual(sheet["light"], "red")
         self.assertEqual(sheet["master"]["hersteller"], "Layher")  # first reading of the label is kept
@@ -283,7 +379,12 @@ class StoreTest(unittest.TestCase):
         signoff = sheet["inspections"][0]["signoff"]
         self.assertEqual((signoff["result"], signoff["robot_result"]), (form.RESULT_REPAIR, form.RESULT_OK))
         self.assertEqual(self.store.events()[-1]["kind"], "signoff")
-        for bad in (("LAD-001", 9, "x", None), ("LAD-001", 1, " ", None), ("LAD-001", 1, "x", "fine"), ("../x", 1, "x", None)):
+        for bad in (
+            ("LAD-001", 9, "x", None),
+            ("LAD-001", 1, " ", None),
+            ("LAD-001", 1, "x", "fine"),
+            ("../x", 1, "x", None),
+        ):
             with self.assertRaises(ValueError):
                 self.store.sign_off(*bad)
 
@@ -300,7 +401,9 @@ class PatrolTest(unittest.TestCase):
         return patrol
 
     def test_one_protocol_per_sighting(self):
-        self.run_stream(["floor", "ladder-A", "ladder-A", "floor", "floor", "floor", "ladder-B", "floor", "floor"])
+        self.run_stream(
+            ["floor", "ladder-A", "ladder-A", "floor", "floor", "floor", "ladder-B", "floor", "floor"]
+        )
         self.assertEqual(self.vlm.inspected, [["ladder-A", "ladder-A"], ["ladder-B"]])
 
     def test_a_single_miss_does_not_split_a_sighting(self):
@@ -328,6 +431,7 @@ class PatrolTest(unittest.TestCase):
     def test_model_failure_is_logged_and_the_patrol_continues(self):
         def broken(frames):
             raise VlmError("offline")
+
         self.vlm.inspect = broken
         self.run_stream(["ladder-A", "floor", "floor", "ladder-B"])
         errors = [e for e in self.store.events() if e["kind"] == "error"]
@@ -338,10 +442,13 @@ class PatrolTest(unittest.TestCase):
 class LidarTest(unittest.TestCase):
     def test_ladder_in_front_of_a_wall_is_located_at_the_ladder(self):
         # Lidar frame: x forward, y left, z up. Camera optical frame: z forward, x right, y down.
-        calibration = Calibration([500, 500, 320, 240], [640, 480],
-                                  [[0, -1, 0, 0], [0, 0, -1, 0], [1, 0, 0, 0], [0, 0, 0, 1]])
+        calibration = Calibration(
+            [500, 500, 320, 240], [640, 480], [[0, -1, 0, 0], [0, 0, -1, 0], [1, 0, 0, 0], [0, 0, 0, 1]]
+        )
         rng = np.random.default_rng(1)
-        ladder = np.column_stack([np.full(200, 2.0), rng.uniform(-0.2, 0.2, 200), rng.uniform(-0.4, 0.4, 200)])
+        ladder = np.column_stack(
+            [np.full(200, 2.0), rng.uniform(-0.2, 0.2, 200), rng.uniform(-0.4, 0.4, 200)]
+        )
         wall = np.column_stack([np.full(600, 5.0), rng.uniform(-3, 3, 600), rng.uniform(-1, 1, 600)])
         points = np.vstack([ladder, wall])
         x, y = locate(points, [300, 100, 700, 900], calibration)
@@ -359,10 +466,12 @@ class PublishTest(unittest.TestCase):
     def setUp(self):
         try:
             from fastapi.testclient import TestClient
+
             from ultron.dashboard.app import create_app
         except ImportError:
             self.skipTest("dashboard extra not installed")
         from ultron.protocol.publish import Publisher
+
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.store = Store(Path(self.folder.name, "data"))
@@ -372,8 +481,11 @@ class PublishTest(unittest.TestCase):
         self.log = []
 
         def post(path, body=None, raw=None):
-            response = (self.client.post(path, content=raw, headers={"Content-Type": "image/jpeg"})
-                        if raw is not None else self.client.post(path, json=body or {}))
+            response = (
+                self.client.post(path, content=raw, headers={"Content-Type": "image/jpeg"})
+                if raw is not None
+                else self.client.post(path, json=body or {})
+            )
             return response.status_code, response.text
 
         self.publisher = Publisher(self.store, post, "PATROL-1", "site-a", log=self.log.append)
@@ -381,7 +493,9 @@ class PublishTest(unittest.TestCase):
         self.store.subscribe(self.publisher.on_event)
 
     def record(self, answer=None, **kwargs):
-        return self.store.record(assess(answer or reading(), 1, TODAY), [frame("a.jpg")], mission="PATROL-1", **kwargs)
+        return self.store.record(
+            assess(answer or reading(), 1, TODAY), [frame("a.jpg")], mission="PATROL-1", **kwargs
+        )
 
     def published(self):
         return self.client.get("/api/missions/PATROL-1").json()["inspections"]
@@ -389,6 +503,7 @@ class PublishTest(unittest.TestCase):
     def test_checklist_keys_pair_up_with_the_dashboard(self):
         from ultron.dashboard.checklist import ITEM_KEYS
         from ultron.protocol.publish import ITEM_KEY
+
         self.assertEqual([ITEM_KEY[c.id] for c in form.CRITERIA], ITEM_KEYS)
         self.assertEqual((ITEM_KEY["2.4"], ITEM_KEY["5.3"]), ("sprossen.verbindung", "fuesse.funktion"))
 
@@ -410,10 +525,37 @@ class PublishTest(unittest.TestCase):
     def test_verdicts_follow_the_dashboard_rules(self):
         cases = [
             (reading({"2.2": {"status": "defect", "severity": "critical"}}), "FLAGGED"),
-            (reading(sticker={"present": True, "next_month": 1, "next_year": 2026, "text": "", "image": 0, "box": None}), "FLAGGED"),
+            (
+                reading(
+                    sticker={
+                        "present": True,
+                        "next_month": 1,
+                        "next_year": 2026,
+                        "text": "",
+                        "image": 0,
+                        "box": None,
+                    }
+                ),
+                "FLAGGED",
+            ),
             (reading({"5.1": {"status": "not_visible", "image": None}}), "MANUAL_REVIEW"),
-            (reading({"1.2": {"status": "defect", "severity": "critical", "confidence": 0.2}}), "MANUAL_REVIEW"),
-            (reading(sticker={"present": False, "next_month": None, "next_year": None, "text": None, "image": None, "box": None}), "MANUAL_REVIEW"),
+            (
+                reading({"1.2": {"status": "defect", "severity": "critical", "confidence": 0.2}}),
+                "MANUAL_REVIEW",
+            ),
+            (
+                reading(
+                    sticker={
+                        "present": False,
+                        "next_month": None,
+                        "next_year": None,
+                        "text": None,
+                        "image": None,
+                        "box": None,
+                    }
+                ),
+                "MANUAL_REVIEW",
+            ),
         ]
         for number, (answer, expected) in enumerate(cases, 1):
             answer["ladder"]["inventar_nummer"] = f"Nr. {number}"
@@ -423,14 +565,20 @@ class PublishTest(unittest.TestCase):
 
     def test_live_frames_events_and_mission_end_reach_the_dashboard(self):
         patrol = Patrol(FakeVlm(), self.store, interval=0, mission="PATROL-1")
-        patrol.run(frame(name, stamp=float(i), pose=(1.0, 2.0, 0.0)) for i, name in enumerate(["ladder-A", "floor", "floor"]))
+        patrol.run(
+            frame(name, stamp=float(i), pose=(1.0, 2.0, 0.0))
+            for i, name in enumerate(["ladder-A", "floor", "floor"])
+        )
         self.publisher.end()
         live = self.client.get("/api/live").json()
         self.assertEqual(live["mission"]["status"], "MISSION_COMPLETE")
         self.assertEqual(live["mission"]["summary"], {"found": 1})
         self.assertEqual(live["pose"]["x"], 1.0)
         self.assertIn("front_rgb", live["cameras"])
-        self.assertTrue({"LADDER_IN_VIEW", "INSPECTION_STARTED", "LADDER_CONFIRMED"} <= {e["type"] for e in live["events"]})
+        self.assertTrue(
+            {"LADDER_IN_VIEW", "INSPECTION_STARTED", "LADDER_CONFIRMED"}
+            <= {e["type"] for e in live["events"]}
+        )
         self.assertEqual(self.client.get("/api/missions/PATROL-1/export.csv").status_code, 200)
 
     def test_a_dashboard_that_is_down_does_not_stop_the_reader(self):

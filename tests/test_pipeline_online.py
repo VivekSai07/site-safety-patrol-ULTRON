@@ -1,4 +1,5 @@
 """Online patrol: objects are read on a worker while the survey goes on to the next one."""
+
 import threading
 import unittest
 
@@ -25,13 +26,23 @@ class GatedVlm(FormVlm):
 
 class OnlineTest(Workspace):
     def online(self, vlm, **options):
-        inspection = Inspection(self.objects, self.keyframes, vlm, self.store, self.survey,
-                                min_sightings=1, mission="PATROL-1", by_section=False)
+        inspection = Inspection(
+            self.objects,
+            self.keyframes,
+            vlm,
+            self.store,
+            self.survey,
+            min_sightings=1,
+            mission="PATROL-1",
+            by_section=False,
+        )
         options = {"leave_seconds": 2.0, "leave_distance": 3.0, **options}
         return OnlinePatrol(self.survey, inspection, self.store, log=lambda *_: None, **options)
 
     def step(self, online, target, side, distance, stamp, kind="ladder"):
-        online.step(frame(f"{kind}-{side}-{distance}-{stamp}", facing(target, side, distance), stamp, depth=distance))
+        online.step(
+            frame(f"{kind}-{side}-{distance}-{stamp}", facing(target, side, distance), stamp, depth=distance)
+        )
 
     def kinds(self):
         return [e["kind"] for e in self.store.events(limit=None)]
@@ -43,7 +54,7 @@ class OnlineTest(Workspace):
             self.step(online, A, stamp % 2, 3.0, float(stamp))
         self.assertEqual(online.tracks["LAD-001"].state, "collecting")
         stamp = 3.0
-        while not vlm.started.is_set() and stamp < 12:   # walk on to B: A falls behind
+        while not vlm.started.is_set() and stamp < 12:  # walk on to B: A falls behind
             self.step(online, B, 0, 3.0, stamp)
             stamp += 1
         self.assertTrue(vlm.started.wait(5))
@@ -58,7 +69,7 @@ class OnlineTest(Workspace):
         self.assertEqual(online.focus, "LAD-002")
         self.assertNotIn("protocol", self.kinds())
         vlm.gate.set()
-        for _ in range(20):                                # the sheet arrives during the walk, not after it
+        for _ in range(20):  # the sheet arrives during the walk, not after it
             self.step(online, B, 0, 3.0, stamp)
             stamp += 1
             if self.objects.get("LAD-001").status == "INSPECTED":
@@ -66,7 +77,7 @@ class OnlineTest(Workspace):
         self.assertEqual(self.objects.get("LAD-001").status, "INSPECTED")
         self.assertIn("protocol", self.kinds())
         self.assertEqual(self.objects.get("LAD-002").status, "FOUND")
-        online.finish()                                    # B is read when the stream ends
+        online.finish()  # B is read when the stream ends
         self.assertEqual(self.objects.get("LAD-002").status, "INSPECTED")
         self.assertEqual(len(self.store.ladder("LAD-001")["inspections"]), 1)  # not inspected twice
 
@@ -90,10 +101,10 @@ class OnlineTest(Workspace):
             self.step(online, A, 0, 3.0, float(stamp))
         for stamp in range(3, 8):
             self.step(online, B, 0, 3.0, float(stamp))
-        online.worker.submit(lambda: None).result()       # the read of A is done
+        online.worker.submit(lambda: None).result()  # the read of A is done
         self.step(online, B, 0, 3.0, 8.0)
         self.assertEqual(online.tracks["LAD-001"].reads, 1)
-        for stamp in range(9, 12):                         # back at A, now from close by and another side
+        for stamp in range(9, 12):  # back at A, now from close by and another side
             self.step(online, A, 2, 1.5, float(stamp))
         self.assertIn("object_reopened", self.kinds())
         for stamp in range(12, 18):
@@ -106,7 +117,9 @@ class OnlineTest(Workspace):
         for stamp in range(3):
             self.step(online, A, 0, 3.0, float(stamp))
         earlier = {"form": "fire_extinguisher", "status": "MANGEL", "open": [], "mission": "PATROL-1"}
-        self.objects.update("LAD-001", result={"form": "ladder", "status": "IN_ORDNUNG", "mission": "PATROL-1"})
+        self.objects.update(
+            "LAD-001", result={"form": "ladder", "status": "IN_ORDNUNG", "mission": "PATROL-1"}
+        )
         online._keep_earlier("LAD-001", earlier)
         result = self.objects.get("LAD-001").result
         self.assertEqual((result["status"], result["status_from"]), ("MANGEL", "earlier read"))
@@ -144,11 +157,17 @@ class OnlineTest(Workspace):
 class LidarCandidatesTest(unittest.TestCase):
     def test_an_upright_ladder_sized_blob_is_a_candidate_and_a_wall_is_not(self):
         import numpy as np
+
         from ultron.pipeline.discover import LidarCandidates
+
         rng = np.random.default_rng(0)
-        ladder = np.column_stack([rng.uniform(4.9, 5.4, 400), rng.uniform(1.9, 2.1, 400), rng.uniform(0, 2.4, 400)])
+        ladder = np.column_stack(
+            [rng.uniform(4.9, 5.4, 400), rng.uniform(1.9, 2.1, 400), rng.uniform(0, 2.4, 400)]
+        )
         wall = np.column_stack([rng.uniform(0, 8, 3000), np.full(3000, 6.0), rng.uniform(0, 2.6, 3000)])
-        floor = np.column_stack([rng.uniform(-5, 10, 3000), rng.uniform(-5, 10, 3000), rng.normal(0, 0.01, 3000)])
+        floor = np.column_stack(
+            [rng.uniform(-5, 10, 3000), rng.uniform(-5, 10, 3000), rng.normal(0, 0.01, 3000)]
+        )
         found = LidarCandidates().find(np.vstack([ladder, wall, floor]).astype(np.float32), (0.0, 0.0, 0.0))
         self.assertEqual(len(found), 1)
         self.assertLess(abs(found[0][0] - 5.15) + abs(found[0][1] - 2.0), 0.3)

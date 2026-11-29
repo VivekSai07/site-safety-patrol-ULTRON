@@ -1,4 +1,5 @@
 """Stage 5: rules only. Barcode cross-check, Prüfplakette status against today, strict Page 1 JSON."""
+
 import re
 
 VALID, EXPIRED, MISSING, ILLEGIBLE = "VALID", "EXPIRED", "MISSING", "ILLEGIBLE"
@@ -9,14 +10,14 @@ BARCODE_FIELDS = ("inventar_nr", "artikel_typ_nr")
 TEXT_FIELDS = ("artikel_typ_nr", "leiterlaenge_m", "inventar_nr")
 
 # Flags a reviewer sees; none of them ever makes the ladder "OK".
-FLAG_UNMARKED = "PLAKETTE_UNMARKED"          # sticker present, no month/year punched
+FLAG_UNMARKED = "PLAKETTE_UNMARKED"  # sticker present, no month/year punched
 FLAG_DAMAGED = "TAMPERED_OR_ILLEGIBLE"
 FLAG_LOW_CONFIDENCE = "LOW_CONFIDENCE"
-FLAG_NO_LABEL = "LABEL_NOT_IN_VIEW"          # take another photo before calling it missing
-FLAG_ENDKONTROLLE = "ENDKONTROLLE_IGNORED"   # factory QA sticker seen and not used as a date
+FLAG_NO_LABEL = "LABEL_NOT_IN_VIEW"  # take another photo before calling it missing
+FLAG_ENDKONTROLLE = "ENDKONTROLLE_IGNORED"  # factory QA sticker seen and not used as a date
 FLAG_BARCODE_CORRECTED = "BARCODE_CORRECTED"
 FLAG_BAD_DATE = "IMPLAUSIBLE_DATE"
-FLAG_NO_BOX = "NOT_LOCATED"                  # a value the model could not point at: dropped
+FLAG_NO_BOX = "NOT_LOCATED"  # a value the model could not point at: dropped
 
 
 def _alnum(text):
@@ -55,7 +56,12 @@ def plakette_status(plakette, label_seen, today):
     if not isinstance(confidence, (int, float)) or confidence < MIN_CONFIDENCE:
         return ILLEGIBLE, None, [FLAG_LOW_CONFIDENCE]
     month, year = plakette.get("month"), year4(plakette.get("year"))
-    if not isinstance(month, int) or not 1 <= month <= 12 or year is None or not 2000 <= year <= today[0] + 12:
+    if (
+        not isinstance(month, int)
+        or not 1 <= month <= 12
+        or year is None
+        or not 2000 <= year <= today[0] + 12
+    ):
         return ILLEGIBLE, None, [FLAG_BAD_DATE]
     status = EXPIRED if (year, month) < tuple(today) else VALID
     return status, f"{month:02d}/{year}", flags
@@ -89,6 +95,7 @@ def cross_check(value, barcodes):
 
 def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
     """Page 1 JSON. `sources[i]` describes model image i: {photo, cls, box}."""
+
     def source(index):
         return sources[index] if isinstance(index, int) and 0 <= index < len(sources) else None
 
@@ -114,8 +121,12 @@ def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
                 flags.append(f"{flag}:{name}")
         out[name] = value
         if value is not None:
-            evidence[name] = {"method": method, "confidence": confidence, **(source(item.get("image")) or {}),
-                              **({"text_box": item["box"]} if item.get("box") else {})}
+            evidence[name] = {
+                "method": method,
+                "confidence": confidence,
+                **(source(item.get("image")) or {}),
+                **({"text_box": item["box"]} if item.get("box") else {}),
+            }
 
     plakette = reading.get("plakette") if isinstance(reading.get("plakette"), dict) else {}
     status, due, plakette_flags = plakette_status(plakette, label_seen, today)
@@ -126,17 +137,34 @@ def fuse(reading, barcodes, sources, label_seen, today, backend="", model=""):
         flags.append(FLAG_ENDKONTROLLE)
     out["naechste_pruefung_mm_yyyy"] = due
     out["plakette_status"] = status
-    evidence["plakette"] = {"kind": plakette.get("kind"), "literal_text": plakette.get("literal_text"),
-                            "confidence": plakette.get("confidence"), **(source(plakette.get("image")) or {})}
-    return {**out, "evidence": evidence, "barcodes": barcodes, "flags": flags,
-            "needs_manual_review": True,
-            "notes": reading.get("notes", ""), "backend": backend, "model": model,
-            "disclaimer": "Visual evidence for a qualified person; not a safe-to-use certificate."}
+    evidence["plakette"] = {
+        "kind": plakette.get("kind"),
+        "literal_text": plakette.get("literal_text"),
+        "confidence": plakette.get("confidence"),
+        **(source(plakette.get("image")) or {}),
+    }
+    return {
+        **out,
+        "evidence": evidence,
+        "barcodes": barcodes,
+        "flags": flags,
+        "needs_manual_review": True,
+        "notes": reading.get("notes", ""),
+        "backend": backend,
+        "model": model,
+        "disclaimer": "Visual evidence for a qualified person; not a safe-to-use certificate.",
+    }
 
 
-MASTER_KEYS = {"inventar_nr": "inventar_nummer", "hersteller": "hersteller", "artikel_typ_nr": "artikel_typ_nummer",
-               "aufstiegsart": "aufstiegsart", "anzahl_stufen": "anzahl_sprossen", "leiterlaenge_m": "leiterlaenge",
-               "naechste_pruefung_mm_yyyy": "naechste_pruefung"}
+MASTER_KEYS = {
+    "inventar_nr": "inventar_nummer",
+    "hersteller": "hersteller",
+    "artikel_typ_nr": "artikel_typ_nummer",
+    "aufstiegsart": "aufstiegsart",
+    "anzahl_stufen": "anzahl_sprossen",
+    "leiterlaenge_m": "leiterlaenge",
+    "naechste_pruefung_mm_yyyy": "naechste_pruefung",
+}
 
 
 def to_master_data(page1):

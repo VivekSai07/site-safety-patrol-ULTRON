@@ -1,10 +1,10 @@
 import os
-from pathlib import Path
 import shutil
 import threading
 import unittest
 import uuid
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 try:
     from playwright.sync_api import expect, sync_playwright
@@ -12,6 +12,7 @@ except ImportError:
     sync_playwright = None
 
 from test_teleop import FakeSimulation
+
 from ultron.teleop import TeleopController, make_handler
 
 
@@ -56,9 +57,7 @@ class TeleopBrowserTests(unittest.TestCase):
         self.requests = []
         self.page.on(
             "request",
-            lambda request: self.requests.append(request.url)
-            if "/api/move" in request.url
-            else None,
+            lambda request: self.requests.append(request.url) if "/api/move" in request.url else None,
         )
         self.page.goto(f"http://127.0.0.1:{self.port}/")
         self.page.locator("#session").fill("browser-test")
@@ -106,11 +105,9 @@ class TeleopBrowserTests(unittest.TestCase):
         preview.scroll_into_view_if_needed()
         box = preview.bounding_box()
         self.assertIsNotNone(box)
-        self.page.mouse.move(box["x"] + box["width"] * .2, box["y"] + box["height"] * .2)
+        self.page.mouse.move(box["x"] + box["width"] * 0.2, box["y"] + box["height"] * 0.2)
         self.page.mouse.down()
-        self.page.mouse.move(
-            box["x"] + box["width"] * .8, box["y"] + box["height"] * .8, steps=6
-        )
+        self.page.mouse.move(box["x"] + box["width"] * 0.8, box["y"] + box["height"] * 0.8, steps=6)
         self.page.mouse.up()
         expect(self.page.locator("#notice")).to_contain_text("Selected ROI")
         self.page.locator("#captureLabel").click()

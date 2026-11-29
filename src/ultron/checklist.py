@@ -6,14 +6,13 @@ verdict, pass, safe-use, or sign-off operation.
 
 from __future__ import annotations
 
+import json
+import os
 from copy import deepcopy
 from datetime import datetime, timezone
 from importlib.resources import files
-import json
-import os
 from pathlib import Path
 from typing import Any, Mapping
-
 
 SCHEMA_VERSION = "1.0.0"
 # Retained for callers identifying legacy drafts; new drafts use the selected form.
@@ -143,7 +142,13 @@ def _validate_form_schema(schema: Any) -> None:
     definition_fields = {
         "field_observation": {"field_id", "source_page", "coverage", "proposals"},
         "proposal": {"value", "reason", "coverage", "evidence_ids", "provenance", "untrusted"},
-        "inspection_record": {"inspection_id", "column_number", "source_heading", "inspection_date", "field_observations"},
+        "inspection_record": {
+            "inspection_id",
+            "column_number",
+            "source_heading",
+            "inspection_date",
+            "field_observations",
+        },
     }
     if not isinstance(definitions, dict) or any(
         not isinstance(definitions.get(name), dict)
@@ -162,8 +167,8 @@ def _validate_form_schema(schema: Any) -> None:
                 if (
                     not isinstance(reference, str)
                     or not reference.startswith(prefix)
-                    or "/" in reference[len(prefix):]
-                    or not isinstance(definitions.get(reference[len(prefix):]), dict)
+                    or "/" in reference[len(prefix) :]
+                    or not isinstance(definitions.get(reference[len(prefix) :]), dict)
                 ):
                     raise ValueError("form schema contains an unsupported or unresolved reference")
             for nested in value.values():
@@ -191,7 +196,11 @@ def _validate_form_schema(schema: Any) -> None:
         raise ValueError("form schema fields must match the selected catalog")
     for key in ("inspection_history", "label_date_observations"):
         items = properties[key].get("items")
-        if properties[key].get("type") != "array" or not isinstance(items, dict) or not isinstance(items.get("$ref"), str):
+        if (
+            properties[key].get("type") != "array"
+            or not isinstance(items, dict)
+            or not isinstance(items.get("$ref"), str)
+        ):
             raise ValueError(f"{key} must reference a v1 record definition")
 
 
@@ -210,9 +219,7 @@ def _reject_json_constant(value: str) -> None:
 
 def _parse_form_schema(text: str) -> dict[str, Any]:
     try:
-        schema = json.loads(
-            text, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant
-        )
+        schema = json.loads(text, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant)
         _validate_form_schema(schema)
     except (TypeError, ValueError, RecursionError) as exc:
         raise ValueError(f"invalid form schema: {exc}") from exc
@@ -247,10 +254,7 @@ def _load_form_schema() -> dict[str, Any]:
     except (OSError, UnicodeError, RuntimeError) as exc:
         raise ValueError(f"could not read local form schema from {SCHEMA_ENV}") from exc
     schema = _parse_form_schema(text)
-    if (
-        schema["properties"]["form_id"]["const"] == GENERIC_FORM_ID
-        and schema != _bundled_form_schema()
-    ):
+    if schema["properties"]["form_id"]["const"] == GENERIC_FORM_ID and schema != _bundled_form_schema():
         raise ValueError("the synthetic form ID is reserved for the bundled example")
     return schema
 
@@ -263,9 +267,7 @@ def load_form_schema() -> dict[str, Any]:
 def _catalog(schema: Mapping[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     if schema is None:
         schema = _load_form_schema()
-    return {
-        item["id"]: item for item in schema["x-form-mapping"]["field_catalog"]
-    }
+    return {item["id"]: item for item in schema["x-form-mapping"]["field_catalog"]}
 
 
 def _inspection_pages(mapping: Mapping[str, Any]) -> set[int]:
@@ -356,8 +358,10 @@ def add_proposal(
     schema = _load_form_schema()
     _validate_draft(draft, schema)
     catalog = _catalog(schema)
-    if not isinstance(field_id, str) or field_id not in catalog or field_id not in draft.get(
-        "field_observations", {}
+    if (
+        not isinstance(field_id, str)
+        or field_id not in catalog
+        or field_id not in draft.get("field_observations", {})
     ):
         raise ValueError(f"unknown selected form field: {field_id}")
     if catalog[field_id]["human_only"] or draft["field_observations"][field_id]["coverage"] == "HUMAN_ONLY":
@@ -381,9 +385,7 @@ def add_proposal(
     _nonempty(provenance_copy.get("producer"), "provenance.producer")
     if provenance_copy.get("untrusted", True) is not True:
         raise ValueError("all source and proposal data must remain untrusted")
-    provenance_copy["recorded_at"] = _utc_timestamp(
-        provenance_copy.get("recorded_at")
-    )
+    provenance_copy["recorded_at"] = _utc_timestamp(provenance_copy.get("recorded_at"))
     provenance_copy["untrusted"] = True
     if coverage == "NOT_APPLICABLE" and not (isinstance(reason, str) and reason.strip()):
         raise ValueError("not-applicable proposals require an explicit reason")
@@ -399,9 +401,7 @@ def add_proposal(
         "untrusted": True,
     }
     field = draft["field_observations"][field_id]
-    has_conflict = field["coverage"] == "CONFLICTING" or _proposals_conflict(
-        field["proposals"] + [proposal]
-    )
+    has_conflict = field["coverage"] == "CONFLICTING" or _proposals_conflict(field["proposals"] + [proposal])
     if has_conflict:
         proposal["coverage"] = "CONFLICTING"
     field["proposals"].append(proposal)
@@ -441,12 +441,8 @@ def add_label_date_observation(
     source["recorded_at"] = _utc_timestamp(source.get("recorded_at"))
     source["untrusted"] = True
     value_copy = _json_copy(value)
-    same_role = [
-        item for item in draft["label_date_observations"] if item["date_role"] == date_role
-    ]
-    if _proposals_conflict(
-        same_role + [{"value": value_copy, "coverage": coverage}]
-    ):
+    same_role = [item for item in draft["label_date_observations"] if item["date_role"] == date_role]
+    if _proposals_conflict(same_role + [{"value": value_copy, "coverage": coverage}]):
         coverage = "CONFLICTING"
     result = {
         "date_role": date_role,
@@ -587,8 +583,10 @@ def _validate_draft(draft: Mapping[str, Any], schema: Mapping[str, Any]) -> None
             if proposal_coverage == "OBSERVED" and proposal.get("value") is None:
                 raise ValueError(f"observed proposal requires a value: {field_id}")
             ids = proposal.get("evidence_ids")
-            if not isinstance(ids, list) or not ids or any(
-                not isinstance(item, str) or not item.strip() for item in ids
+            if (
+                not isinstance(ids, list)
+                or not ids
+                or any(not isinstance(item, str) or not item.strip() for item in ids)
             ):
                 raise ValueError(f"proposal needs evidence references: {field_id}")
             if len(set(ids)) != len(ids):
@@ -639,13 +637,15 @@ def _validate_draft(draft: Mapping[str, Any], schema: Mapping[str, Any]) -> None
             raise ValueError(f"duplicate inspection record: {inspection_id}")
         seen_inspections.add(inspection_id)
         column_number = record.get("column_number")
-        if not isinstance(column_number, int) or isinstance(column_number, bool) or not 1 <= column_number <= len(headings):
+        if (
+            not isinstance(column_number, int)
+            or isinstance(column_number, bool)
+            or not 1 <= column_number <= len(headings)
+        ):
             raise ValueError(f"inspection column must be an integer from 1 to {len(headings)}")
         if record.get("source_heading") != headings[column_number - 1]:
             raise ValueError("inspection heading must preserve the selected catalog column")
-        if record.get("inspection_date") is not None and not isinstance(
-            record.get("inspection_date"), str
-        ):
+        if record.get("inspection_date") is not None and not isinstance(record.get("inspection_date"), str):
             raise ValueError("inspection_date must be a string or None")
         record_fields = record.get("field_observations")
         if not isinstance(record_fields, Mapping):
@@ -659,13 +659,16 @@ def _validate_draft(draft: Mapping[str, Any], schema: Mapping[str, Any]) -> None
     if not isinstance(date_observations, list):
         raise ValueError("label_date_observations must be a list")
     for observation in date_observations:
-        if not isinstance(observation, Mapping) or not isinstance(
-            observation.get("date_role"), str
-        ) or observation.get("date_role") not in DATE_ROLES:
+        if (
+            not isinstance(observation, Mapping)
+            or not isinstance(observation.get("date_role"), str)
+            or observation.get("date_role") not in DATE_ROLES
+        ):
             raise ValueError("invalid label date observation role")
-        if not isinstance(observation.get("coverage"), str) or observation.get(
-            "coverage"
-        ) not in DATE_COVERAGE_STATES:
+        if (
+            not isinstance(observation.get("coverage"), str)
+            or observation.get("coverage") not in DATE_COVERAGE_STATES
+        ):
             raise ValueError("invalid label date coverage")
         if observation.get("coverage") == "OBSERVED" and observation.get("value") is None:
             raise ValueError("observed date reading requires a value")
@@ -679,8 +682,10 @@ def _validate_draft(draft: Mapping[str, Any], schema: Mapping[str, Any]) -> None
         }:
             raise ValueError("label date observation contains unsupported or missing fields")
         evidence_ids = observation.get("evidence_ids")
-        if not isinstance(evidence_ids, list) or not evidence_ids or any(
-            not isinstance(item, str) or not item.strip() for item in evidence_ids
+        if (
+            not isinstance(evidence_ids, list)
+            or not evidence_ids
+            or any(not isinstance(item, str) or not item.strip() for item in evidence_ids)
         ):
             raise ValueError("label date observation requires evidence")
         if observation.get("untrusted") is not True:
@@ -696,9 +701,7 @@ def _validate_draft(draft: Mapping[str, Any], schema: Mapping[str, Any]) -> None
         _json_copy(observation.get("value"))
 
     for date_role in DATE_ROLES:
-        same_role = [
-            item for item in date_observations if item["date_role"] == date_role
-        ]
+        same_role = [item for item in date_observations if item["date_role"] == date_role]
         if same_role and _proposals_conflict(same_role) and same_role[-1]["coverage"] != "CONFLICTING":
             raise ValueError(f"conflicting date readings require conflicting latest coverage: {date_role}")
 

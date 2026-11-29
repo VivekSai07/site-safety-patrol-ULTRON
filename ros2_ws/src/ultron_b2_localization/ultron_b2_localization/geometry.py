@@ -1,4 +1,5 @@
 """Small pose helpers shared by the odometry nodes (numpy only, no ROS)."""
+
 import math
 
 import numpy as np
@@ -7,11 +8,15 @@ import numpy as np
 def quat_to_matrix(x, y, z, w):
     n = math.sqrt(x * x + y * y + z * z + w * w)
     if n < 1e-12:
-        raise ValueError('zero-norm quaternion')
+        raise ValueError("zero-norm quaternion")
     x, y, z, w = x / n, y / n, z / n, w / n
-    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+    return np.array(
+        [
+            [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+            [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+            [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+        ]
+    )
 
 
 def matrix_to_quat(r):

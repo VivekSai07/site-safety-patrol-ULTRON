@@ -11,9 +11,10 @@ open: that is the camera's ceiling, not something a better model or prompt can l
 The vision model may name parts it could not see (`PART_NAMES`); only this module turns that into
 a place to stand. Nothing here moves the robot: requests go to whichever navigator the caller has.
 """
-from dataclasses import dataclass, replace
+
 import math
 import os
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -25,10 +26,10 @@ from .types import SIDE_STEP, ViewRequest
 # colour camera 1280x720 with fy 643.6 px.
 CAMERA_HEIGHT = 0.885
 CAMERA_PITCH = math.radians(0.8)
-MIN_STANDOFF = 0.5    # metres: closer than this the ladder fills more than the frame and the body nears it
-MARGIN = 0.9          # share of the half field of view a band may use (keeps it off the image edge)
+MIN_STANDOFF = 0.5  # metres: closer than this the ladder fills more than the frame and the body nears it
+MARGIN = 0.9  # share of the half field of view a band may use (keeps it off the image edge)
 CAMERA_FORWARD = 0.34  # metres the camera sits ahead of the base the goal positions (rig head_link x)
-CELL = 0.1            # metres per footprint cell (lift.CELL)
+CELL = 0.1  # metres per footprint cell (lift.CELL)
 
 
 @dataclass(frozen=True)
@@ -36,10 +37,10 @@ class Camera:
     fy: float = 643.64
     cy: float = 359.5
     height_px: int = 720
-    height: float = CAMERA_HEIGHT   # metres over the floor
-    pitch: float = CAMERA_PITCH     # radians, positive = looking down
+    height: float = CAMERA_HEIGHT  # metres over the floor
+    pitch: float = CAMERA_PITCH  # radians, positive = looking down
     forward: float = CAMERA_FORWARD  # metres ahead of the base pose a goal positions
-    default_extent: float = 0.3     # metres centre to near face when the footprint is not known
+    default_extent: float = 0.3  # metres centre to near face when the footprint is not known
 
     @classmethod
     def from_env(cls, fy=None, cy=None, height_px=None):
@@ -76,9 +77,9 @@ class Camera:
 class Part:
     name: str
     english: str
-    low: float        # band, metres over the floor (fractions of the ladder's height where `relative`)
+    low: float  # band, metres over the floor (fractions of the ladder's height where `relative`)
     high: float
-    criteria: tuple   # form rows this part answers
+    criteria: tuple  # form rows this part answers
     relative: bool = False
     lying: bool = False  # the part of a ladder lying on the floor
 
@@ -99,21 +100,34 @@ FEET = ("5.1", "5.2", "5.3")
 STANDING = (
     Part("feet", "feet / caps on the floor", 0.0, 0.2, FEET),
     Part("lower", "lower rails, rungs, spreader", 0.15, 0.7, RAILS + RUNGS + SPREADER + FITTINGS + ("6.1",)),
-    Part("middle", "middle rails, rungs, spreader, label", 0.6, 1.25, RAILS + RUNGS + SPREADER + FITTINGS + ("7.1",)),
+    Part(
+        "middle",
+        "middle rails, rungs, spreader, label",
+        0.6,
+        1.25,
+        RAILS + RUNGS + SPREADER + FITTINGS + ("7.1",),
+    ),
     Part("upper", "upper rails and rungs", 1.15, 1.9, RAILS + RUNGS + FITTINGS),
     Part("top", "top cap, hinge, platform", 1.8, 9.0, RAILS + RUNGS + FITTINGS),
 )
 # Which part view to ask first when the budget is short: the middle band is the only one a condition row
 # (form.CONDITION) can be judged from, then the feet, the rest by height.
 PRIORITY = ("middle", "feet", "lower", "lying", "upper", "top")
-MAX_PLAN_RANGE = 3.0   # metres: a band that only fits from further is left to the overview frames
+MAX_PLAN_RANGE = 3.0  # metres: a band that only fits from further is left to the overview frames
 LYING = (
-    Part("lying", "whole ladder lying on the floor", 0.0, 0.15, RAILS + RUNGS + FEET + ("6.1", "7.1"), lying=True),
+    Part(
+        "lying",
+        "whole ladder lying on the floor",
+        0.0,
+        0.15,
+        RAILS + RUNGS + FEET + ("6.1", "7.1"),
+        lying=True,
+    ),
 )
 LABEL = Part("label", "type label and inspection sticker", 0.0, 0.0, ("7.1",))
 PART_NAMES = tuple(p.name for p in STANDING + LYING) + (LABEL.name,)
-DEFAULT_HEIGHT = 2.0   # metres, a ladder whose height was never measured
-MAX_PART_VIEWS = 4     # part close-ups asked per ladder before its first read (bounded drive)
+DEFAULT_HEIGHT = 2.0  # metres, a ladder whose height was never measured
+MAX_PART_VIEWS = 4  # part close-ups asked per ladder before its first read (bounded drive)
 
 
 def ladder_height(site_object):
@@ -218,15 +232,21 @@ def label_request(site_object, side, z, camera, is_free=None, exclude=(), keyfra
     dz = abs(camera.height - z)
     if dz >= reach or ("part:label", side) in exclude:
         return None
-    distance = 0.95 * math.sqrt(reach ** 2 - dz ** 2)
+    distance = 0.95 * math.sqrt(reach**2 - dz**2)
     t = math.tan(MARGIN * camera.half_fov - (camera.pitch if z > camera.height else -camera.pitch))
     if distance < LABEL_STANDOFF or dz > distance * t:
         return None
     if any(k.side == side and k.distance and camera.detail(z, k.distance) >= form.READING for k in keyframes):
         return None
-    goal = _goal(site_object, side, distance, "part:label", camera=camera,
-                 reason=f"part label: read the label seen at {z:.2f} m from {distance:.2f} m "
-                        f"(~{camera.detail(z, distance):.0f} px/m)")
+    goal = _goal(
+        site_object,
+        side,
+        distance,
+        "part:label",
+        camera=camera,
+        reason=f"part label: read the label seen at {z:.2f} m from {distance:.2f} m "
+        f"(~{camera.detail(z, distance):.0f} px/m)",
+    )
     return goal if is_free is None or is_free(goal.x, goal.y) else None
 
 
@@ -237,7 +257,9 @@ def extent(site_object, side, default=0.3):
     if not cells or site_object.position is None:
         return default
     direction = np.array([math.cos(side * SIDE_STEP), math.sin(side * SIDE_STEP)])
-    repeated = {key: n for key, n in cells.items() if n >= 2} or cells   # a stray single sighting is not the face
+    repeated = {
+        key: n for key, n in cells.items() if n >= 2
+    } or cells  # a stray single sighting is not the face
     points = (np.array([[float(v) for v in key.split(",")] for key in repeated]) + 0.5) * CELL
     reach = (points - np.asarray(site_object.position[:2], float)) @ direction
     return max(0.0, float(np.percentile(reach, 95)) + CELL / 2)
@@ -252,8 +274,9 @@ def _goal(site_object, side, distance, view, reason, camera):
     return ViewRequest(site_object.id, view, side, round(x, 2), round(y, 2), round(yaw, 3), reason)
 
 
-def part_requests(site_object, keyframes, camera=None, is_free=None, exclude=(), only=None, lying=None,
-                  limit=6, faces=1):
+def part_requests(
+    site_object, keyframes, camera=None, is_free=None, exclude=(), only=None, lying=None, limit=6, faces=1
+):
     """View requests for the parts no keyframe shows well yet, most useful first, at most `limit`.
 
     A keyframe shows a part when the band fits its frame and it is within 80 % of the detail the
@@ -281,8 +304,18 @@ def part_requests(site_object, keyframes, camera=None, is_free=None, exclude=(),
         if distance > MAX_PLAN_RANGE:
             continue
         need = 0.8 * detail
-        done = {k.side for k in keyframes if k.side is not None and frame_sees(
-            part, camera, k.distance, (k.box[1] * camera.height_px / 1000, k.box[3] * camera.height_px / 1000), need)}
+        done = {
+            k.side
+            for k in keyframes
+            if k.side is not None
+            and frame_sees(
+                part,
+                camera,
+                k.distance,
+                (k.box[1] * camera.height_px / 1000, k.box[3] * camera.height_px / 1000),
+                need,
+            )
+        }
         wanted = faces - len(done)
         for side in order:
             if wanted <= 0:
@@ -290,9 +323,15 @@ def part_requests(site_object, keyframes, camera=None, is_free=None, exclude=(),
             if side in done or ("part:" + part.name, side) in exclude:
                 continue
             for stand in (distance, distance + 0.15, distance + 0.3):
-                goal = _goal(site_object, side, stand, "part:" + part.name, camera=camera, reason=
-                             f"part {part.name}: {part.english} from {stand:.2f} m "
-                             f"(~{camera.detail((part.low + part.high) / 2, stand):.0f} px/m)")
+                goal = _goal(
+                    site_object,
+                    side,
+                    stand,
+                    "part:" + part.name,
+                    camera=camera,
+                    reason=f"part {part.name}: {part.english} from {stand:.2f} m "
+                    f"(~{camera.detail((part.low + part.high) / 2, stand):.0f} px/m)",
+                )
                 if is_free is None or is_free(goal.x, goal.y):
                     requests.append(goal)
                     wanted -= 1

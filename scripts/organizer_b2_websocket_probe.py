@@ -7,7 +7,9 @@ import socket
 
 def main():
     key = "dGhlIHNhbXBsZSBub25jZQ=="
-    expected = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    expected = base64.b64encode(
+        hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+    ).decode()
     request = (
         "GET /websockify HTTP/1.1\r\nHost: 127.0.0.1:6081\r\n"
         "Upgrade: websocket\r\nConnection: Upgrade\r\n"

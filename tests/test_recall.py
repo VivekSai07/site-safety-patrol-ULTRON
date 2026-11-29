@@ -1,20 +1,22 @@
 """Patrol history (pipeline/history.py), questions to the memory (pipeline/recall.py) and the Ask tab's routes."""
-import json
-from pathlib import Path
+
 import tempfile
 import unittest
+from pathlib import Path
 
+from tests.test_pipeline import CALIBRATION, SeesEverything, facing, frame
 from ultron.pipeline import history, recall
 from ultron.pipeline.history import PatrolHistory
 from ultron.pipeline.keyframes import KeyframeStore
 from ultron.pipeline.objects import ObjectMap
 from ultron.pipeline.survey import Survey
 from ultron.protocol.store import Store
-from tests.test_pipeline import CALIBRATION, SeesEverything, facing, frame
 
 try:
     from fastapi.testclient import TestClient
+
     from ultron.dashboard.app import create_app
+
     HAVE_DASHBOARD = True
 except ImportError:
     HAVE_DASHBOARD = False
@@ -38,7 +40,9 @@ class Patrols(unittest.TestCase):
 
     def patrol(self, mission, things):
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
         record = PatrolHistory(store, survey.objects, survey.keyframes, mission, site="yard", survey=survey)
         for kind, target in things:
             for side in (0, 1, 2, 3):
@@ -57,14 +61,18 @@ class HistoryTest(Patrols):
         self.assertEqual("new", first["fire_extinguisher"]["state"])
         self.assertEqual("seen", second["fire_extinguisher"]["state"])
         self.assertEqual("new", second["first_aid_kit"]["state"])
-        self.assertTrue(second["first_aid_kit"]["keyframes"])   # its photos are named
+        self.assertTrue(second["first_aid_kit"]["keyframes"])  # its photos are named
         self.assertGreater(rows[1]["frames"], 0)
-        self.assertGreater(len(rows[1]["path"]), 1)              # where the robot walked
+        self.assertGreater(len(rows[1]["path"]), 1)  # where the robot walked
 
     def test_a_second_process_of_the_same_patrol_adds_to_its_line(self):
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
-        PatrolHistory(store, survey.objects, survey.keyframes, "P2", site="yard", survey=survey).close()  # inspect stage
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
+        PatrolHistory(
+            store, survey.objects, survey.keyframes, "P2", site="yard", survey=survey
+        ).close()  # inspect stage
         rows = history.read(self.root)
         self.assertEqual(2, len(rows))
         self.assertEqual("new", {o["kind"]: o for o in rows[1]["objects"]}["first_aid_kit"]["state"])
@@ -73,7 +81,9 @@ class HistoryTest(Patrols):
 class LiveTest(Patrols):
     def test_a_running_patrol_is_answered_from_before_it_ends(self):
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
         record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
         for side in (0, 1, 2, 3):
             survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
@@ -94,14 +104,17 @@ class StatesTest(Patrols):
         answer = recall.ask(recall.Memory([self.root]), FIRE)
         self.assertEqual("not_covered", answer["coverage"])
         self.assertIn("fire_extinguisher", answer["not_found"])
-        self.assertTrue(any("Gone from its place" in p["text"] for p in answer["points"] if p["objects"] == ["FEX-001"]))
+        self.assertTrue(
+            any("Gone from its place" in p["text"] for p in answer["points"] if p["objects"] == ["FEX-001"])
+        )
         self.assertIn("FEX-001", answer["answer"])
 
     def test_found_with_an_open_checklist_row_is_open_not_covered(self):
-        answer = recall.ask(self.memory, INJURY)    # the kit was found and nothing about it is open
+        answer = recall.ask(self.memory, INJURY)  # the kit was found and nothing about it is open
         self.assertEqual("covered", answer["coverage"])
-        ObjectMap(self.root).update("AID-001", result={"sheet": "objects/AID-001/checklist.json", "status": "OFFEN",
-                                                       "open": ["EH-1"]})
+        ObjectMap(self.root).update(
+            "AID-001", result={"sheet": "objects/AID-001/checklist.json", "status": "OFFEN", "open": ["EH-1"]}
+        )
         answer = recall.ask(recall.Memory([self.root]), INJURY)
         self.assertEqual("open", answer["coverage"])
         self.assertIn("open", answer["answer"])
@@ -111,17 +124,23 @@ class StatesTest(Patrols):
         objects.update("AID-001", status="REJECTED")
         answer = recall.ask(recall.Memory([self.root]), INJURY)
         self.assertEqual(["first_aid_kit"], answer["not_found"])
-        self.assertTrue(any("rejected by the vision check" in p["text"] for p in answer["points"]), answer["points"])
+        self.assertTrue(
+            any("rejected by the vision check" in p["text"] for p in answer["points"]), answer["points"]
+        )
 
     def test_a_patrol_killed_before_close_is_recovered_by_the_next(self):
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
         PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
         for side in (0, 1, 2, 3):
             survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
         # killed here: no close(). The next patrol starts:
         nxt = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), nxt, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), nxt, CALIBRATION, interval=0
+        )
         PatrolHistory(nxt, survey.objects, survey.keyframes, "P4", site="yard", survey=survey).close()
         rows = history.read(self.root)
         self.assertEqual(["P1", "P2", "P3", "P4"], [r["patrol"] for r in rows])
@@ -133,9 +152,13 @@ class StatesTest(Patrols):
 class OpenRowTest(unittest.TestCase):
     def test_an_open_row_without_remark_is_not_read_as_met(self):
         row = {"text": "Die Prüffrist der Feuerlöscher ist nicht abgelaufen.", "remark": None}
-        self.assertEqual('BS-2 not confirmed: "Die Prüffrist der Feuerlöscher ist nicht abgelaufen"',
-                         recall._open_row("BS-2", row, de=False))
-        self.assertEqual("BS-2: Sticker unreadable", recall._open_row("BS-2", {"remark": "Sticker unreadable."}, de=False))
+        self.assertEqual(
+            'BS-2 not confirmed: "Die Prüffrist der Feuerlöscher ist nicht abgelaufen"',
+            recall._open_row("BS-2", row, de=False),
+        )
+        self.assertEqual(
+            "BS-2: Sticker unreadable", recall._open_row("BS-2", {"remark": "Sticker unreadable."}, de=False)
+        )
 
 
 class DamagedFilesTest(Patrols):
@@ -144,7 +167,9 @@ class DamagedFilesTest(Patrols):
             log.write('{"patrol": "X"}\n[1, 2]\nnot json\n')
         (self.root / "history-live.json").write_text('{"patrol": "P9", "objects": [{"id": 1}]}')
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
         record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
         for side in (0, 1, 2, 3):
             survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
@@ -154,10 +179,12 @@ class DamagedFilesTest(Patrols):
 
     def test_a_failing_record_does_not_reach_the_survey(self):
         store = Store(self.root)
-        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        survey = Survey(
+            SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0
+        )
         record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
         record.record = lambda: 1 / 0
-        survey.feed(frame("fire_hydrant-x", facing((4.0, 4.0), 0, 2.0), 0, depth=2.0))   # no exception
+        survey.feed(frame("fire_hydrant-x", facing((4.0, 4.0), 0, 2.0), 0, depth=2.0))  # no exception
         self.assertIsNone(record.close())
 
 
@@ -204,16 +231,17 @@ class RecallTest(Patrols):
             def ask(self, prompt, frames, name, schema, quick=True):
                 self.calls.append((name, prompt, [f.name for f in frames]))
                 return {"answer": self.text}
+
         model = Model("FEX-001 hangs at the gate; no hydrant or alarm was seen.")
         answer = recall.ask(self.memory, FIRE, vlm=model)
         self.assertEqual("fake-model", answer["by"])
         self.assertEqual(model.text, answer["answer"])
         self.assertEqual(recall.ask(self.memory, FIRE)["points"], answer["points"])
-        self.assertEqual("partly", answer["coverage"])       # counted: two kinds were never seen
+        self.assertEqual("partly", answer["coverage"])  # counted: two kinds were never seen
         name, prompt, photos = model.calls[0]
         self.assertEqual("recall", name)
         self.assertIn("FEX-001", prompt)
-        self.assertTrue(photos)                               # photos went with the question
+        self.assertTrue(photos)  # photos went with the question
 
     def test_a_summary_naming_unknown_objects_or_calling_the_site_safe_is_not_used(self):
         class Model:
@@ -224,17 +252,25 @@ class RecallTest(Patrols):
 
             def ask(self, *args, **kwargs):
                 return {"answer": self.text}
-        ObjectMap(self.root).update("FEX-001", result={"sheet": "objects/FEX-001/checklist.json", "status": "OFFEN",
-                                                       "open": ["BS-2"]})
+
+        ObjectMap(self.root).update(
+            "FEX-001", result={"sheet": "objects/FEX-001/checklist.json", "status": "OFFEN", "open": ["BS-2"]}
+        )
         self.memory = recall.Memory([self.root])
-        for text in ("HYD-009 covers the north wall.", "The site is safe against fire.", "Die Baustelle ist sicher.",
-                     "There is FEX-001. FEX-001 is confirmed to be in order.",
-                     "FEX-001 hangs there. All other fire safety equipment appears in order."):
+        for text in (
+            "HYD-009 covers the north wall.",
+            "The site is safe against fire.",
+            "Die Baustelle ist sicher.",
+            "There is FEX-001. FEX-001 is confirmed to be in order.",
+            "FEX-001 hangs there. All other fire safety equipment appears in order.",
+        ):
             answer = recall.ask(self.memory, FIRE, vlm=Model(text))
             self.assertEqual("template", answer["by"], text)
             self.assertNotEqual(text, answer["answer"])
             self.assertTrue(answer["model_error"])
-        kept = recall.ask(self.memory, FIRE, vlm=Model("FEX-001 hangs there; its sticker is not readable, so BS-2 is open."))
+        kept = recall.ask(
+            self.memory, FIRE, vlm=Model("FEX-001 hangs there; its sticker is not readable, so BS-2 is open.")
+        )
         self.assertEqual("fake-model", kept["by"])
 
     def test_a_failing_model_falls_back_to_the_template(self):
@@ -243,6 +279,7 @@ class RecallTest(Patrols):
 
             def ask(self, *args, **kwargs):
                 raise OSError("no route to host")
+
         answer = recall.ask(self.memory, INJURY, vlm=Down())
         self.assertEqual("template", answer["by"])
         self.assertTrue(answer["points"])
@@ -253,12 +290,14 @@ class RecallTest(Patrols):
 
             def ask(self, *args, **kwargs):
                 raise AssertionError("change questions are answered without the model")
+
         calls = []
 
         class Counting(Never):
             def ask(self, *args, **kwargs):
                 calls.append(args)
                 raise AssertionError("change questions are answered without the model")
+
         answer = recall.ask(self.memory, "What changed since the last patrol?", vlm=Counting())
         self.assertEqual("template", answer["by"])
         self.assertEqual([], calls)
@@ -277,27 +316,30 @@ class RecallTest(Patrols):
 class AskRoutesTest(Patrols):
     def setUp(self):
         super().setUp()
-        self.client = TestClient(create_app(':memory:', media_dir=str(self.root / "media"), memory=[self.root],
-                                            ask_model=lambda: None))
+        self.client = TestClient(
+            create_app(
+                ":memory:", media_dir=str(self.root / "media"), memory=[self.root], ask_model=lambda: None
+            )
+        )
 
     def test_ask_returns_evidence_with_photo_urls_that_serve_jpegs(self):
-        response = self.client.post('/api/ask', json={'question': INJURY, 'lang': 'en'})
+        response = self.client.post("/api/ask", json={"question": INJURY, "lang": "en"})
         self.assertEqual(200, response.status_code)
         body = response.json()
-        kit = next(o for o in body['evidence'] if o['kind'] == 'first_aid_kit')
-        photo = self.client.get(kit['photos'][0]['url'])
+        kit = next(o for o in body["evidence"] if o["kind"] == "first_aid_kit")
+        photo = self.client.get(kit["photos"][0]["url"])
         self.assertEqual(200, photo.status_code)
-        self.assertTrue(photo.content.startswith(b'\xff\xd8'))
-        self.assertTrue(body['path'])
+        self.assertTrue(photo.content.startswith(b"\xff\xd8"))
+        self.assertTrue(body["path"])
 
     def test_memory_summary_and_bad_ids(self):
-        summary = self.client.get('/api/memory').json()
-        self.assertEqual(2, summary['maps'][0]['patrols'])
-        self.assertEqual('yard', summary['maps'][0]['site'])
-        self.assertEqual(404, self.client.get('/api/memory/0/keyframes/KF-99999.jpg').status_code)
-        self.assertEqual(404, self.client.get('/api/memory/7/keyframes/KF-00001.jpg').status_code)
-        self.assertIn(self.client.get('/api/memory/0/keyframes/..%2Fobjects.jpg').status_code, (400, 404))
-        self.assertEqual(422, self.client.post('/api/ask', json={'question': ''}).status_code)
+        summary = self.client.get("/api/memory").json()
+        self.assertEqual(2, summary["maps"][0]["patrols"])
+        self.assertEqual("yard", summary["maps"][0]["site"])
+        self.assertEqual(404, self.client.get("/api/memory/0/keyframes/KF-99999.jpg").status_code)
+        self.assertEqual(404, self.client.get("/api/memory/7/keyframes/KF-00001.jpg").status_code)
+        self.assertIn(self.client.get("/api/memory/0/keyframes/..%2Fobjects.jpg").status_code, (400, 404))
+        self.assertEqual(422, self.client.post("/api/ask", json={"question": ""}).status_code)
 
 
 if __name__ == "__main__":

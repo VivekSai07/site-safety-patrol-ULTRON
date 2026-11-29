@@ -1,14 +1,14 @@
 import base64
-from io import BytesIO
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import unittest
 import uuid
-from urllib.error import HTTPError
+from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from ultron.capture_session import CaptureSession
 from ultron.checklist import load_form_schema, new_draft
@@ -16,8 +16,8 @@ from ultron.perception.openai_adapter import (
     AdapterLimits,
     OpenAIAdapter,
     TransportResponse,
-    _NoRedirectHandler,
     _http_transport,
+    _NoRedirectHandler,
 )
 
 
@@ -38,12 +38,8 @@ class OpenAIAdapterTests(unittest.TestCase):
             ladder_id="ladder-1",
             session_id="session-1",
         )
-        self.label = self.session.add_image(
-            self.source_label, kind="LABEL", evidence_id="label-1"
-        )
-        self.detail = self.session.add_image(
-            self.source_detail, kind="DETAIL", evidence_id="detail-1"
-        )
+        self.label = self.session.add_image(self.source_label, kind="LABEL", evidence_id="label-1")
+        self.detail = self.session.add_image(self.source_detail, kind="DETAIL", evidence_id="detail-1")
         self.draft = new_draft(session_id="session-1", ladder_id="ladder-1")
         self.addCleanup(shutil.rmtree, self.workspace, ignore_errors=True)
 
@@ -104,9 +100,7 @@ class OpenAIAdapterTests(unittest.TestCase):
         self.assertTrue(proposal["untrusted"])
         self.assertEqual(proposal["provenance"]["method"], "LOCAL_FIXTURE_PROPOSAL")
         self.assertEqual(proposal["provenance"]["prompt_version"], "catalog-proposal-v2")
-        self.assertEqual(
-            self.draft["field_observations"]["demo_label_text"]["proposals"], []
-        )
+        self.assertEqual(self.draft["field_observations"]["demo_label_text"]["proposals"], [])
 
     def test_invalid_json_and_refusal_preserve_the_incomplete_draft(self):
         adapter = OpenAIAdapter()
@@ -139,11 +133,7 @@ class OpenAIAdapterTests(unittest.TestCase):
                     )
                 ]
             },
-            {
-                "proposals": [
-                    dict(self._fixture()["proposals"][0], signoff="approved")
-                ]
-            },
+            {"proposals": [dict(self._fixture()["proposals"][0], signoff="approved")]},
         )
         for response in invalid_responses:
             with self.subTest(response=response):
@@ -181,9 +171,7 @@ class OpenAIAdapterTests(unittest.TestCase):
                 body=json.loads(body),
                 timeout=timeout,
             )
-            return TransportResponse(
-                200, json.dumps(api_response).encode("utf-8")
-            )
+            return TransportResponse(200, json.dumps(api_response).encode("utf-8"))
 
         limits = AdapterLimits(
             max_images=2,
@@ -216,16 +204,12 @@ class OpenAIAdapterTests(unittest.TestCase):
         self.assertIn("not an official form", content[0]["text"])
         self.assertIn("RECURRING_INSPECTION", content[0]["text"])
         self.assertIn("NEXT_INSPECTION", content[0]["text"])
-        self.assertEqual(
-            sum(part["type"] == "input_image" for part in content), 1
-        )
+        self.assertEqual(sum(part["type"] == "input_image" for part in content), 1)
         transmitted = next(part for part in content if part["type"] == "input_image")
         expected = base64.b64encode(b"fixture-label-image").decode("ascii")
         self.assertTrue(transmitted["image_url"].endswith(expected))
         self.assertNotIn("detail-1", json.dumps(content))
-        self.assertEqual(
-            result.provenance["selected_evidence_ids"], ["label-1"]
-        )
+        self.assertEqual(result.provenance["selected_evidence_ids"], ["label-1"])
         self.assertEqual(
             result.provenance["response_sha256"],
             hashlib.sha256(json.dumps(api_response).encode("utf-8")).hexdigest(),
@@ -267,22 +251,30 @@ class OpenAIAdapterTests(unittest.TestCase):
         ):
             local = new_draft(session_id="session-1", ladder_id="ladder-1")
             fixture = OpenAIAdapter().propose(
-                self.session, local, selected_evidence_ids=["label-1"],
+                self.session,
+                local,
+                selected_evidence_ids=["label-1"],
                 fixture_response=self._fixture(),
             )
             self.assertEqual(fixture.status, "PROPOSALS_READY")
             live = OpenAIAdapter(live_opt_in=True, transport=transport).propose(
-                self.session, local, selected_evidence_ids=["label-1"],
+                self.session,
+                local,
+                selected_evidence_ids=["label-1"],
                 approved_image_manifest=self._manifest(self.label),
             )
             self.assertEqual(live.errors[0].code, "CATALOG_LOCAL_ONLY")
             cross_form = OpenAIAdapter(live_opt_in=True, transport=transport).propose(
-                self.session, self.draft, selected_evidence_ids=["label-1"],
+                self.session,
+                self.draft,
+                selected_evidence_ids=["label-1"],
                 approved_image_manifest=self._manifest(self.label),
             )
             self.assertEqual(cross_form.errors[0].code, "INVALID_INPUT")
         cross_form = OpenAIAdapter().propose(
-            self.session, local, selected_evidence_ids=["label-1"],
+            self.session,
+            local,
+            selected_evidence_ids=["label-1"],
             fixture_response=self._fixture(),
         )
         self.assertEqual(cross_form.errors[0].code, "INVALID_INPUT")
@@ -309,7 +301,9 @@ class OpenAIAdapterTests(unittest.TestCase):
             draft = new_draft(session_id="session-1", ladder_id="ladder-1")
             with patch.object(openai_adapter, "_json_response_bytes", side_effect=switch_catalog):
                 result = OpenAIAdapter().propose(
-                    self.session, draft, selected_evidence_ids=["label-1"],
+                    self.session,
+                    draft,
+                    selected_evidence_ids=["label-1"],
                     fixture_response=self._fixture(),
                 )
         self.assertEqual(result.status, "INCOMPLETE")
@@ -401,9 +395,7 @@ class OpenAIAdapterTests(unittest.TestCase):
                 state["request"] = request
                 state["timeout"] = timeout
                 redirect_handler = next(
-                    handler
-                    for handler in state["handlers"]
-                    if isinstance(handler, _NoRedirectHandler)
+                    handler for handler in state["handlers"] if isinstance(handler, _NoRedirectHandler)
                 )
                 state["redirect_request"] = redirect_handler.redirect_request(
                     request,

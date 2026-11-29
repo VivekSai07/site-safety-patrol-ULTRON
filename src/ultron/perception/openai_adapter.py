@@ -8,15 +8,14 @@ untrusted data and cannot sign off or decide safe use.
 
 from __future__ import annotations
 
-from copy import deepcopy
-from dataclasses import dataclass
 import base64
 import hashlib
 import json
 import os
-from pathlib import Path
 import socket
 import time
+from copy import deepcopy
+from dataclasses import dataclass
 from typing import Any, Callable, Mapping, Sequence
 from urllib.error import HTTPError, URLError
 from urllib.request import (
@@ -34,7 +33,6 @@ from ..checklist import (
     validate_draft,
 )
 
-
 OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses"
 PROMPT_VERSION = "catalog-proposal-v2"
 MAX_CONFIG_IMAGES = 8
@@ -45,13 +43,9 @@ MAX_CONFIG_TIMEOUT_SECONDS = 30.0
 MAX_RESPONSE_BYTES = 1024 * 1024
 DEFAULT_FIXTURE_RESPONSE = {"proposals": []}
 _SUPPORTED_MEDIA_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})
-_PROPOSAL_KEYS = frozenset(
-    {"field_id", "value", "coverage", "reason", "evidence_ids"}
-)
+_PROPOSAL_KEYS = frozenset({"field_id", "value", "coverage", "reason", "evidence_ids"})
 _ROOT_RESPONSE_KEYS = frozenset({"proposals"})
-_FORBIDDEN_KEYS = frozenset(
-    {"verdict", "safe_to_use", "signoff", "signature", "human_review"}
-)
+_FORBIDDEN_KEYS = frozenset({"verdict", "safe_to_use", "signoff", "signature", "human_review"})
 
 
 @dataclass(frozen=True)
@@ -87,20 +81,14 @@ class AdapterLimits:
         if not 1 <= self.max_images <= MAX_CONFIG_IMAGES:
             raise ValueError(f"max_images must be between 1 and {MAX_CONFIG_IMAGES}")
         if not 1 <= self.max_image_bytes <= MAX_CONFIG_IMAGE_BYTES:
-            raise ValueError(
-                f"max_image_bytes must be between 1 and {MAX_CONFIG_IMAGE_BYTES}"
-            )
+            raise ValueError(f"max_image_bytes must be between 1 and {MAX_CONFIG_IMAGE_BYTES}")
         if not 1 <= self.max_total_image_bytes <= MAX_CONFIG_TOTAL_IMAGE_BYTES:
-            raise ValueError(
-                "max_total_image_bytes must be between 1 and "
-                f"{MAX_CONFIG_TOTAL_IMAGE_BYTES}"
-            )
+            raise ValueError("max_total_image_bytes must be between 1 and " f"{MAX_CONFIG_TOTAL_IMAGE_BYTES}")
         if self.max_retries not in range(MAX_CONFIG_RETRIES + 1):
             raise ValueError(f"max_retries must be between 0 and {MAX_CONFIG_RETRIES}")
         if not 0 < self.timeout_seconds <= MAX_CONFIG_TIMEOUT_SECONDS:
             raise ValueError(
-                "timeout_seconds must be greater than 0 and no more than "
-                f"{MAX_CONFIG_TIMEOUT_SECONDS}"
+                "timeout_seconds must be greater than 0 and no more than " f"{MAX_CONFIG_TIMEOUT_SECONDS}"
             )
 
 
@@ -118,25 +106,18 @@ class _NoRedirectHandler(HTTPRedirectHandler):
         return None
 
 
-def _http_transport(
-    url: str, headers: Mapping[str, str], body: bytes, timeout: float
-) -> TransportResponse:
+def _http_transport(url: str, headers: Mapping[str, str], body: bytes, timeout: float) -> TransportResponse:
     request = Request(url, data=body, headers=dict(headers), method="POST")
     try:
         opener = build_opener(_NoRedirectHandler())
         with opener.open(request, timeout=timeout) as response:
-            return TransportResponse(
-                response.status, response.read(MAX_RESPONSE_BYTES + 1)
-            )
+            return TransportResponse(response.status, response.read(MAX_RESPONSE_BYTES + 1))
     except HTTPError as exc:
         return TransportResponse(exc.code, exc.read(MAX_RESPONSE_BYTES + 1))
 
 
 def _catalog() -> dict[str, dict[str, Any]]:
-    return {
-        item["id"]: item
-        for item in load_form_schema()["x-form-mapping"]["field_catalog"]
-    }
+    return {item["id"]: item for item in load_form_schema()["x-form-mapping"]["field_catalog"]}
 
 
 def _safe_id_list(values: Sequence[str]) -> list[str]:
@@ -159,9 +140,7 @@ def _json_response_bytes(response: str | bytes | Mapping[str, Any]) -> bytes:
         return response.encode("utf-8")
     if isinstance(response, Mapping):
         try:
-            return json.dumps(
-                dict(response), ensure_ascii=False, allow_nan=False
-            ).encode("utf-8")
+            return json.dumps(dict(response), ensure_ascii=False, allow_nan=False).encode("utf-8")
         except (TypeError, ValueError) as exc:
             raise ValueError("fixture response must be finite JSON data") from exc
     raise ValueError("fixture response must be JSON text, bytes, or an object")
@@ -188,11 +167,7 @@ def _manifest_for_selection(
     if manifest.get("rights_privacy_approved") is not True:
         raise ValueError("rights and privacy approval must be explicit")
     reference = manifest.get("approval_reference")
-    if (
-        not isinstance(reference, str)
-        or not reference.strip()
-        or len(reference) > 256
-    ):
+    if not isinstance(reference, str) or not reference.strip() or len(reference) > 256:
         raise ValueError("approval_reference must identify the rights/privacy review")
     entries = manifest.get("images")
     if not isinstance(entries, list):
@@ -224,9 +199,7 @@ def _manifest_for_selection(
     return {evidence_id: approved[evidence_id] for evidence_id in selected_ids}
 
 
-def _selected_records(
-    session: CaptureSession, selected_ids: Sequence[str]
-) -> dict[str, dict[str, Any]]:
+def _selected_records(session: CaptureSession, selected_ids: Sequence[str]) -> dict[str, dict[str, Any]]:
     if not isinstance(session, CaptureSession):
         raise ValueError("session must be an opened CaptureSession")
     records = {record["evidence_id"]: record for record in session.list_evidence()}
@@ -283,9 +256,7 @@ def _read_approved_images(
 
 def _structured_response_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     visual_fields = [
-        item["id"]
-        for item in schema["x-form-mapping"]["field_catalog"]
-        if not item["human_only"]
+        item["id"] for item in schema["x-form-mapping"]["field_catalog"] if not item["human_only"]
     ]
     return {
         "type": "object",
@@ -371,10 +342,7 @@ def _request_body(
         content.append(
             {
                 "type": "input_image",
-                "image_url": (
-                    f"data:{media_type};base64,"
-                    + base64.b64encode(payload).decode("ascii")
-                ),
+                "image_url": (f"data:{media_type};base64," + base64.b64encode(payload).decode("ascii")),
             }
         )
     body = {
@@ -438,10 +406,7 @@ def _validate_and_apply(
 
     def reject_safety_fields(value: Any) -> None:
         if isinstance(value, Mapping):
-            if any(
-                isinstance(key, str) and key.lower() in _FORBIDDEN_KEYS
-                for key in value
-            ):
+            if any(isinstance(key, str) and key.lower() in _FORBIDDEN_KEYS for key in value):
                 raise ValueError("response attempts to set a protected decision field")
             for nested in value.values():
                 reject_safety_fields(nested)
@@ -484,9 +449,7 @@ def _validate_and_apply(
         reason = item.get("reason")
         if reason is not None and not isinstance(reason, str):
             raise ValueError("proposal reason must be text or null")
-        if item["coverage"] == "NOT_APPLICABLE" and not (
-            isinstance(reason, str) and reason.strip()
-        ):
+        if item["coverage"] == "NOT_APPLICABLE" and not (isinstance(reason, str) and reason.strip()):
             raise ValueError("not-applicable proposals require an explicit reason")
         prepared.append(
             (
@@ -553,11 +516,7 @@ class OpenAIAdapter:
         self.limits = limits or AdapterLimits()
         self._transport = transport or _http_transport
         self._sleeper = sleeper
-        self.fixture_response = (
-            DEFAULT_FIXTURE_RESPONSE
-            if fixture_response is None
-            else fixture_response
-        )
+        self.fixture_response = DEFAULT_FIXTURE_RESPONSE if fixture_response is None else fixture_response
 
     def propose(
         self,
@@ -588,10 +547,9 @@ class OpenAIAdapter:
             validate_draft(draft)
             if selected_schema != load_form_schema():
                 raise ValueError("selected catalog changed during validation")
-            if (
-                draft.get("session_id") != session.metadata.get("session_id")
-                or draft.get("ladder_id") != session.metadata.get("ladder_id")
-            ):
+            if draft.get("session_id") != session.metadata.get("session_id") or draft.get(
+                "ladder_id"
+            ) != session.metadata.get("ladder_id"):
                 raise ValueError("draft and capture session identity do not match")
             selected_ids = _safe_id_list(selected_evidence_ids)
             base_provenance["selected_evidence_ids"] = list(selected_ids)
@@ -653,9 +611,7 @@ class OpenAIAdapter:
                 session_id=session.metadata["session_id"],
                 selected_ids=selected_ids,
             )
-            images = _read_approved_images(
-                session, records, approved_hashes, self.limits
-            )
+            images = _read_approved_images(session, records, approved_hashes, self.limits)
         except (ValueError, TypeError, OSError, KeyError, AttributeError):
             return self._failure(
                 draft,
@@ -729,8 +685,7 @@ class OpenAIAdapter:
                 attempts=attempts,
             )
         return self._apply_result(
-            draft, document, selected_ids, base_provenance,
-            schema=selected_schema, attempts=attempts
+            draft, document, selected_ids, base_provenance, schema=selected_schema, attempts=attempts
         )
 
     def _apply_result(
@@ -774,9 +729,7 @@ class OpenAIAdapter:
             provenance=source,
         )
 
-    def _send(
-        self, request_body: bytes, api_key: str
-    ) -> tuple[bytes | None, int, AdapterError | None]:
+    def _send(self, request_body: bytes, api_key: str) -> tuple[bytes | None, int, AdapterError | None]:
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -806,46 +759,56 @@ class OpenAIAdapter:
                 if attempt < max_attempts:
                     self._sleeper(min(0.25 * attempt, 0.5))
                     continue
-                return None, attempt, AdapterError(
-                    "TRANSPORT_FAILURE",
-                    "API transport failed within the configured retry budget.",
+                return (
+                    None,
                     attempt,
+                    AdapterError(
+                        "TRANSPORT_FAILURE",
+                        "API transport failed within the configured retry budget.",
+                        attempt,
+                    ),
                 )
             except Exception:
-                return None, attempt, AdapterError(
-                    "TRANSPORT_FAILURE", "API transport failed.", attempt
-                )
+                return None, attempt, AdapterError("TRANSPORT_FAILURE", "API transport failed.", attempt)
             if not isinstance(response, TransportResponse):
-                return None, attempt, AdapterError(
-                    "TRANSPORT_FAILURE", "API transport returned an invalid response.", attempt
+                return (
+                    None,
+                    attempt,
+                    AdapterError("TRANSPORT_FAILURE", "API transport returned an invalid response.", attempt),
                 )
             if 300 <= response.status_code < 400:
-                return None, attempt, AdapterError(
-                    "REDIRECT_REJECTED",
-                    "API redirect was rejected; approved images were not forwarded.",
+                return (
+                    None,
                     attempt,
+                    AdapterError(
+                        "REDIRECT_REJECTED",
+                        "API redirect was rejected; approved images were not forwarded.",
+                        attempt,
+                    ),
                 )
             if response.status_code in {408, 429} or response.status_code >= 500:
                 if attempt < max_attempts:
                     self._sleeper(min(0.25 * attempt, 0.5))
                     continue
-                return None, attempt, AdapterError(
-                    "HTTP_RETRY_EXHAUSTED",
-                    "API returned a retryable error after the configured retry budget.",
+                return (
+                    None,
                     attempt,
+                    AdapterError(
+                        "HTTP_RETRY_EXHAUSTED",
+                        "API returned a retryable error after the configured retry budget.",
+                        attempt,
+                    ),
                 )
             if not 200 <= response.status_code < 300:
-                return None, attempt, AdapterError(
-                    "HTTP_ERROR", "API rejected the request.", attempt
-                )
+                return None, attempt, AdapterError("HTTP_ERROR", "API rejected the request.", attempt)
             if not isinstance(response.body, bytes):
-                return None, attempt, AdapterError(
-                    "TRANSPORT_FAILURE", "API transport returned a non-byte response.", attempt
+                return (
+                    None,
+                    attempt,
+                    AdapterError("TRANSPORT_FAILURE", "API transport returned a non-byte response.", attempt),
                 )
             return response.body, attempt, None
-        return None, max_attempts, AdapterError(
-            "TRANSPORT_FAILURE", "API transport failed.", max_attempts
-        )
+        return None, max_attempts, AdapterError("TRANSPORT_FAILURE", "API transport failed.", max_attempts)
 
     @staticmethod
     def _failure(

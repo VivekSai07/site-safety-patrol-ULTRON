@@ -38,8 +38,10 @@ class LabelBaselineTests(unittest.TestCase):
             for y in range(4, 7):
                 image.putpixel((x, y), (220, 200, 30))
         expected = [{"image_id": 8, "category_id": 2, "bbox": [3, 4, 3, 3], "score": 1.0}]
-        with patch("pathlib.Path.is_file", return_value=True), \
-             patch("ultron.detection_label_baseline.Image.open", side_effect=lambda _: image.copy()):
+        with (
+            patch("pathlib.Path.is_file", return_value=True),
+            patch("ultron.detection_label_baseline.Image.open", side_effect=lambda _: image.copy()),
+        ):
             first = predict(manifest(), ".")
             other = manifest()
             other["annotations"] = "not consulted"
@@ -65,16 +67,21 @@ class LabelBaselineTests(unittest.TestCase):
         bad["images"][0]["file_name"] = "../escape.png"
         with self.assertRaises(ValueError):
             predict(bad, ".")
-        with patch("pathlib.Path.is_file", return_value=True), \
-             patch("ultron.detection_label_baseline.Image.open", return_value=Image.new("RGB", (2, 2))):
+        with (
+            patch("pathlib.Path.is_file", return_value=True),
+            patch("ultron.detection_label_baseline.Image.open", return_value=Image.new("RGB", (2, 2))),
+        ):
             with self.assertRaises(ValueError):
                 predict(manifest(), ".")
 
     def test_exclusive_output_does_not_clobber(self):
-        with patch("ultron.detection_label_baseline._json_file", return_value=(manifest(), "hash")), \
-             patch("ultron.detection_label_baseline.predict", return_value=[]), \
-             patch("pathlib.Path.open", side_effect=FileExistsError("already exists")) as opened, \
-             contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as exc:
+        with (
+            patch("ultron.detection_label_baseline._json_file", return_value=(manifest(), "hash")),
+            patch("ultron.detection_label_baseline.predict", return_value=[]),
+            patch("pathlib.Path.open", side_effect=FileExistsError("already exists")) as opened,
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as exc,
+        ):
             main(["--ground-truth", "input.json", "--image-root", ".", "--out", "existing.json"])
         self.assertEqual(exc.exception.code, 2)
         self.assertEqual(opened.call_args.args, ("x",))

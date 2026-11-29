@@ -1,17 +1,25 @@
 """Stage 1: where on this photo are the type label, the Prüfplakette and a hand-written ID?"""
+
 from ..protocol.assess import clean_box
 from ..protocol.vlm import NULLABLE_BOX, _object
 
 CLASSES = ("type_instruction_label", "pruefplakette", "handwritten_id")
 
-LOCATE_SCHEMA = _object({
-    "detections": {"type": "array", "items": _object({
-        "cls": {"type": "string", "enum": list(CLASSES)},
-        "box": NULLABLE_BOX,
-        "confidence": {"type": "number"},
-        "note": {"type": "string"},
-    })},
-})
+LOCATE_SCHEMA = _object(
+    {
+        "detections": {
+            "type": "array",
+            "items": _object(
+                {
+                    "cls": {"type": "string", "enum": list(CLASSES)},
+                    "box": NULLABLE_BOX,
+                    "confidence": {"type": "number"},
+                    "note": {"type": "string"},
+                }
+            ),
+        },
+    }
+)
 
 LOCATE_PROMPT = """This photo shows part of a portable aluminium ladder. Find these regions and return them
 as JSON. Boxes are [x0, y0, x1, y1] in thousandths of the image width and height (0..1000),
@@ -41,8 +49,10 @@ def to_thousandths(box, sent_size, pixels=False):
     return [box[0] * 1000 / width, box[1] * 1000 / height, box[2] * 1000 / width, box[3] * 1000 / height]
 
 
-PIXEL_WORDING = ("in thousandths of the image width and height (0..1000)",
-                 "in absolute pixel coordinates of this image")
+PIXEL_WORDING = (
+    "in thousandths of the image width and height (0..1000)",
+    "in absolute pixel coordinates of this image",
+)
 
 
 def locate(vlm, frame, max_side=1568, box_pixels=False):
@@ -58,7 +68,12 @@ def locate(vlm, frame, max_side=1568, box_pixels=False):
         box = clean_box(to_thousandths(item.get("box"), sent, box_pixels))
         if box and item.get("cls") in CLASSES:
             confidence = item.get("confidence")
-            detections.append({"cls": item["cls"], "box": box,
-                               "confidence": float(confidence) if isinstance(confidence, (int, float)) else 0.5,
-                               "note": str(item.get("note") or "")})
+            detections.append(
+                {
+                    "cls": item["cls"],
+                    "box": box,
+                    "confidence": float(confidence) if isinstance(confidence, (int, float)) else 0.5,
+                    "note": str(item.get("note") or ""),
+                }
+            )
     return detections

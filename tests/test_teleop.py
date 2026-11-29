@@ -1,26 +1,26 @@
 import json
 import os
-from pathlib import Path
 import queue
 import shutil
 import threading
-from types import SimpleNamespace
-from http.server import ThreadingHTTPServer
-import urllib.error
-import urllib.request
 import time
 import unittest
-from unittest.mock import patch
+import urllib.error
+import urllib.request
 import uuid
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 try:
     from PIL import Image
 except ImportError:
     Image = None
 
+from ultron.adaptive_draft import build_adaptive_draft_from_file
 from ultron.kit_sim import KitSimulation, build_scene_xml
 from ultron.teleop import TeleopController, make_handler, serve
-from ultron.adaptive_draft import build_adaptive_draft_from_file
 
 
 class FakeSimulation:
@@ -210,14 +210,10 @@ class TeleopControllerTests(unittest.TestCase):
     def test_label_roi_keeps_original_and_links_derived_crop(self):
         self._session_and_arm()
         self.controller.capture(kind="OVERVIEW")
-        result = self.controller.capture(
-            kind="LABEL", roi={"x1": 8, "y1": 8, "x2": 56, "y2": 40}
-        )
+        result = self.controller.capture(kind="LABEL", roi={"x1": 8, "y1": 8, "x2": 56, "y2": 40})
         self.assertEqual(result["evidence"]["kind"], "LABEL")
         self.assertEqual(result["crop"]["kind"], "DERIVED_CROP")
-        self.assertEqual(
-            result["crop"]["parent_evidence_id"], result["evidence"]["evidence_id"]
-        )
+        self.assertEqual(result["crop"]["parent_evidence_id"], result["evidence"]["evidence_id"])
         self.assertEqual(result["crop"]["provenance"]["source_metadata"]["reader"], "NONE")
         self.assertEqual(len(self.controller.session.list_evidence()), 3)
         manifest_path = self.controller.session.path / "adaptive_manifest.template.json"
@@ -235,9 +231,7 @@ class TeleopControllerTests(unittest.TestCase):
     def test_teleop_manifest_invokes_adaptive_pipeline_locally(self):
         self._session_and_arm()
         self.controller.capture(kind="OVERVIEW")
-        self.controller.capture(
-            kind="LABEL", roi={"x1": 8, "y1": 8, "x2": 56, "y2": 40}
-        )
+        self.controller.capture(kind="LABEL", roi={"x1": 8, "y1": 8, "x2": 56, "y2": 40})
         manifest_path = self.controller.session.path / "adaptive_manifest.template.json"
         draft = build_adaptive_draft_from_file(
             manifest_path,
@@ -253,9 +247,7 @@ class TeleopControllerTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "requires"):
             self.controller.capture(kind="LABEL")
         with self.assertRaisesRegex(ValueError, "inside"):
-            self.controller.capture(
-                kind="LABEL", roi={"x1": 4, "y1": 4, "x2": 80, "y2": 20}
-            )
+            self.controller.capture(kind="LABEL", roi={"x1": 4, "y1": 4, "x2": 80, "y2": 20})
         with self.assertRaisesRegex(ValueError, "safe path-component"):
             self.controller.start_session(ladder_id="LAD-001", session_id="../escape")
 
@@ -277,9 +269,7 @@ class TeleopControllerTests(unittest.TestCase):
                 serve(self.controller, host="0.0.0.0", port=8765)
 
     def test_local_ui_session_motion_preview_and_capture_routes(self):
-        server = ThreadingHTTPServer(
-            ("127.0.0.1", 0), make_handler(self.controller, 8765)
-        )
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.controller, 8765))
         port = server.server_address[1]
         server.RequestHandlerClass = make_handler(self.controller, port)
         thread = threading.Thread(target=server.serve_forever, daemon=True)

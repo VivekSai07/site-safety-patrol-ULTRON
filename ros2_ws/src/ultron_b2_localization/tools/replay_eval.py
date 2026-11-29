@@ -9,40 +9,40 @@ Records, until SIGINT/SIGTERM:
   resources.csv   CPU % (of one core) and RSS MB per process group, sampled at 1 Hz
 and writes summary.json. Ground truth is never published to the stack by this tool.
 """
+
 import argparse
 import csv
 import json
 import math
 import os
-from pathlib import Path
 import signal
 import statistics
 import struct
 import threading
 import time
+from pathlib import Path
 
 import psutil
 import rclpy
+from nav_msgs.msg import Odometry
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
-from tf2_ros import Buffer, TransformListener
-
-from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan, PointCloud2
+from tf2_ros import Buffer, TransformListener
 from ultron_b2_interfaces.msg import LocalizationState
 
 GROUPS = {
-    'mola': ('mola-cli',),
-    'kiss': ('kiss_icp_odometry',),
-    'slam_toolbox': ('async_slam_toolbox_node', 'localization_slam_toolbox_node', 'sync_slam_toolbox_node'),
-    'monitor': ('localization_monitor',),
-    'map_manager': ('map_manager',),
-    'scan_conversion': ('cloud_to_scan',),
-    'sim_bridge': ('eval_sim_bridge',),
+    "mola": ("mola-cli",),
+    "kiss": ("kiss_icp_odometry",),
+    "slam_toolbox": ("async_slam_toolbox_node", "localization_slam_toolbox_node", "sync_slam_toolbox_node"),
+    "monitor": ("localization_monitor",),
+    "map_manager": ("map_manager",),
+    "scan_conversion": ("cloud_to_scan",),
+    "sim_bridge": ("eval_sim_bridge",),
 }
 
 
@@ -64,11 +64,11 @@ class Sampler(threading.Thread):
 
     def _find(self):
         me = os.getpid()
-        for p in psutil.process_iter(['pid', 'cmdline']):
+        for p in psutil.process_iter(["pid", "cmdline"]):
             if p.pid == me or p.pid in self.procs:
                 continue
-            cmd = ' '.join(p.info['cmdline'] or [])
-            if cmd.startswith(('ros2 launch', '/usr/bin/python3 /opt/ros/humble/bin/ros2')):
+            cmd = " ".join(p.info["cmdline"] or [])
+            if cmd.startswith(("ros2 launch", "/usr/bin/python3 /opt/ros/humble/bin/ros2")):
                 continue
             for group, keys in GROUPS.items():
                 if any(k in cmd for k in keys):
@@ -98,26 +98,33 @@ class Sampler(threading.Thread):
 
 class Recorder(Node):
     def __init__(self, args):
-        super().__init__('eval_recorder', parameter_overrides=[Parameter('use_sim_time', Parameter.Type.BOOL, True)])
-        ns = args.namespace.rstrip('/')
+        super().__init__(
+            "eval_recorder", parameter_overrides=[Parameter("use_sim_time", Parameter.Type.BOOL, True)]
+        )
+        ns = args.namespace.rstrip("/")
         self.map_frame, self.base_frame = args.map_frame, args.base_frame
         self.cloud_wall, self.latency, self.odom, self.slam, self.loc = {}, [], [], [], []
         self.pending, self.clouds_without_odom = [], 0
         self.tf = Buffer(cache_time=Duration(seconds=120))
         self.tf_listener = TransformListener(self.tf, self)
         rel = QoSProfile(depth=50, reliability=ReliabilityPolicy.RELIABLE)
-        self.create_subscription(PointCloud2, f'{ns}/{args.cloud_topic}', self._cloud, rel, raw=True)
-        self.create_subscription(Odometry, f'{ns}/state/odom', self._odom, rel)
-        latched = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE,
-                             durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.create_subscription(PointCloud2, f"{ns}/{args.cloud_topic}", self._cloud, rel, raw=True)
+        self.create_subscription(Odometry, f"{ns}/state/odom", self._odom, rel)
+        latched = QoSProfile(
+            depth=10, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
+        )
         self.scans = 0
-        self.create_subscription(LaserScan, f'{ns}/sensors/scan', self._scan,
-                                 QoSProfile(depth=50, reliability=ReliabilityPolicy.BEST_EFFORT))
-        self.create_subscription(LocalizationState, f'{ns}/state/localization', self._loc, latched)
+        self.create_subscription(
+            LaserScan,
+            f"{ns}/sensors/scan",
+            self._scan,
+            QoSProfile(depth=50, reliability=ReliabilityPolicy.BEST_EFFORT),
+        )
+        self.create_subscription(LocalizationState, f"{ns}/state/localization", self._loc, latched)
         self.create_timer(0.1, self._resolve)
 
     def _cloud(self, raw):
-        sec, nsec = struct.unpack_from('<iI', raw, 4)            # CDR encapsulation + std_msgs/Header stamp
+        sec, nsec = struct.unpack_from("<iI", raw, 4)  # CDR encapsulation + std_msgs/Header stamp
         self.cloud_wall[sec + nsec * 1e-9] = time.time()
 
     def _scan(self, _msg):
@@ -157,12 +164,19 @@ class Recorder(Node):
 
     def _loc(self, msg):
         s, e = msg.header.stamp, msg.evaluated_at
-        self.loc.append((s.sec + s.nanosec * 1e-9, e.sec + e.nanosec * 1e-9, msg.state,
-                         msg.match_score if msg.has_match_score else float('nan'), msg.reason))
+        self.loc.append(
+            (
+                s.sec + s.nanosec * 1e-9,
+                e.sec + e.nanosec * 1e-9,
+                msg.state,
+                msg.match_score if msg.has_match_score else float("nan"),
+                msg.reason,
+            )
+        )
 
 
 def _write(path, header, rows):
-    with open(path, 'w', newline='') as f:
+    with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(header)
         w.writerows(rows)
@@ -174,47 +188,75 @@ def _pct(values, q):
 
 
 def summarize(rec, sampler, out, wall_s):
-    s = {'wall_s': round(wall_s, 1), 'odom_msgs': len(rec.odom), 'scans': rec.scans, 'clouds_without_odom': rec.clouds_without_odom + len(rec.cloud_wall)}
+    s = {
+        "wall_s": round(wall_s, 1),
+        "odom_msgs": len(rec.odom),
+        "scans": rec.scans,
+        "clouds_without_odom": rec.clouds_without_odom + len(rec.cloud_wall),
+    }
     if rec.odom:
         a, b = rec.odom[0], rec.odom[-1]
         path = sum(math.hypot(q[1] - p[1], q[2] - p[2]) for p, q in zip(rec.odom, rec.odom[1:]))
-        s['odom'] = {'duration_s': round(b[0] - a[0], 2), 'path_length_m': round(path, 3),
-                     'start_end_gap_m': round(math.hypot(b[1] - a[1], b[2] - a[2]), 3),
-                     'start_end_yaw_deg': round(math.degrees(math.remainder(b[4] - a[4], 2 * math.pi)), 2),
-                     'max_abs_z_m': round(max(abs(r[3]) for r in rec.odom), 4),
-                     'max_abs_roll_pitch_deg': round(math.degrees(max(max(abs(r[5]), abs(r[6])) for r in rec.odom)), 3)}
+        s["odom"] = {
+            "duration_s": round(b[0] - a[0], 2),
+            "path_length_m": round(path, 3),
+            "start_end_gap_m": round(math.hypot(b[1] - a[1], b[2] - a[2]), 3),
+            "start_end_yaw_deg": round(math.degrees(math.remainder(b[4] - a[4], 2 * math.pi)), 2),
+            "max_abs_z_m": round(max(abs(r[3]) for r in rec.odom), 4),
+            "max_abs_roll_pitch_deg": round(
+                math.degrees(max(max(abs(r[5]), abs(r[6])) for r in rec.odom)), 3
+            ),
+        }
     if rec.slam:
         a, b = rec.slam[0], rec.slam[-1]
-        s['slam'] = {'poses': len(rec.slam), 'start_end_gap_m': round(math.hypot(b[1] - a[1], b[2] - a[2]), 3),
-                     'start_end_yaw_deg': round(math.degrees(math.remainder(b[3] - a[3], 2 * math.pi)), 2)}
+        s["slam"] = {
+            "poses": len(rec.slam),
+            "start_end_gap_m": round(math.hypot(b[1] - a[1], b[2] - a[2]), 3),
+            "start_end_yaw_deg": round(math.degrees(math.remainder(b[3] - a[3], 2 * math.pi)), 2),
+        }
     if rec.latency:
         lat = [x[1] * 1000 for x in rec.latency]
-        s['latency_ms'] = {'n': len(lat), 'median': round(statistics.median(lat), 1),
-                           'p95': round(_pct(lat, 95), 1), 'max': round(max(lat), 1)}
+        s["latency_ms"] = {
+            "n": len(lat),
+            "median": round(statistics.median(lat), 1),
+            "p95": round(_pct(lat, 95), 1),
+            "max": round(max(lat), 1),
+        }
     if rec.loc:
         states = [r[2] for r in rec.loc]
-        s['localization'] = {'messages': len(states), **{k: states.count(k) for k in sorted(set(states))},
-                             'valid_fraction': round(states.count('VALID') / len(states), 3),
-                             'last_state': states[-1], 'last_reason': rec.loc[-1][4]}
+        s["localization"] = {
+            "messages": len(states),
+            **{k: states.count(k) for k in sorted(set(states))},
+            "valid_fraction": round(states.count("VALID") / len(states), 3),
+            "last_state": states[-1],
+            "last_reason": rec.loc[-1][4],
+        }
     groups = {}
     for _, g, c, r in sampler.rows:
         groups.setdefault(g, ([], []))
         groups[g][0].append(c)
         groups[g][1].append(r)
-    s['resources'] = {g: {'cpu_pct_mean': round(statistics.mean(c), 1), 'cpu_pct_p95': round(_pct(c, 95), 1),
-                          'rss_mb_max': round(max(r), 1), 'samples': len(c)} for g, (c, r) in groups.items()}
-    s['host'] = {'cpu_count': psutil.cpu_count(), 'load_avg_1m_at_end': round(os.getloadavg()[0], 2)}
-    (out / 'summary.json').write_text(json.dumps(s, indent=2) + '\n')
+    s["resources"] = {
+        g: {
+            "cpu_pct_mean": round(statistics.mean(c), 1),
+            "cpu_pct_p95": round(_pct(c, 95), 1),
+            "rss_mb_max": round(max(r), 1),
+            "samples": len(c),
+        }
+        for g, (c, r) in groups.items()
+    }
+    s["host"] = {"cpu_count": psutil.cpu_count(), "load_avg_1m_at_end": round(os.getloadavg()[0], 2)}
+    (out / "summary.json").write_text(json.dumps(s, indent=2) + "\n")
     return s
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', required=True)
-    ap.add_argument('--namespace', default='/ultron/replay')
-    ap.add_argument('--cloud-topic', default='sensors/lidar/points_filtered')
-    ap.add_argument('--map-frame', default='map')
-    ap.add_argument('--base-frame', default='base_link')
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--namespace", default="/ultron/replay")
+    ap.add_argument("--cloud-topic", default="sensors/lidar/points_filtered")
+    ap.add_argument("--map-frame", default="map")
+    ap.add_argument("--base-frame", default="base_link")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -230,15 +272,15 @@ def main():
             rclpy.spin_once(rec, timeout_sec=0.05)
     finally:
         sampler.stop.set()
-        _write(out / 'odom.csv', ['t', 'x', 'y', 'z', 'yaw', 'roll', 'pitch'], rec.odom)
-        _write(out / 'slam.csv', ['t', 'x', 'y', 'yaw'], rec.slam)
-        _write(out / 'localization.csv', ['stamp', 'evaluated_at', 'state', 'score', 'reason'], rec.loc)
-        _write(out / 'latency.csv', ['stamp', 'latency_s'], rec.latency)
-        _write(out / 'resources.csv', ['wall', 'group', 'cpu_pct', 'rss_mb'], sampler.rows)
+        _write(out / "odom.csv", ["t", "x", "y", "z", "yaw", "roll", "pitch"], rec.odom)
+        _write(out / "slam.csv", ["t", "x", "y", "yaw"], rec.slam)
+        _write(out / "localization.csv", ["stamp", "evaluated_at", "state", "score", "reason"], rec.loc)
+        _write(out / "latency.csv", ["stamp", "latency_s"], rec.latency)
+        _write(out / "resources.csv", ["wall", "group", "cpu_pct", "rss_mb"], sampler.rows)
         print(json.dumps(summarize(rec, sampler, out, time.time() - t0), indent=2), flush=True)
         rec.destroy_node()
         rclpy.try_shutdown()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

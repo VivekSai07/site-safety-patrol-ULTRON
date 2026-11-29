@@ -8,11 +8,12 @@ free with robot clearance, reachable from the robot, line of sight to the ladder
 the camera horizontal FOV and its height within vertical FOV at that range. Rejections are
 returned with reasons. Validated only on the simulation grid; not proof of physical clearance.
 """
-from dataclasses import dataclass, field
-import math
 
-FREE_STANDING = ('LAYHER_A_FRAME_STEPLADDER', 'COMBINATION_LADDER_A_FRAME', 'A_FRAME_STEPLADDER', 'TRESTLE')
-LEANING = ('LEANING_COMBINATION_LADDER', 'LEANING_LADDER')
+import math
+from dataclasses import dataclass, field
+
+FREE_STANDING = ("LAYHER_A_FRAME_STEPLADDER", "COMBINATION_LADDER_A_FRAME", "A_FRAME_STEPLADDER", "TRESTLE")
+LEANING = ("LEANING_COMBINATION_LADDER", "LEANING_LADDER")
 
 
 @dataclass
@@ -23,14 +24,14 @@ class ViewPose:
     standoff_m: float
     angle_deg: float
     score: float = 0.0
-    validated_for: str = 'SIMULATION_GRID_ONLY'
+    validated_for: str = "SIMULATION_GRID_ONLY"
 
 
 @dataclass
 class ViewPlan:
     asset_id: str
     feasible: list = field(default_factory=list)
-    rejected: list = field(default_factory=list)   # (ViewPose, reason)
+    rejected: list = field(default_factory=list)  # (ViewPose, reason)
 
     @property
     def reachable(self):
@@ -39,15 +40,15 @@ class ViewPlan:
 
 @dataclass
 class ViewPlannerConfig:
-    standoffs_m: tuple = (1.8, 2.2, 1.5)          # PROPOSED
-    robot_radius_m: float = 0.45                  # PROPOSED B2 half-width + margin, TO_VERIFY
-    camera_height_m: float = 0.55                 # PROPOSED head camera height, TO_VERIFY with F/URDF
-    hfov_deg: float = 89.0                        # colour 1280x720 fx 643.6/fy 642.9 (BAG_FACTS) => ~89.7x58.5 deg
+    standoffs_m: tuple = (1.8, 2.2, 1.5)  # PROPOSED
+    robot_radius_m: float = 0.45  # PROPOSED B2 half-width + margin, TO_VERIFY
+    camera_height_m: float = 0.55  # PROPOSED head camera height, TO_VERIFY with F/URDF
+    hfov_deg: float = 89.0  # colour 1280x720 fx 643.6/fy 642.9 (BAG_FACTS) => ~89.7x58.5 deg
     vfov_deg: float = 58.0
     ladder_height_m: float = 2.0
-    min_visible_height_fraction: float = 0.6      # PROPOSED
+    min_visible_height_fraction: float = 0.6  # PROPOSED
     unknown_yaw_angles: tuple = (0, 45, 90, 135, 180, 225, 270, 315)
-    ladder_clear_radius_m: float = 0.6            # ladder footprint ignored for line of sight
+    ladder_clear_radius_m: float = 0.6  # ladder footprint ignored for line of sight
 
 
 def _angles(ladder_type, yaw, cfg):
@@ -68,8 +69,9 @@ def vertical_fit(standoff, cfg):
     return max(0.0, hi - lo) / cfg.ladder_height_m
 
 
-def plan_views(asset_id, ladder_xy, ladder_type, grid, zone, robot_xy, *, yaw=None, reach=None,
-               cfg=None, blacklist=()):
+def plan_views(
+    asset_id, ladder_xy, ladder_type, grid, zone, robot_xy, *, yaw=None, reach=None, cfg=None, blacklist=()
+):
     cfg = cfg or ViewPlannerConfig()
     lx, ly = ladder_xy
     plan = ViewPlan(asset_id)
@@ -84,21 +86,21 @@ def plan_views(asset_id, ladder_xy, ladder_type, grid, zone, robot_xy, *, yaw=No
             vp = ViewPose(x, y, math.atan2(ly - y, lx - x), standoff, float(label))
             c = grid.cell(x, y)
             if c is None:
-                plan.rejected.append((vp, 'OUTSIDE_MAP'))
+                plan.rejected.append((vp, "OUTSIDE_MAP"))
             elif not zone.contains(x, y):
-                plan.rejected.append((vp, 'OUTSIDE_ZONE_OR_KEEPOUT'))
+                plan.rejected.append((vp, "OUTSIDE_ZONE_OR_KEEPOUT"))
             elif grid.unknown[c]:
-                plan.rejected.append((vp, 'UNKNOWN_SPACE'))
+                plan.rejected.append((vp, "UNKNOWN_SPACE"))
             elif not trav[c]:
-                plan.rejected.append((vp, 'NO_CLEARANCE'))
+                plan.rejected.append((vp, "NO_CLEARANCE"))
             elif any(math.hypot(x - bx, y - by) < 0.3 for bx, by in blacklist):
-                plan.rejected.append((vp, 'PREVIOUSLY_FAILED'))
+                plan.rejected.append((vp, "PREVIOUSLY_FAILED"))
             elif not reach[c]:
-                plan.rejected.append((vp, 'UNREACHABLE'))
+                plan.rejected.append((vp, "UNREACHABLE"))
             elif not grid.line_of_sight((x, y), (lx, ly), ignore_radius_m=cfg.ladder_clear_radius_m):
-                plan.rejected.append((vp, 'NO_LINE_OF_SIGHT'))
+                plan.rejected.append((vp, "NO_LINE_OF_SIGHT"))
             elif frac < cfg.min_visible_height_fraction:
-                plan.rejected.append((vp, 'LADDER_NOT_IN_VERTICAL_FOV'))
+                plan.rejected.append((vp, "LADDER_NOT_IN_VERTICAL_FOV"))
             else:
                 vp.score = math.hypot(x - robot_xy[0], y - robot_xy[1]) - 0.5 * frac
                 plan.feasible.append(vp)

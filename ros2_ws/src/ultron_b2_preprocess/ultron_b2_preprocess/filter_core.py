@@ -3,20 +3,32 @@
 All geometry is in the cloud's own frame (lidar_link). Thresholds come from the node parameters and are
 PROPOSED; see config/cloud_filter_<profile>.yaml for provenance.
 """
+
 from dataclasses import dataclass, field
 
 import numpy as np
 
 # PointField datatype -> numpy dtype (sensor_msgs/PointField constants).
-POINTFIELD_DTYPES = {1: 'i1', 2: 'u1', 3: 'i2', 4: 'u2', 5: 'i4', 6: 'u4', 7: 'f4', 8: 'f8'}
+POINTFIELD_DTYPES = {1: "i1", 2: "u1", 3: "i2", 4: "u2", 5: "i4", 6: "u4", 7: "f4", 8: "f8"}
 FLOAT32, UINT16 = 7, 4
 # Output layout (same as the ULTRON sim bridge): x,y,z,intensity f32, ring u16, time f32 (s after header stamp).
-OUT_DTYPE = np.dtype({'names': ['x', 'y', 'z', 'intensity', 'ring', 'time'],
-                      'formats': ['<f4', '<f4', '<f4', '<f4', '<u2', '<f4'],
-                      'offsets': [0, 4, 8, 12, 16, 20], 'itemsize': 24})
-OUT_FIELDS = (('x', 0, FLOAT32), ('y', 4, FLOAT32), ('z', 8, FLOAT32), ('intensity', 12, FLOAT32),
-              ('ring', 16, UINT16), ('time', 20, FLOAT32))
-TIME_FIELD_NAMES = ('time', 't', 'timestamp', 'time_stamp')
+OUT_DTYPE = np.dtype(
+    {
+        "names": ["x", "y", "z", "intensity", "ring", "time"],
+        "formats": ["<f4", "<f4", "<f4", "<f4", "<u2", "<f4"],
+        "offsets": [0, 4, 8, 12, 16, 20],
+        "itemsize": 24,
+    }
+)
+OUT_FIELDS = (
+    ("x", 0, FLOAT32),
+    ("y", 4, FLOAT32),
+    ("z", 8, FLOAT32),
+    ("intensity", 12, FLOAT32),
+    ("ring", 16, UINT16),
+    ("time", 20, FLOAT32),
+)
+TIME_FIELD_NAMES = ("time", "t", "timestamp", "time_stamp")
 # Per-point times larger than this are absolute epoch seconds (rslidar_sdk `timestamp` f64).
 ABSOLUTE_TIME_THRESHOLD_S = 1.0e6
 
@@ -54,42 +66,51 @@ def structured_dtype(fields, point_step, is_bigendian=False):
         if count != 1 or datatype not in POINTFIELD_DTYPES:
             continue
         names.append(name)
-        formats.append(('>' if is_bigendian else '<') + POINTFIELD_DTYPES[datatype])
+        formats.append((">" if is_bigendian else "<") + POINTFIELD_DTYPES[datatype])
         offsets.append(offset)
-    return np.dtype({'names': names, 'formats': formats, 'offsets': offsets, 'itemsize': point_step})
+    return np.dtype({"names": names, "formats": formats, "offsets": offsets, "itemsize": point_step})
 
 
 def parse(buffer, fields, point_step, n_points, stamp_s, is_bigendian=False, width=None, row_step=None):
     """Return xyz (N,3 f64), intensity (N f32), ring (N u16), time (N f32, s after stamp), has_time."""
     if n_points == 0:
-        return (np.zeros((0, 3)), np.zeros(0, np.float32), np.zeros(0, np.uint16), np.zeros(0, np.float32), False)
+        return (
+            np.zeros((0, 3)),
+            np.zeros(0, np.float32),
+            np.zeros(0, np.uint16),
+            np.zeros(0, np.float32),
+            False,
+        )
     if point_step <= 0:
-        raise ValueError('non-empty PointCloud2 must have a positive point_step')
+        raise ValueError("non-empty PointCloud2 must have a positive point_step")
     width = n_points if width is None else int(width)
     if width <= 0 or n_points % width:
-        raise ValueError(f'PointCloud2 width {width} is inconsistent with {n_points} points')
+        raise ValueError(f"PointCloud2 width {width} is inconsistent with {n_points} points")
     height = n_points // width
     min_row_step = width * point_step
     row_step = min_row_step if row_step is None else int(row_step)
     if row_step < min_row_step:
-        raise ValueError(f'PointCloud2 row_step {row_step} is smaller than {min_row_step}')
+        raise ValueError(f"PointCloud2 row_step {row_step} is smaller than {min_row_step}")
     if memoryview(buffer).nbytes < row_step * height:
-        raise ValueError(f'PointCloud2 data is shorter than row_step * height ({row_step * height} bytes)')
+        raise ValueError(f"PointCloud2 data is shorter than row_step * height ({row_step * height} bytes)")
 
     dtype = structured_dtype(fields, point_step, is_bigendian)
     names = dtype.names or ()
-    missing = {'x', 'y', 'z'} - set(names)
+    missing = {"x", "y", "z"} - set(names)
     if missing:
-        raise ValueError(f'PointCloud2 requires scalar supported x/y/z fields; missing {sorted(missing)}')
+        raise ValueError(f"PointCloud2 requires scalar supported x/y/z fields; missing {sorted(missing)}")
     named_times = set(TIME_FIELD_NAMES).intersection(name for name, *_ in fields)
     if named_times - set(names):
-        raise ValueError('PointCloud2 time field must be a supported scalar field')
-    arr = np.ndarray((height, width), dtype=dtype, buffer=buffer,
-                     strides=(row_step, point_step)).reshape(n_points)
+        raise ValueError("PointCloud2 time field must be a supported scalar field")
+    arr = np.ndarray((height, width), dtype=dtype, buffer=buffer, strides=(row_step, point_step)).reshape(
+        n_points
+    )
     names = arr.dtype.names
-    xyz = np.stack([arr['x'], arr['y'], arr['z']], axis=1).astype(np.float64)
-    intensity = arr['intensity'].astype(np.float32) if 'intensity' in names else np.zeros(n_points, np.float32)
-    ring = arr['ring'].astype(np.uint16) if 'ring' in names else np.zeros(n_points, np.uint16)
+    xyz = np.stack([arr["x"], arr["y"], arr["z"]], axis=1).astype(np.float64)
+    intensity = (
+        arr["intensity"].astype(np.float32) if "intensity" in names else np.zeros(n_points, np.float32)
+    )
+    ring = arr["ring"].astype(np.uint16) if "ring" in names else np.zeros(n_points, np.uint16)
     time_name = next((n for n in TIME_FIELD_NAMES if n in names), None)
     if time_name is None:
         return xyz, intensity, ring, np.zeros(n_points, np.float32), False
@@ -126,7 +147,9 @@ def rotation_vectors_to_matrices(rotvec):
     k = np.where(small[:, None], 0.0, rotvec / np.where(small, 1.0, theta)[:, None])
     kx, ky, kz = k[:, 0], k[:, 1], k[:, 2]
     zero = np.zeros_like(kx)
-    K = np.stack([np.stack([zero, -kz, ky], 1), np.stack([kz, zero, -kx], 1), np.stack([-ky, kx, zero], 1)], 1)
+    K = np.stack(
+        [np.stack([zero, -kz, ky], 1), np.stack([kz, zero, -kx], 1), np.stack([-ky, kx, zero], 1)], 1
+    )
     s, c = np.sin(theta)[:, None, None], (1.0 - np.cos(theta))[:, None, None]
     return np.eye(3)[None] + s * K + c * (K @ K)
 
@@ -140,7 +163,7 @@ def deskew_rotation(xyz, t, omega, t_ref):
     if len(xyz) == 0:
         return xyz
     rotvec = np.outer(t.astype(np.float64) - t_ref, np.asarray(omega, float))
-    return np.einsum('nij,nj->ni', rotation_vectors_to_matrices(rotvec), xyz)
+    return np.einsum("nij,nj->ni", rotation_vectors_to_matrices(rotvec), xyz)
 
 
 def voxel_first(xyz, voxel_size):
@@ -159,9 +182,12 @@ def filter_cloud(xyz, intensity, ring, t, cfg, omega=None, t_ref=None):
     """Full pipeline. Returns (packed OUT_DTYPE array, FilterStats). omega -> rotation deskew to t_ref."""
     xyz = np.asarray(xyz)
     intensity, ring, t = np.asarray(intensity), np.asarray(ring), np.asarray(t)
-    if (xyz.ndim != 2 or xyz.shape[1] != 3
-            or any(a.ndim != 1 or len(a) != len(xyz) for a in (intensity, ring, t))):
-        raise ValueError('xyz, intensity, ring and time arrays must have matching point counts')
+    if (
+        xyz.ndim != 2
+        or xyz.shape[1] != 3
+        or any(a.ndim != 1 or len(a) != len(xyz) for a in (intensity, ring, t))
+    ):
+        raise ValueError("xyz, intensity, ring and time arrays must have matching point counts")
     stats = FilterStats(n_in=len(xyz))
     valid_time = np.isfinite(t)
     stats.n_invalid_time = int((~valid_time).sum())
@@ -182,8 +208,8 @@ def filter_cloud(xyz, intensity, ring, t, cfg, omega=None, t_ref=None):
     idx = voxel_first(xyz, cfg.voxel_size)
     stats.n_voxel_merged = len(xyz) - len(idx)
     out = np.zeros(len(idx), dtype=OUT_DTYPE)
-    out['x'], out['y'], out['z'] = xyz[idx, 0], xyz[idx, 1], xyz[idx, 2]
-    out['intensity'], out['ring'], out['time'] = intensity[idx], ring[idx], t[idx]
+    out["x"], out["y"], out["z"] = xyz[idx, 0], xyz[idx, 1], xyz[idx, 2]
+    out["intensity"], out["ring"], out["time"] = intensity[idx], ring[idx], t[idx]
     stats.n_out = len(out)
     return out, stats
 
@@ -203,7 +229,18 @@ def mean_angular_velocity(samples, t0, t1, margin=0.02):
 
 
 def rpy_to_matrix(roll, pitch, yaw):
-    cr, sr, cp, sp, cy, sy = np.cos(roll), np.sin(roll), np.cos(pitch), np.sin(pitch), np.cos(yaw), np.sin(yaw)
-    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
-                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
-                     [-sp, cp * sr, cp * cr]])
+    cr, sr, cp, sp, cy, sy = (
+        np.cos(roll),
+        np.sin(roll),
+        np.cos(pitch),
+        np.sin(pitch),
+        np.cos(yaw),
+        np.sin(yaw),
+    )
+    return np.array(
+        [
+            [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+            [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+            [-sp, cp * sr, cp * cr],
+        ]
+    )

@@ -16,25 +16,29 @@ Localization is required for ``autonomy`` always and for ``teleop`` when
 source is treated as ``autonomy`` (strictest). A source change toward a less strict source only
 takes effect after ``source_hysteresis_s`` of the strict source not being seen.
 """
-from dataclasses import dataclass, field
+
 import math
+from dataclasses import dataclass, field
 
 from .ultron_path import ensure_ultron
 
 ensure_ultron()
 from ultron.autonomy.localization_state import LocalizationState, accept_pose  # noqa: E402
 
-KNOWN_SOURCES = ('hold', 'teleop', 'autonomy', 'none')
+KNOWN_SOURCES = ("hold", "teleop", "autonomy", "none")
 DEFAULTS = {
-    'operator_enable_max_age_s': 1.0,
-    'command_max_age_s': 0.3,
-    'source_max_age_s': 0.5,          # PROPOSED: active_source older than this => autonomy
-    'source_hysteresis_s': 0.1,       # PROPOSED
-    'teleop_requires_localization': True,
-    'teleop_requires_fresh_scan': False,
-    'teleop_scan_max_age_s': 0.5,     # PROPOSED simulation-only check
+    "operator_enable_max_age_s": 1.0,
+    "command_max_age_s": 0.3,
+    "source_max_age_s": 0.5,  # PROPOSED: active_source older than this => autonomy
+    "source_hysteresis_s": 0.1,  # PROPOSED
+    "teleop_requires_localization": True,
+    "teleop_requires_fresh_scan": False,
+    "teleop_scan_max_age_s": 0.5,  # PROPOSED simulation-only check
     # PROPOSED limits (sim); real values TO_VERIFY with the B2 sport-mode envelope.
-    'max_vx': 0.6, 'min_vx': -0.3, 'max_vy': 0.3, 'max_wz': 0.8,
+    "max_vx": 0.6,
+    "min_vx": -0.3,
+    "max_vy": 0.3,
+    "max_wz": 0.8,
 }
 
 
@@ -48,14 +52,14 @@ def localization_from_dict(d):
 class Decision:
     open: bool
     reason: str
-    source: str                  # effective source used for the decision
+    source: str  # effective source used for the decision
     cmd_out: tuple = (0.0, 0.0, 0.0)
 
 
 @dataclass
 class FinalGate:
     params: dict = field(default_factory=lambda: dict(DEFAULTS))
-    map_id: str = ''
+    map_id: str = ""
     map_version: int = 0
     hold: bool = False
     operator_enabled: bool | None = None
@@ -84,19 +88,23 @@ class FinalGate:
     # ------------------------------------------------------------------ decision
     def effective_source(self, now):
         s = self.source
-        if s is None or self.source_stamp is None or now - self.source_stamp > self.params['source_max_age_s']:
-            s = 'autonomy'                         # stale / missing => strictest
-        elif s not in KNOWN_SOURCES or s == 'none':
-            s = 'autonomy'                         # unknown => strictest
-        if s in ('autonomy', 'hold'):
+        if (
+            s is None
+            or self.source_stamp is None
+            or now - self.source_stamp > self.params["source_max_age_s"]
+        ):
+            s = "autonomy"  # stale / missing => strictest
+        elif s not in KNOWN_SOURCES or s == "none":
+            s = "autonomy"  # unknown => strictest
+        if s in ("autonomy", "hold"):
             self._strict_seen = now
-        elif self._strict_seen is not None and now - self._strict_seen < self.params['source_hysteresis_s']:
-            s = 'autonomy'
+        elif self._strict_seen is not None and now - self._strict_seen < self.params["source_hysteresis_s"]:
+            s = "autonomy"
         return s
 
     def requires_localization(self, source):
-        if source == 'teleop':
-            return bool(self.params['teleop_requires_localization'])
+        if source == "teleop":
+            return bool(self.params["teleop_requires_localization"])
         return True
 
     def decide(self, now):
@@ -104,36 +112,43 @@ class FinalGate:
         reason = self._reason(source, now)
         if reason:
             return Decision(False, reason, source)
-        return Decision(True, '', source, self.command)
+        return Decision(True, "", source, self.command)
 
     def _reason(self, source, now):
         p = self.params
-        if self.hold or source == 'hold':
-            return 'HOLD'
+        if self.hold or source == "hold":
+            return "HOLD"
         if self.operator_enabled is None or self.operator_stamp is None:
-            return 'OPERATOR_ENABLE_MISSING'
+            return "OPERATOR_ENABLE_MISSING"
         if not self.operator_enabled:
-            return 'OPERATOR_DISABLED'
-        if now - self.operator_stamp > p['operator_enable_max_age_s']:
-            return 'OPERATOR_ENABLE_STALE'
-        if source == 'teleop' and p['teleop_requires_fresh_scan']:
-            if self.scan_stamp is None or not math.isfinite(self.scan_stamp) \
-                    or not 0 <= now - self.scan_stamp <= p['teleop_scan_max_age_s']:
-                return 'SCAN_MISSING_OR_STALE'
+            return "OPERATOR_DISABLED"
+        if now - self.operator_stamp > p["operator_enable_max_age_s"]:
+            return "OPERATOR_ENABLE_STALE"
+        if source == "teleop" and p["teleop_requires_fresh_scan"]:
+            if (
+                self.scan_stamp is None
+                or not math.isfinite(self.scan_stamp)
+                or not 0 <= now - self.scan_stamp <= p["teleop_scan_max_age_s"]
+            ):
+                return "SCAN_MISSING_OR_STALE"
         if self.requires_localization(source):
             if not self.map_id:
-                return 'NO_MAP_LOADED'
+                return "NO_MAP_LOADED"
             ok, why = accept_pose(self.localization, self.map_id, self.map_version, now)
             if not ok:
-                return f'LOCALIZATION: {why}'
+                return f"LOCALIZATION: {why}"
         if self.command is None or self.command_stamp is None:
-            return 'NO_COMMAND'
-        if now - self.command_stamp > p['command_max_age_s']:
-            return 'COMMAND_STALE'
+            return "NO_COMMAND"
+        if now - self.command_stamp > p["command_max_age_s"]:
+            return "COMMAND_STALE"
         if not all(math.isfinite(v) for v in self.command):
-            return 'COMMAND_NONFINITE'
+            return "COMMAND_NONFINITE"
         vx, vy, wz = self.command
-        if vx > p['max_vx'] + 1e-6 or vx < p['min_vx'] - 1e-6 or abs(vy) > p['max_vy'] + 1e-6 \
-                or abs(wz) > p['max_wz'] + 1e-6:
-            return f'COMMAND_OVER_LIMIT: ({vx:.3f}, {vy:.3f}, {wz:.3f})'
+        if (
+            vx > p["max_vx"] + 1e-6
+            or vx < p["min_vx"] - 1e-6
+            or abs(vy) > p["max_vy"] + 1e-6
+            or abs(wz) > p["max_wz"] + 1e-6
+        ):
+            return f"COMMAND_OVER_LIMIT: ({vx:.3f}, {vy:.3f}, {wz:.3f})"
         return None

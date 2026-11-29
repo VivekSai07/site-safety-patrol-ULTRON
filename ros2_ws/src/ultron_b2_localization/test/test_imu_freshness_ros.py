@@ -1,17 +1,19 @@
 """Opt-in isolated ROS graph test for the IMU-dependent MOLA odometry gate."""
+
 import json
 import os
 import time
 
 import pytest
 
-pytestmark = pytest.mark.skipif(os.environ.get('ULTRON_IMU_GATE_TEST') != '1',
-                                reason='opt-in isolated IMU freshness graph test')
+pytestmark = pytest.mark.skipif(
+    os.environ.get("ULTRON_IMU_GATE_TEST") != "1", reason="opt-in isolated IMU freshness graph test"
+)
 
 
 def test_imu_loss_stops_odometry_until_explicit_rearm():
-    assert os.environ.get('ROS_DOMAIN_ID') == '73'
-    assert os.environ.get('ROS_LOCALHOST_ONLY') == '1'
+    assert os.environ.get("ROS_DOMAIN_ID") == "73"
+    assert os.environ.get("ROS_LOCALHOST_ONLY") == "1"
     import rclpy
     from nav_msgs.msg import Odometry
     from rclpy.executors import SingleThreadedExecutor
@@ -25,25 +27,32 @@ def test_imu_loss_stops_odometry_until_explicit_rearm():
 
     rclpy.init()
     executor = SingleThreadedExecutor()
-    node = Node('imu_gate_test', namespace='/ultron/replay', parameter_overrides=[
-        Parameter('use_sim_time', Parameter.Type.BOOL, False),
-        Parameter('max_age_s', Parameter.Type.DOUBLE, 0.1),
-        Parameter('max_sensor_skew_s', Parameter.Type.DOUBLE, 0.1),
-        Parameter('future_tolerance_s', Parameter.Type.DOUBLE, 0.05),
-        Parameter('clock_stall_s', Parameter.Type.DOUBLE, 0.5),
-        Parameter('clock_jump_s', Parameter.Type.DOUBLE, 0.5),
-        Parameter('recovery_samples', Parameter.Type.INTEGER, 5)])
-    peer = Node('imu_gate_test_peer', namespace='/ultron/replay')
-    impl = MolaImuFreshnessGateNode(node)
-    imu_pub = peer.create_publisher(Imu, 'sensors/imu/data', 10)
-    raw_odom_pub = peer.create_publisher(Odometry, 'mola/odom_raw', 10)
+    node = Node(
+        "imu_gate_test",
+        namespace="/ultron/replay",
+        parameter_overrides=[
+            Parameter("use_sim_time", Parameter.Type.BOOL, False),
+            Parameter("max_age_s", Parameter.Type.DOUBLE, 0.1),
+            Parameter("max_sensor_skew_s", Parameter.Type.DOUBLE, 0.1),
+            Parameter("future_tolerance_s", Parameter.Type.DOUBLE, 0.05),
+            Parameter("clock_stall_s", Parameter.Type.DOUBLE, 0.5),
+            Parameter("clock_jump_s", Parameter.Type.DOUBLE, 0.5),
+            Parameter("recovery_samples", Parameter.Type.INTEGER, 5),
+        ],
+    )
+    peer = Node("imu_gate_test_peer", namespace="/ultron/replay")
+    impl = MolaImuFreshnessGateNode(node)  # noqa: F841
+    imu_pub = peer.create_publisher(Imu, "sensors/imu/data", 10)
+    raw_odom_pub = peer.create_publisher(Odometry, "mola/odom_raw", 10)
     gated, statuses = [], []
-    peer.create_subscription(Odometry, 'mola/odom_imu_guarded', gated.append, 10)
-    latched = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
-                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    peer.create_subscription(String, 'state/imu_freshness',
-                             lambda msg: statuses.append(json.loads(msg.data)), latched)
-    client = peer.create_client(Trigger, 'imu_gate/arm')
+    peer.create_subscription(Odometry, "mola/odom_imu_guarded", gated.append, 10)
+    latched = QoSProfile(
+        depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL
+    )
+    peer.create_subscription(
+        String, "state/imu_freshness", lambda msg: statuses.append(json.loads(msg.data)), latched
+    )
+    client = peer.create_client(Trigger, "imu_gate/arm")
     executor.add_node(node)
     executor.add_node(peer)
 
@@ -57,7 +66,7 @@ def test_imu_loss_stops_odometry_until_explicit_rearm():
 
     last_imu_ns = [0]
 
-    def publish_imu(frame_id='imu_link'):
+    def publish_imu(frame_id="imu_link"):
         msg = Imu()
         msg.header.frame_id = frame_id
         last_imu_ns[0] = max(now_ns(), last_imu_ns[0] + 1)
@@ -80,14 +89,14 @@ def test_imu_loss_stops_odometry_until_explicit_rearm():
         deadline = time.monotonic() + 3.0
         while not future.done() and time.monotonic() < deadline:
             executor.spin_once(timeout_sec=0.01)
-        assert future.done(), 'explicit arm service timed out'
+        assert future.done(), "explicit arm service timed out"
         return future.result()
 
     try:
         spin_for(0.1)
         assert gated == []
-        publish_imu('lidar_link')
-        assert statuses[-1]['reason'] == 'IMU_INVALID'
+        publish_imu("lidar_link")
+        assert statuses[-1]["reason"] == "IMU_INVALID"
         assert gated == []
         for _ in range(5):
             publish_imu()
@@ -96,7 +105,7 @@ def test_imu_loss_stops_odometry_until_explicit_rearm():
         publish_imu()
         publish_odom(now_ns() - 600_000_000)
         assert gated == []
-        assert statuses[-1]['reason'] == 'ODOMETRY_TIMESTAMP_OUT_OF_RANGE'
+        assert statuses[-1]["reason"] == "ODOMETRY_TIMESTAMP_OUT_OF_RANGE"
 
         for _ in range(5):
             publish_imu()
@@ -108,13 +117,13 @@ def test_imu_loss_stops_odometry_until_explicit_rearm():
         spin_for(0.2)
         publish_odom()
         assert len(gated) == 1
-        assert statuses[-1]['state'] == 'INHIBITED'
-        assert statuses[-1]['reason'] == 'IMU_MISSING_OR_STALE'
-        assert not arm().success, 'stale IMU must not re-arm'
+        assert statuses[-1]["state"] == "INHIBITED"
+        assert statuses[-1]["reason"] == "IMU_MISSING_OR_STALE"
+        assert not arm().success, "stale IMU must not re-arm"
 
         for _ in range(5):
             publish_imu()
-        assert statuses[-1]['state'] == 'INHIBITED' and statuses[-1]['ready_to_arm']
+        assert statuses[-1]["state"] == "INHIBITED" and statuses[-1]["ready_to_arm"]
         assert arm().success
         publish_imu()
         publish_odom(last_imu_ns[0] + 1_000_000)

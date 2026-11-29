@@ -9,16 +9,17 @@ background while the patrol goes on), and hands the answers to the survey when i
 The survey adds an object from the sweep only where the fast detector has nothing, and only when
 two sweep frames agree on it (see `Survey.apply_sweep`).
 """
-from concurrent.futures import ThreadPoolExecutor, wait
+
 import math
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from .types import Detection
 
-STEP = 1.5                   # metres moved ...
-TURN = math.radians(45)      # ... or radians turned since every kept frame: a new place to look from
-MAX_FRAMES = 40              # frames kept per patrol: memory and vision-model calls are bounded
-WORKERS = 2                  # vision-model calls in flight at once
-WAIT = 180.0                 # seconds the survey waits at its end for calls still running
+STEP = 1.5  # metres moved ...
+TURN = math.radians(45)  # ... or radians turned since every kept frame: a new place to look from
+MAX_FRAMES = 40  # frames kept per patrol: memory and vision-model calls are bounded
+WORKERS = 2  # vision-model calls in flight at once
+WAIT = 180.0  # seconds the survey waits at its end for calls still running
 
 
 def rectangle(detection):
@@ -26,24 +27,34 @@ def rectangle(detection):
     (Hall recording: a box placed this way lands on the object segmentation finds for 100% of the
     wall boxes and 88% of the ladders, median 1-2 cm from it.)"""
     x0, y0, x1, y1 = detection.box
-    return Detection(detection.kind, detection.box, detection.score, None, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
+    return Detection(
+        detection.kind, detection.box, detection.score, None, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+    )
 
 
 class Sweep:
     def __init__(self, detector, max_frames=MAX_FRAMES, step=STEP, turn=TURN, workers=WORKERS, wait=WAIT):
-        self.detector = detector     # anything with detect(frame): the vision model (`VlmDetector`)
+        self.detector = detector  # anything with detect(frame): the vision model (`VlmDetector`)
         self.max_frames, self.step, self.turn, self.wait = max_frames, step, turn, wait
-        self.taken = []              # [(frame, fast detector's detections in it, future answer)]
+        self.taken = []  # [(frame, fast detector's detections in it, future answer)]
         self._pool = ThreadPoolExecutor(workers, thread_name_prefix="sweep")
 
     def distinct(self, pose):
-        return all(math.dist(pose[:2], f.pose[:2]) >= self.step
-                   or abs(math.remainder(pose[2] - f.pose[2], math.tau)) >= self.turn for f, _, _ in self.taken)
+        return all(
+            math.dist(pose[:2], f.pose[:2]) >= self.step
+            or abs(math.remainder(pose[2] - f.pose[2], math.tau)) >= self.turn
+            for f, _, _ in self.taken
+        )
 
     def offer(self, frame, detections):
         """Keep `frame` (pose in this run's own frame) if it looks from somewhere new. Returns True if kept."""
-        if (len(self.taken) >= self.max_frames or frame.pose is None
-                or frame.depth is None and frame.points is None or not self.distinct(frame.pose)):
+        if (
+            len(self.taken) >= self.max_frames
+            or frame.pose is None
+            or frame.depth is None
+            and frame.points is None
+            or not self.distinct(frame.pose)
+        ):
             return False
         self.taken.append((frame, list(detections), self._pool.submit(self.detector.detect, frame)))
         return True

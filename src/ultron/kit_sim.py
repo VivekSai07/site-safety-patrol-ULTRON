@@ -6,16 +6,15 @@ DDS, Unitree SDKs, or the legacy ``mujoco_sim`` demo.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
-from pathlib import Path
 import queue
 import struct
 import threading
 import xml.etree.ElementTree as ET
-from typing import Any
 import zlib
-
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 STEP_METRES = 0.10
 TURN_RADIANS = math.radians(5.0)
@@ -86,7 +85,17 @@ def build_scene_xml(b2_model: str | Path) -> str:
     compiler.set("meshdir", (model_path.parent / "assets").as_posix())
     compiler.set("angle", "radian")
 
-    insert_before = ("visual", "asset", "worldbody", "contact", "equality", "tendon", "actuator", "sensor", "keyframe")
+    insert_before = (
+        "visual",
+        "asset",
+        "worldbody",
+        "contact",
+        "equality",
+        "tendon",
+        "actuator",
+        "sensor",
+        "keyframe",
+    )
     insert_at = next(
         (index for index, child in enumerate(root) if child.tag in insert_before),
         len(root),
@@ -109,8 +118,12 @@ def build_scene_xml(b2_model: str | Path) -> str:
         specular="0.05 0.05 0.05",
     )
     ET.SubElement(
-        visual, "global", azimuth="90", elevation="-18",
-        offwidth="1920", offheight="1080",
+        visual,
+        "global",
+        azimuth="90",
+        elevation="-18",
+        offwidth="1920",
+        offheight="1080",
     )
 
     asset = root.find("asset")
@@ -157,8 +170,12 @@ def build_scene_xml(b2_model: str | Path) -> str:
     base = worldbody.find(".//body[@name='base_link']")
     if base is not None:
         ET.SubElement(
-            base, "camera", name="ultron_inspection_camera", pos="0.48 0 0.20",
-            xyaxes="0 -1 0 -0.207912 0 0.978148", fovy="55",
+            base,
+            "camera",
+            name="ultron_inspection_camera",
+            pos="0.48 0 0.20",
+            xyaxes="0 -1 0 -0.207912 0 0.978148",
+            fovy="55",
         )
 
     def ladder(name: str, x: str, y_center: str, y_offset: str, color: str) -> None:
@@ -186,11 +203,15 @@ def build_scene_xml(b2_model: str | Path) -> str:
                 rgba=color,
             )
         if name == "alpha":
+
             def label(z: float, color: str, lines: tuple[str, ...]) -> None:
                 ET.SubElement(
-                    body, "geom", type="box",
+                    body,
+                    "geom",
+                    type="box",
                     pos=f"{float(x) - 0.04} {y_center} {z}",
-                    size="0.025 0.23 0.105", rgba=color,
+                    size="0.025 0.23 0.105",
+                    rgba=color,
                 )
                 pixel = 0.004
                 for line_number, text in enumerate(lines):
@@ -202,12 +223,16 @@ def build_scene_xml(b2_model: str | Path) -> str:
                                     y = float(y_center) + left - (column * 6 + dot) * pixel
                                     height = z + 0.070 - line_number * 0.055 - row * pixel
                                     ET.SubElement(
-                                        body, "geom", type="box",
+                                        body,
+                                        "geom",
+                                        type="box",
                                         pos=f"{float(x) - 0.066} {y:.5f} {height:.5f}",
                                         size="0.0008 0.002 0.002",
-                                        rgba="0.02 0.02 0.02 1", contype="0",
+                                        rgba="0.02 0.02 0.02 1",
+                                        contype="0",
                                         conaffinity="0",
                                     )
+
             label(1.58, "0.78 0.88 0.97 1", ("SYNTHETIC", "MAKER: ULTRON", "MFG: 2024-01"))
             label(1.31, "1 0.93 0.68 1", ("SYNTHETIC", "LAST CHECK: 2026-03", "NEXT CHECK: 2027-03"))
 
@@ -226,10 +251,7 @@ def encode_png(rgb: bytes, width: int, height: int) -> bytes:
         return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", crc)
 
     stride = width * 3
-    scanlines = b"".join(
-        b"\x00" + rgb[offset : offset + stride]
-        for offset in range(0, len(rgb), stride)
-    )
+    scanlines = b"".join(b"\x00" + rgb[offset : offset + stride] for offset in range(0, len(rgb), stride))
     header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -350,9 +372,7 @@ class KitSimulation:
             if a_is_robot == b_is_robot:
                 continue
             other_geom = contact.geom2 if a_is_robot else contact.geom1
-            other_name = self._mujoco.mj_id2name(
-                self.model, self._mujoco.mjtObj.mjOBJ_GEOM, other_geom
-            )
+            other_name = self._mujoco.mj_id2name(self.model, self._mujoco.mjtObj.mjOBJ_GEOM, other_geom)
             if other_name != "capture_floor":
                 return True
         return False
@@ -375,10 +395,7 @@ class KitSimulation:
 
         min_x, max_x, min_y, max_y = WORKSPACE_BOUNDS
         margin = 0.45
-        if not (
-            min_x + margin <= x <= max_x - margin
-            and min_y + margin <= y <= max_y - margin
-        ):
+        if not (min_x + margin <= x <= max_x - margin and min_y + margin <= y <= max_y - margin):
             self._last_collision = True
             return False
 
@@ -397,8 +414,7 @@ class KitSimulation:
     def camera_metadata(self) -> dict[str, Any]:
         metadata = {
             "type": (
-                "SIMULATED_B2_INSPECTION_CAMERA"
-                if self._view == "inspection" else "MUJOCO_TRACKING_OBSERVER"
+                "SIMULATED_B2_INSPECTION_CAMERA" if self._view == "inspection" else "MUJOCO_TRACKING_OBSERVER"
             ),
             "onboard_sensor": self._view == "inspection",
             "width": self._width,
@@ -429,10 +445,7 @@ class KitSimulation:
                         renderer = self._mujoco.Renderer(
                             self.model, height=self._height_pixels, width=self._width
                         )
-                    camera = (
-                        "ultron_inspection_camera"
-                        if self._view == "inspection" else self._camera
-                    )
+                    camera = "ultron_inspection_camera" if self._view == "inspection" else self._camera
                     renderer.update_scene(self.data, camera=camera)
                     result.append(renderer.render().tobytes(order="C"))
                 except Exception as exc:

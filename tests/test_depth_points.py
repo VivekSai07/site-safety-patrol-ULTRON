@@ -1,4 +1,5 @@
 """depth_points.object_points: the clean 3D points of one detected object from aligned depth."""
+
 import json
 import math
 import time
@@ -7,17 +8,31 @@ from pathlib import Path
 
 import numpy as np
 
-from ultron.pipeline.depth_points import (FLOOR_BAND, PLANE_RAY_WEIGHT, DepthPoints, camera_to_base, edge_pixels,
-                                          floor_height, floor_plane, load_camera_mount, object_points)
-from ultron.protocol.lidar import Calibration
 from tests.test_pipeline import CALIBRATION
 from tests.test_pipeline_hardening import HEIGHT, ladder_parts, outline, place, scene
+from ultron.pipeline.depth_points import (
+    FLOOR_BAND,
+    PLANE_RAY_WEIGHT,
+    DepthPoints,
+    camera_to_base,
+    edge_pixels,
+    floor_height,
+    floor_plane,
+    load_camera_mount,
+    object_points,
+)
+from ultron.protocol.lidar import Calibration
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def box_of(polygon):
-    return [min(p[0] for p in polygon), min(p[1] for p in polygon), max(p[0] for p in polygon), max(p[1] for p in polygon)]
+    return [
+        min(p[0] for p in polygon),
+        min(p[1] for p in polygon),
+        max(p[0] for p in polygon),
+        max(p[1] for p in polygon),
+    ]
 
 
 class InterfaceTest(unittest.TestCase):
@@ -40,7 +55,9 @@ class InterfaceTest(unittest.TestCase):
 
     def test_points_are_in_the_optical_frame_with_weights(self):
         depth = np.full((480, 640), 3.0, np.float32)
-        found = object_points(depth, [[600, 400], [700, 400], [700, 600], [600, 600]], CALIBRATION, floor=None)
+        found = object_points(
+            depth, [[600, 400], [700, 400], [700, 600], [600, 600]], CALIBRATION, floor=None
+        )
         self.assertEqual(found.points.dtype, np.float32)
         self.assertEqual(found.weights.shape, (len(found),))
         self.assertTrue(np.all((found.weights > 0) & (found.weights <= 1)))
@@ -60,10 +77,10 @@ class InterfaceTest(unittest.TestCase):
 
 class CleanPointsTest(unittest.TestCase):
     def test_background_between_rails_and_rungs_is_left_out(self):
-        depth = np.full((480, 640), 3.2, np.float32)       # wall 1.2 m behind, inside the ladder's extent
-        depth[60:420, 280:284] = 2.0                         # rails 4 px wide
+        depth = np.full((480, 640), 3.2, np.float32)  # wall 1.2 m behind, inside the ladder's extent
+        depth[60:420, 280:284] = 2.0  # rails 4 px wide
         depth[60:420, 356:360] = 2.0
-        depth[80:420:25, 280:360] = 2.0                      # 1-pixel rungs
+        depth[80:420:25, 280:360] = 2.0  # 1-pixel rungs
         polygon = [[430, 120], [570, 120], [570, 880], [430, 880]]
         found = object_points(depth, polygon, CALIBRATION, floor=None)
         self.assertAlmostEqual(found.range, 2.0, delta=0.02)
@@ -74,12 +91,14 @@ class CleanPointsTest(unittest.TestCase):
     def test_flying_pixels_between_object_and_background_go(self):
         depth = np.full((480, 640), 5.0, np.float32)
         depth[100:400, 250:300] = 2.0
-        depth[100:400, 300] = 3.5    # stereo mixes the edge: neither object nor wall
+        depth[100:400, 300] = 3.5  # stereo mixes the edge: neither object nor wall
         depth[100:400, 249] = 3.2
         flying, _ = edge_pixels(np.where(depth > 0, depth, np.nan))
         self.assertTrue(flying[150:350, 300].all() and flying[150:350, 249].all())
         self.assertFalse(flying[150:350, 252:298].any())
-        found = object_points(depth, [[370, 180], [490, 180], [490, 850], [370, 850]], CALIBRATION, floor=None)
+        found = object_points(
+            depth, [[370, 180], [490, 180], [490, 850], [370, 850]], CALIBRATION, floor=None
+        )
         self.assertLess(np.abs(found.points[:, 2] - 2.0).max(), 0.05)
 
     def test_the_floor_around_a_standing_ladders_feet_is_left_out(self):
@@ -95,14 +114,17 @@ class CleanPointsTest(unittest.TestCase):
 
     def test_a_smaller_object_in_front_does_not_take_the_range(self):
         depth = np.full((480, 640), 8.0, np.float32)
-        depth[50:430, 260:380] = 4.0                     # the object
-        depth[250:330, 300:330] = 2.0                    # something small in front, inside the outline
-        found = object_points(depth, [[400, 100], [600, 100], [600, 900], [400, 900]], CALIBRATION, floor=None)
+        depth[50:430, 260:380] = 4.0  # the object
+        depth[250:330, 300:330] = 2.0  # something small in front, inside the outline
+        found = object_points(
+            depth, [[400, 100], [600, 100], [600, 900], [400, 900]], CALIBRATION, floor=None
+        )
         self.assertAlmostEqual(found.range, 4.0, delta=0.05)
         self.assertGreater((np.abs(found.points[:, 2] - 4.0) < 0.05).mean(), 0.97)
 
     def test_the_depth_cameras_range_bias_is_corrected_when_the_calibration_has_one(self):
         import copy
+
         depth = np.full((480, 640), 5.0, np.float32)
         polygon = [[400, 300], [600, 300], [600, 700], [400, 700]]
         plain = object_points(depth, polygon, CALIBRATION, floor=None)
@@ -149,7 +171,9 @@ class MountTest(unittest.TestCase):
     def test_real_sources_get_the_robots_camera_config_unless_turned_off(self):
         import os
         from unittest import mock
+
         from ultron.pipeline.depth_points import robot_camera
+
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ULTRON_CAMERA_CONFIG", None)
             real = robot_camera(Calibration([500, 500, 320, 240], [640, 480]))
@@ -163,22 +187,30 @@ class MountTest(unittest.TestCase):
         import os
         import tempfile
         from unittest import mock
+
         from ultron.protocol import sim
+
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("ULTRON_CAMERA_CONFIG", None)
             (Path(folder) / "sensors").mkdir()
-            rig = {"camera_info": {"color": {"K": [500, 0, 320, 0, 500, 240, 0, 0, 1], "width": 640, "height": 480}}}
+            rig = {
+                "camera_info": {
+                    "color": {"K": [500, 0, 320, 0, 500, 240, 0, 0, 1], "width": 640, "height": 480}
+                }
+            }
             (Path(folder) / "sensors" / "rig.json").write_text(json.dumps(rig))
             camera = sim.calibration(folder)
             self.assertFalse(hasattr(camera, "range_bias") or hasattr(camera, "mount"))
 
-
     def test_lift_places_depth_points_through_the_mount(self):
         import copy
+
         from PIL import Image
+
         from ultron.pipeline.lift import lift
         from ultron.pipeline.types import Detection
         from ultron.protocol.frames import Frame
+
         depth = np.full((480, 640), 3.0, np.float32)
         seen = Frame(Image.new("RGB", (640, 480)), name="a", pose=(1.0, 2.0, 0.0), depth=depth)
         polygon = [[450, 300], [550, 300], [550, 700], [450, 700]]
@@ -186,13 +218,12 @@ class MountTest(unittest.TestCase):
         mounted = copy.copy(CALIBRATION)
         mount = np.eye(4)
         mount[:3, :3] = [[0, 0, 1], [-1, 0, 0], [0, -1, 0]]  # optical -> base, level
-        mount[:3, 3] = [0.5, 0.2, 0.75]                      # 0.5 m ahead of and 0.2 m left of the pose
+        mount[:3, 3] = [0.5, 0.2, 0.75]  # 0.5 m ahead of and 0.2 m left of the pose
         mounted.mount = mount
         placed = lift(seen, Detection("ladder", box_of(polygon), outline=polygon), mounted)
         self.assertAlmostEqual(placed.position[0] - level.position[0], 0.5, delta=0.01)
         self.assertAlmostEqual(placed.position[1] - level.position[1], 0.2, delta=0.01)
         self.assertAlmostEqual(level.position[0], 4.0, delta=0.05)
-
 
     def test_without_a_mount_the_camera_sits_level_at_the_base(self):
         base = camera_to_base(np.array([[0.5, -0.2, 3.0]]))
@@ -204,9 +235,10 @@ class MountTest(unittest.TestCase):
         self.assertEqual(mount.shape, (4, 4))
         np.testing.assert_allclose(mount[:3, :3] @ mount[:3, :3].T, np.eye(3), atol=1e-4)
         ahead = camera_to_base(np.array([[0.0, 0.0, 5.0]]), mount)[0]
-        self.assertGreater(ahead[0], 4.5)                      # optical axis looks forward
+        self.assertGreater(ahead[0], 4.5)  # optical axis looks forward
         self.assertLess(abs(ahead[1]), 0.3)
         from ultron.pipeline.depth_points import apply_camera_config
+
         configured = apply_camera_config(Calibration([500, 500, 320, 240], [640, 480]), path)
         self.assertGreater(configured.range_bias, 0.0)  # real D455 depth is corrected only through the config
         np.testing.assert_allclose(configured.mount, mount)

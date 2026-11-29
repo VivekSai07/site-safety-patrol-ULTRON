@@ -1,4 +1,5 @@
 """Pure numpy PointCloud -> planar scan projection (no ROS imports; unit-tested directly)."""
+
 import math
 from dataclasses import dataclass
 
@@ -24,9 +25,11 @@ def quaternion_matrix(translation, quaternion):
     """4x4 homogeneous transform from (x, y, z) and quaternion (x, y, z, w)."""
     x, y, z, w = quaternion
     m = np.eye(4)
-    m[:3, :3] = [[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
-                 [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
-                 [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]]
+    m[:3, :3] = [
+        [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+        [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+        [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)],
+    ]
     m[:3, 3] = translation
     return m
 

@@ -1,4 +1,5 @@
 """In-process publish/subscribe used to push live updates to browsers (Server-Sent Events)."""
+
 import asyncio
 import json
 
@@ -31,7 +32,7 @@ class Bus:
             self._deliver(kind, data)
 
     def _deliver(self, kind, data):
-        message = {'kind': kind, 'data': data}
+        message = {"kind": kind, "data": data}
         for queue in list(self.subscribers):
             try:
                 queue.put_nowait(message)
@@ -47,12 +48,12 @@ def sse_format(message):
 async def sse_stream(bus, is_disconnected, keepalive_s=15.0):
     queue = bus.subscribe()
     try:
-        yield ': connected\n\n'
+        yield ": connected\n\n"
         while not await is_disconnected():
             try:
                 message = await asyncio.wait_for(queue.get(), keepalive_s)
             except asyncio.TimeoutError:
-                yield ': keepalive\n\n'
+                yield ": keepalive\n\n"
                 continue
             yield sse_format(message)
     finally:

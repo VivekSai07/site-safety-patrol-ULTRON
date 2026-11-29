@@ -4,6 +4,7 @@ Reads only TF and odometry stamps (never ground truth). Each odometry stamp is l
 once the map transform for that time is available; stamps that never resolve are counted
 as unresolved, not interpolated. Output CSV: t, x, y, yaw in the map frame.
 """
+
 import argparse
 import math
 from pathlib import Path
@@ -15,22 +16,24 @@ def yaw_of(q):
 
 class SlamLogger:
     def __init__(self, out_csv, frames, odom_topic, max_wait=1.0):
+        from nav_msgs.msg import Odometry
         from rclpy.node import Node
         from rclpy.parameter import Parameter
         from rclpy.qos import QoSProfile, ReliabilityPolicy
-        from nav_msgs.msg import Odometry
         from tf2_ros import Buffer, TransformListener
-        self.node = Node('ultron_slam_logger', parameter_overrides=[Parameter('use_sim_time', value=True)])
+
+        self.node = Node("ultron_slam_logger", parameter_overrides=[Parameter("use_sim_time", value=True)])
         self.buffer = Buffer()
         self.listener = TransformListener(self.buffer, self.node)
         self.frames = frames
         self.pending = []
         self.max_wait = max_wait
         self.resolved = self.unresolved = 0
-        self.handle = Path(out_csv).open('w')
-        self.handle.write('t,x,y,yaw\n')
-        self.node.create_subscription(Odometry, odom_topic, self._on_odom,
-                                      QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE))
+        self.handle = Path(out_csv).open("w")
+        self.handle.write("t,x,y,yaw\n")
+        self.node.create_subscription(
+            Odometry, odom_topic, self._on_odom, QoSProfile(depth=100, reliability=ReliabilityPolicy.RELIABLE)
+        )
         self.node.create_timer(0.05, self._flush)
 
     def _on_odom(self, msg):
@@ -38,12 +41,15 @@ class SlamLogger:
 
     def _flush(self, final=False):
         from rclpy.time import Time
+
         keep = []
         newest = max((s.sec + s.nanosec * 1e-9 for s in self.pending), default=0.0)
         for stamp in self.pending:
             t = stamp.sec + stamp.nanosec * 1e-9
             try:
-                tf = self.buffer.lookup_transform(self.frames['map'], self.frames['base'], Time.from_msg(stamp))
+                tf = self.buffer.lookup_transform(
+                    self.frames["map"], self.frames["base"], Time.from_msg(stamp)
+                )
             except Exception:
                 if final or newest - t > self.max_wait:
                     self.unresolved += 1
@@ -51,7 +57,7 @@ class SlamLogger:
                     keep.append(stamp)
                 continue
             p, q = tf.transform.translation, tf.transform.rotation
-            self.handle.write(f'{t:.3f},{p.x:.5f},{p.y:.5f},{yaw_of(q):.6f}\n')
+            self.handle.write(f"{t:.3f},{p.x:.5f},{p.y:.5f},{yaw_of(q):.6f}\n")
             self.resolved += 1
         self.pending = keep
 
@@ -61,14 +67,17 @@ class SlamLogger:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Log SLAM map->base_link at odometry stamps')
-    parser.add_argument('out', type=Path)
+    parser = argparse.ArgumentParser(description="Log SLAM map->base_link at odometry stamps")
+    parser.add_argument("out", type=Path)
     args = parser.parse_args(argv)
     import signal
+
     import rclpy
     from rclpy.signals import SignalHandlerOptions
+
     from .config import load_sim_slam_config
     from .sim_bridge import check_isolation
+
     config = load_sim_slam_config()
     check_isolation(config)
     # Own SIGINT/SIGTERM handling: stop between callbacks instead of inside a take().
@@ -76,16 +85,16 @@ def main(argv=None):
     stopping = []
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.append(True))
-    logger = SlamLogger(args.out, config.frames, config.topics['odom'])
+    logger = SlamLogger(args.out, config.frames, config.topics["odom"])
     try:
         while not stopping:
             rclpy.spin_once(logger.node, timeout_sec=0.1)
     finally:
         logger.close()
-        print(f'slam_logger: resolved {logger.resolved}, unresolved {logger.unresolved}', flush=True)
+        print(f"slam_logger: resolved {logger.resolved}, unresolved {logger.unresolved}", flush=True)
         if rclpy.ok():
             rclpy.shutdown()
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

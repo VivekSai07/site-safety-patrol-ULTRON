@@ -13,11 +13,12 @@ Only reading: nothing here publishes a topic or sends a command to the robot.
 The ROS 2 and Unitree sources could not be run without the robot; check topic names
 and message types against `ros2 topic list -t` on the first hardware session.
 """
+
 import atexit
 import math
-from pathlib import Path
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -90,6 +91,7 @@ def folder(path, pace=0.0):
 def opencv(target):
     """Webcam index, stream URL, GStreamer pipeline or video file."""
     import cv2
+
     capture = cv2.VideoCapture(int(target) if str(target).isdigit() else target)
     if not capture.isOpened():
         raise ValueError(f"OpenCV cannot open {target}")
@@ -125,7 +127,7 @@ def image_from_ros(message):
     if channels is None:
         raise ValueError(f"Unsupported image encoding {message.encoding}")
     rows = np.frombuffer(bytes(message.data), np.uint8).reshape(message.height, message.step)
-    pixels = rows[:, :message.width * channels].reshape(message.height, message.width, channels)
+    pixels = rows[:, : message.width * channels].reshape(message.height, message.width, channels)
     if message.encoding.startswith("bgr"):
         pixels = pixels[:, :, [2, 1, 0]]
     return Image.fromarray(pixels[:, :, 0] if channels == 1 else pixels[:, :, :3]).convert("RGB")
@@ -159,8 +161,15 @@ def ros2(image_topic, pose=None, cloud=None):
     def on_image(message):
         count[0] += 1
         stamp = message.header.stamp.sec + message.header.stamp.nanosec * 1e-9
-        mailbox.put(Frame(image_from_ros(message), name=f"frame-{count[0]:06}", stamp=stamp or time.time(),
-                          pose=state["pose"], points=state["points"]))
+        mailbox.put(
+            Frame(
+                image_from_ros(message),
+                name=f"frame-{count[0]:06}",
+                stamp=stamp or time.time(),
+                pose=state["pose"],
+                points=state["points"],
+            )
+        )
 
     def on_pose(message):
         if hasattr(message, "imu_state"):  # unitree_go/SportModeState
@@ -171,6 +180,7 @@ def ros2(image_topic, pose=None, cloud=None):
 
     def on_cloud(message):
         from sensor_msgs_py import point_cloud2
+
         points = point_cloud2.read_points_numpy(message, ["x", "y", "z"], skip_nans=True)
         state["points"] = np.asarray(points, dtype=np.float32)
 
@@ -179,6 +189,7 @@ def ros2(image_topic, pose=None, cloud=None):
         node.create_subscription(topic_type(pose), pose, on_pose, qos_profile_sensor_data)
     if cloud:
         node.create_subscription(topic_type(cloud), cloud, on_cloud, qos_profile_sensor_data)
+
     def spin():
         try:
             executor.spin()
@@ -193,8 +204,8 @@ def ros2(image_topic, pose=None, cloud=None):
 
 def unitree(interface=None, rate=5.0):
     """B2 front camera JPEGs through Unitree's video service."""
-    from unitree_sdk2py.core.channel import ChannelFactoryInitialize
     from unitree_sdk2py.b2.front_video.front_video_client import FrontVideoClient
+    from unitree_sdk2py.core.channel import ChannelFactoryInitialize
 
     ChannelFactoryInitialize(0, interface) if interface else ChannelFactoryInitialize(0)
     client = FrontVideoClient()
@@ -244,20 +255,37 @@ def relay(port, host="0.0.0.0", log=print):
                     odometry = odometry or LidarOdometry()
                     lidar_pose = odometry.update(points)
                     from ..pipeline.discover import world_cloud
+
                     cloud = world_cloud(points, odometry.matrix)  # in the odometry frame, like the poses
                     continue
                 color = np.frombuffer(blobs["color"], np.uint8).reshape(header["color_shape"])
-                depth = np.frombuffer(blobs["depth"], np.uint16).reshape(header["depth_shape"]).astype(np.float32) / 1000
+                depth = (
+                    np.frombuffer(blobs["depth"], np.uint16).reshape(header["depth_shape"]).astype(np.float32)
+                    / 1000
+                )
                 size = (color.shape[1], color.shape[0])
-                registered = register_depth(depth, header["depth_k"], header["color_k"], size,
-                                            np.asarray(header["rotation"]).reshape(3, 3), np.asarray(header["translation"]))
+                registered = register_depth(
+                    depth,
+                    header["depth_k"],
+                    header["color_k"],
+                    size,
+                    np.asarray(header["rotation"]).reshape(3, 3),
+                    np.asarray(header["translation"]),
+                )
                 count += 1
                 pose = header["pose"] or lidar_pose  # a pose in the SLAM map beats local odometry
-                frame = Frame(Image.fromarray(color), name=f"live-{count:05}", stamp=header["stamp"],
-                              pose=tuple(pose) if pose else None, depth=registered,
-                              pose_frame="map" if header["pose"] else ("odometry" if pose else None),
-                              camera=robot_camera(Calibration(header["color_k"], size)))
-                if header["pose"] and header.get("odom"):  # map <- odom per frame: SLAM corrections re-place objects
+                frame = Frame(
+                    Image.fromarray(color),
+                    name=f"live-{count:05}",
+                    stamp=header["stamp"],
+                    pose=tuple(pose) if pose else None,
+                    depth=registered,
+                    pose_frame="map" if header["pose"] else ("odometry" if pose else None),
+                    camera=robot_camera(Calibration(header["color_k"], size)),
+                )
+                if header["pose"] and header.get(
+                    "odom"
+                ):  # map <- odom per frame: SLAM corrections re-place objects
                     frame.odom_pose = tuple(header["odom"])
                 if cloud is not None:  # each cloud goes with one frame: discovery accumulates them
                     frame.cloud, cloud = cloud, None
@@ -280,17 +308,25 @@ def open_source(spec, pace=0.0):
         return folder(rest, pace)
     if kind == "bag":
         from . import bag
+
         path, *options = rest.split(",")
         settings = dict(option.split("=", 1) for option in options)
-        return bag.frames(path, float(settings.get("rate", 2.0)), settings.get("pose", "lidar"),
-                          lidar=settings.get("lidar") == "1")
+        return bag.frames(
+            path,
+            float(settings.get("rate", 2.0)),
+            settings.get("pose", "lidar"),
+            lidar=settings.get("lidar") == "1",
+        )
     if kind == "sim":
         from . import sim
+
         path, *options = rest.split(",")
         settings = dict(option.split("=", 1) for option in options)
         error = tuple(float(v) for v in settings["error"].split("/")) if "error" in settings else None
         depth = {"noisy": "depth_noisy"}.get(settings.get("depth"), "depth")
-        return sim.frames(path, float(settings.get("rate", 2.0)), error, depth, lidar=settings.get("lidar") == "1")
+        return sim.frames(
+            path, float(settings.get("rate", 2.0)), error, depth, lidar=settings.get("lidar") == "1"
+        )
     if kind == "relay":
         return relay(rest or 5600)
     if kind == "cv":

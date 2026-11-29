@@ -30,6 +30,7 @@ Flags used are the ones `ros2 bag record` has in both Humble and Jazzy. The stor
 left to the distro's default (Humble: sqlite3, Jazzy: mcap) unless `storage` is given; both are
 read by `ultron.protocol.bag` through `rosbags`.
 """
+
 import argparse
 import ctypes
 import datetime as _dt
@@ -55,11 +56,29 @@ CLOUD = "/scan_cloud"
 # Small topics that make a recording usable later: frames, IMU, robot state, localisation and
 # navigation output when those run. Topics that never appear are simply not recorded.
 CONTEXT = [
-    "/tf", "/tf_static", "/imu/data", "/status", "/rosout",
-    "/ultron/real/odom", "/ultron/real/scan", "/ultron/real/localization_state", "/scan",
-    "/odom", "/map", "/map_metadata", "/amcl_pose", "/pose", "/localization_pose",
-    "/goal_pose", "/plan", "/cmd_vel", "/joint_states",
-    "/sportmodestate", "/lf/sportmodestate", "/lowstate", "/lf/lowstate",
+    "/tf",
+    "/tf_static",
+    "/imu/data",
+    "/status",
+    "/rosout",
+    "/ultron/real/odom",
+    "/ultron/real/scan",
+    "/ultron/real/localization_state",
+    "/scan",
+    "/odom",
+    "/map",
+    "/map_metadata",
+    "/amcl_pose",
+    "/pose",
+    "/localization_pose",
+    "/goal_pose",
+    "/plan",
+    "/cmd_vel",
+    "/joint_states",
+    "/sportmodestate",
+    "/lf/sportmodestate",
+    "/lowstate",
+    "/lf/lowstate",
 ]
 HEAVY = [COLOR, DEPTH, CLOUD, "/rslidar_points", "/rslidar_packets"]  # best-effort only if asked
 
@@ -83,8 +102,9 @@ def default_command_prefix():
     return prefix
 
 
-def build_command(bag_dir, profile="pipeline", topics=(), storage=None, max_bag_gb=4.0,
-                  qos_path=None, prefix=()):
+def build_command(
+    bag_dir, profile="pipeline", topics=(), storage=None, max_bag_gb=4.0, qos_path=None, prefix=()
+):
     """Argument list for `ros2 bag record`. Topics are positional: accepted by Humble and Jazzy."""
     if profile not in PROFILES:
         raise ValueError(f"unknown profile {profile!r}; choose from {', '.join(PROFILES)}")
@@ -105,8 +125,11 @@ def build_command(bag_dir, profile="pipeline", topics=(), storage=None, max_bag_
 
 def qos_overrides(topics=HEAVY):
     """YAML text: best-effort, volatile, keep-last subscriptions for the raw sensor topics."""
-    return "".join(f"{topic}:\n  history: keep_last\n  depth: 10\n  reliability: best_effort\n"
-                   f"  durability: volatile\n" for topic in topics)
+    return "".join(
+        f"{topic}:\n  history: keep_last\n  depth: 10\n  reliability: best_effort\n"
+        f"  durability: volatile\n"
+        for topic in topics
+    )
 
 
 def _child_setup():
@@ -125,8 +148,16 @@ def _child_setup():
 
 def _git_commit():
     try:
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parent,
-                              capture_output=True, text=True, timeout=2).stdout.strip() or None
+        return (
+            subprocess.run(
+                ["git", "rev-parse", "HEAD"],
+                cwd=Path(__file__).resolve().parent,
+                capture_output=True,
+                text=True,
+                timeout=2,
+            ).stdout.strip()
+            or None
+        )
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -138,8 +169,19 @@ def _size(path):
 class BagRecorder:
     """One `ros2 bag record` child per session. `start()` and `stop()` never raise."""
 
-    def __init__(self, root, profile="pipeline", topics=(), storage=None, max_bag_gb=4.0,
-                 min_free_gb=10.0, check_every=5.0, best_effort=False, prefix=None, note=None):
+    def __init__(
+        self,
+        root,
+        profile="pipeline",
+        topics=(),
+        storage=None,
+        max_bag_gb=4.0,
+        min_free_gb=10.0,
+        check_every=5.0,
+        best_effort=False,
+        prefix=None,
+        note=None,
+    ):
         self.root, self.profile, self.topics, self.storage = Path(root), profile, list(topics), storage
         self.max_bag_gb, self.min_free_gb, self.check_every = max_bag_gb, min_free_gb, check_every
         self.best_effort, self.note = best_effort, note
@@ -171,7 +213,9 @@ class BagRecorder:
         self.root.mkdir(parents=True, exist_ok=True)
         free = self.free_gb()
         if free < self.min_free_gb:
-            log.warning("recording not started: %.1f GB free in %s, need %.1f", free, self.root, self.min_free_gb)
+            log.warning(
+                "recording not started: %.1f GB free in %s, need %.1f", free, self.root, self.min_free_gb
+            )
             return None
         stamp = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         session = self.root / stamp
@@ -183,18 +227,31 @@ class BagRecorder:
         if self.best_effort and self.profile != "light":
             qos_path = session / "qos.yaml"
             qos_path.write_text(qos_overrides())
-        command = build_command(session / "bag", self.profile, self.topics, self.storage,
-                                self.max_bag_gb, qos_path, self.prefix)
+        command = build_command(
+            session / "bag", self.profile, self.topics, self.storage, self.max_bag_gb, qos_path, self.prefix
+        )
         self._log_file = open(session / "recorder.log", "ab")
-        self.process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=self._log_file,
-                                        stderr=subprocess.STDOUT, start_new_session=True,
-                                        preexec_fn=_child_setup)
+        self.process = subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=self._log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            preexec_fn=_child_setup,
+        )
         self.session = session
-        self.info = {"schema": "ultron.recording/v1", "host": socket.gethostname(),
-                     "started": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-                     "profile": self.profile, "command": command, "git_commit": _git_commit(),
-                     "free_gb_at_start": round(free, 1), "min_free_gb": self.min_free_gb,
-                     "note": self.note, "pid": self.process.pid}
+        self.info = {
+            "schema": "ultron.recording/v1",
+            "host": socket.gethostname(),
+            "started": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "profile": self.profile,
+            "command": command,
+            "git_commit": _git_commit(),
+            "free_gb_at_start": round(free, 1),
+            "min_free_gb": self.min_free_gb,
+            "note": self.note,
+            "pid": self.process.pid,
+        }
         self._write_info()
         self._stopped.clear()
         self._watcher = threading.Thread(target=self._watch, name="bag-watch", daemon=True)
@@ -214,7 +271,9 @@ class BagRecorder:
                 return
             code = self.process.poll()
             if code is not None:
-                log.warning("recorder exited by itself (code %s); see %s", code, self.session / "recorder.log")
+                log.warning(
+                    "recorder exited by itself (code %s); see %s", code, self.session / "recorder.log"
+                )
                 self._finish(code, "recorder exited")
                 return
             try:
@@ -257,39 +316,73 @@ class BagRecorder:
         if self.info is None or "stopped" in self.info:
             return
         bag = self.session / "bag"
-        self.info.update({"stopped": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
-                          "stop_reason": reason, "exit_code": code, "bag_bytes": _size(bag),
-                          "metadata_written": (bag / "metadata.yaml").exists()})
+        self.info.update(
+            {
+                "stopped": _dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+                "stop_reason": reason,
+                "exit_code": code,
+                "bag_bytes": _size(bag),
+                "metadata_written": (bag / "metadata.yaml").exists(),
+            }
+        )
         self._write_info()
         if self._log_file:
             self._log_file.close()
-        log.info("recording closed: %s, %.2f GB, metadata %s", bag, self.info["bag_bytes"] / 1e9,
-                 "written" if self.info["metadata_written"] else "MISSING")
+        log.info(
+            "recording closed: %s, %.2f GB, metadata %s",
+            bag,
+            self.info["bag_bytes"] / 1e9,
+            "written" if self.info["metadata_written"] else "MISSING",
+        )
 
 
 def add_arguments(parser, prefix=""):
     """Recorder options, shared by this module's CLI and `scripts/ros_relay.py --record`."""
     p = f"--{prefix}" if prefix else "--"
-    parser.add_argument(f"{p}profile", default="pipeline", choices=sorted(PROFILES),
-                        help="pipeline: camera, depth, lidar, TF, IMU, pose (~115 MB/s); light: no raw "
-                             "images; all: every topic")
+    parser.add_argument(
+        f"{p}profile",
+        default="pipeline",
+        choices=sorted(PROFILES),
+        help="pipeline: camera, depth, lidar, TF, IMU, pose (~115 MB/s); light: no raw "
+        "images; all: every topic",
+    )
     parser.add_argument(f"{p}topics", nargs="*", default=[], help="extra topics to record")
-    parser.add_argument(f"{p}storage", default=None, choices=["sqlite3", "mcap"],
-                        help="bag format (default: the distro's own)")
-    parser.add_argument(f"{p}max-bag-gb", type=float, default=4.0, help="split the bag into files of this size")
-    parser.add_argument(f"{p}min-free-gb", type=float, default=10.0,
-                        help="do not start below, and stop recording at, this much free disk")
-    parser.add_argument(f"{p}best-effort", action="store_true",
-                        help="subscribe to images and clouds best-effort (loses frames; only if the "
-                             "drivers stall behind the recorder)")
+    parser.add_argument(
+        f"{p}storage",
+        default=None,
+        choices=["sqlite3", "mcap"],
+        help="bag format (default: the distro's own)",
+    )
+    parser.add_argument(
+        f"{p}max-bag-gb", type=float, default=4.0, help="split the bag into files of this size"
+    )
+    parser.add_argument(
+        f"{p}min-free-gb",
+        type=float,
+        default=10.0,
+        help="do not start below, and stop recording at, this much free disk",
+    )
+    parser.add_argument(
+        f"{p}best-effort",
+        action="store_true",
+        help="subscribe to images and clouds best-effort (loses frames; only if the "
+        "drivers stall behind the recorder)",
+    )
     parser.add_argument(f"{p}note", default=None, help="free text stored in recording.json")
 
 
 def recorder_from_args(root, args, prefix=""):
     get = lambda name: getattr(args, (prefix + name).replace("-", "_"))
-    return BagRecorder(root, profile=get("profile"), topics=get("topics"), storage=get("storage"),
-                       max_bag_gb=get("max-bag-gb"), min_free_gb=get("min-free-gb"),
-                       best_effort=get("best-effort"), note=get("note"))
+    return BagRecorder(
+        root,
+        profile=get("profile"),
+        topics=get("topics"),
+        storage=get("storage"),
+        max_bag_gb=get("max-bag-gb"),
+        min_free_gb=get("min-free-gb"),
+        best_effort=get("best-effort"),
+        note=get("note"),
+    )
 
 
 def main(argv=None):

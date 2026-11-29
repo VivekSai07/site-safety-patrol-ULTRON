@@ -15,44 +15,44 @@ texture the background has (main4 keyframes: 0.52-0.61 sharp at every range, 0.3
 blur; the plain variance ranged 84-418 between sharp frames and dropped a sharp 0.46 m close-up). A
 frame well below the object's best focus (motion blur) is dropped, as is one too dark or burnt out.
 """
-from dataclasses import dataclass, field
+
 import math
+from dataclasses import dataclass, field
 
 import numpy as np
-from PIL import Image
 
 from ..protocol.crops import Crop
 from . import parts as P
 from .types import SIDE_STEP
 
-BLUR_SHARE = 0.78        # focus below this share of the object's best frame: motion blur, dropped
-MIN_FOCUS = 0.3          # ... and below this absolute floor
-MIN_SHARPNESS = 2.0      # Laplacian variance below this: a featureless region, nothing to judge
+BLUR_SHARE = 0.78  # focus below this share of the object's best frame: motion blur, dropped
+MIN_FOCUS = 0.3  # ... and below this absolute floor
+MIN_SHARPNESS = 2.0  # Laplacian variance below this: a featureless region, nothing to judge
 DARK, BRIGHT = 25.0, 235.0  # mean grey inside the box outside this: not usable
-CLIPPED = 0.4            # share of saturated (or black) pixels inside the box above this: not usable
-MIN_CROP_PX = 48         # a part band shorter than this in a frame is not cut
-PER_PART = 2             # crops per part, from different sides where possible
-MAX_PHOTOS = 6           # source frames a reading may use (the sheet keeps them as its photos)
+CLIPPED = 0.4  # share of saturated (or black) pixels inside the box above this: not usable
+MIN_CROP_PX = 48  # a part band shorter than this in a frame is not cut
+PER_PART = 2  # crops per part, from different sides where possible
+MAX_PHOTOS = 6  # source frames a reading may use (the sheet keeps them as its photos)
 
 
 @dataclass
 class Quality:
-    sharpness: float         # variance of the Laplacian (kept for the record)
+    sharpness: float  # variance of the Laplacian (kept for the record)
     brightness: float
     clipped: float
     usable: bool
     reason: str = ""
-    focus: float = 0.0       # fine over half-resolution edge energy: low means smeared
+    focus: float = 0.0  # fine over half-resolution edge energy: low means smeared
 
 
 @dataclass
 class Plan:
-    photos: list = field(default_factory=list)     # Keyframe per photo index
-    frames: list = field(default_factory=list)     # Frame per photo index
+    photos: list = field(default_factory=list)  # Keyframe per photo index
+    frames: list = field(default_factory=list)  # Frame per photo index
     crops: list = field(default_factory=list)
-    overview: int = None                           # photo index of the context overview
-    dropped: dict = field(default_factory=dict)    # keyframe id -> why it was not used
-    quality: dict = field(default_factory=dict)    # keyframe id -> Quality
+    overview: int = None  # photo index of the context overview
+    dropped: dict = field(default_factory=dict)  # keyframe id -> why it was not used
+    quality: dict = field(default_factory=dict)  # keyframe id -> Quality
 
 
 def _grey(image):
@@ -69,7 +69,7 @@ def focus(grey):
     h, w = grey.shape
     if h < 8 or w < 8:
         return 0.0
-    half = grey[:h // 2 * 2, :w // 2 * 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    half = grey[: h // 2 * 2, : w // 2 * 2].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
     coarse = float(np.abs(_laplacian(half)).mean())
     return float(np.abs(_laplacian(grey)).mean()) / coarse if coarse > 1e-6 else 0.0
 
@@ -83,10 +83,19 @@ def laplacian_variance(grey):
 
 def pixel_box(box, size, pad=0.0):
     width, height = size
-    x0, y0, x1, y1 = box[0] * width / 1000, box[1] * height / 1000, box[2] * width / 1000, box[3] * height / 1000
+    x0, y0, x1, y1 = (
+        box[0] * width / 1000,
+        box[1] * height / 1000,
+        box[2] * width / 1000,
+        box[3] * height / 1000,
+    )
     dx, dy = (x1 - x0) * pad, (y1 - y0) * pad
-    return (max(0, int(x0 - dx)), max(0, int(y0 - dy)), min(width, int(math.ceil(x1 + dx))),
-            min(height, int(math.ceil(y1 + dy))))
+    return (
+        max(0, int(x0 - dx)),
+        max(0, int(y0 - dy)),
+        min(width, int(math.ceil(x1 + dx))),
+        min(height, int(math.ceil(y1 + dy))),
+    )
 
 
 def frame_quality(image, box):
@@ -110,7 +119,14 @@ def frame_quality(image, box):
         reason = "featureless"
     elif sharpness_ratio < MIN_FOCUS:
         reason = "blurred"
-    return Quality(round(sharp, 1), round(brightness, 1), round(clipped, 3), not reason, reason, round(sharpness_ratio, 3))
+    return Quality(
+        round(sharp, 1),
+        round(brightness, 1),
+        round(clipped, 3),
+        not reason,
+        reason,
+        round(sharpness_ratio, 3),
+    )
 
 
 def drop_blurred(qualities):
@@ -119,8 +135,11 @@ def drop_blurred(qualities):
     if not usable:
         return {}
     best = max(q.focus for q in usable.values())
-    return {k: f"motion blur (focus {q.focus:.2f} of best {best:.2f})" for k, q in usable.items()
-            if q.focus < BLUR_SHARE * best}
+    return {
+        k: f"motion blur (focus {q.focus:.2f} of best {best:.2f})"
+        for k, q in usable.items()
+        if q.focus < BLUR_SHARE * best
+    }
 
 
 def angle_factor(side, faces):
@@ -157,14 +176,20 @@ def tiles(pixels, max_tiles=3, overlap=0.15):
     if n == 1:
         return [pixels]
     step = w / (n - overlap * (n - 1))
-    return [(int(x0 + i * step * (1 - overlap)), y0, int(min(x1, x0 + i * step * (1 - overlap) + step)), y1)
-            for i in range(n)]
+    return [
+        (int(x0 + i * step * (1 - overlap)), y0, int(min(x1, x0 + i * step * (1 - overlap) + step)), y1)
+        for i in range(n)
+    ]
 
 
 def thousandths(pixels, size):
     width, height = size
-    return [round(pixels[0] * 1000 / width), round(pixels[1] * 1000 / height),
-            round(pixels[2] * 1000 / width), round(pixels[3] * 1000 / height)]
+    return [
+        round(pixels[0] * 1000 / width),
+        round(pixels[1] * 1000 / height),
+        round(pixels[2] * 1000 / width),
+        round(pixels[3] * 1000 / height),
+    ]
 
 
 def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_PHOTOS, per_part=PER_PART):
@@ -217,8 +242,11 @@ def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_P
             pixels = part_box(part, camera, k.distance, k.box, frame.image.size)
             if pixels is None:
                 continue
-            detail = camera.detail((part.low + part.high) / 2, k.distance) if not part.lying else \
-                camera.detail(0.05, k.distance)
+            detail = (
+                camera.detail((part.low + part.high) / 2, k.distance)
+                if not part.lying
+                else camera.detail(0.05, k.distance)
+            )
             pieces = tiles(pixels) if part.lying else [pixels]
             for index, piece in enumerate(pieces):
                 name = part.name if len(pieces) == 1 else f"{part.name}-{index + 1}"
@@ -228,7 +256,9 @@ def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_P
         mine = sorted((c for c in candidates if c[0] == part.name), key=lambda c: -c[1])
         sides, taken = set(), []
         for c in mine:  # best first, a new side preferred while there are sides left
-            if c[2].side in sides and any(o[2].side not in sides | {c[2].side} for o in mine if o not in taken):
+            if c[2].side in sides and any(
+                o[2].side not in sides | {c[2].side} for o in mine if o not in taken
+            ):
                 continue
             taken.append(c)
             sides.add(c[2].side)
@@ -249,8 +279,17 @@ def plan(site_object, keyframes, load, camera=None, lying=None, max_photos=MAX_P
         index = chosen.index(k)
         image = images[k.id].image
         rows = next(p.criteria for p in P.parts_for(site_object, lying) if p.name == name)
-        result.crops.append(Crop(index, label, thousandths(piece, image.size), image.crop(piece), round(detail),
-                                 round(k.distance, 2), k.side, round(score, 1), rows=rows))
+        result.crops.append(
+            Crop(
+                index,
+                label,
+                thousandths(piece, image.size),
+                image.crop(piece),
+                round(detail),
+                round(k.distance, 2),
+                k.side,
+                round(score, 1),
+                rows=rows,
+            )
+        )
     return result
-
-

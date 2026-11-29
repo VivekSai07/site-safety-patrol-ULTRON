@@ -4,6 +4,7 @@ Scenes are rendered: a camera 0.8 m above a floor, boxes standing or lying on it
 as the D457's (6 mm at 2 m, 97 mm at 8 m: sigma = 0.0015 z^2). No real recording of a lying ladder
 exists yet.
 """
+
 import math
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ try:
 except ImportError:
     raise unittest.SkipTest("Pillow and numpy are required for the pipeline package")
 
-from ultron.pipeline.catalog import KINDS
+from tests.test_pipeline import CALIBRATION
 from ultron.pipeline.keyframes import KeyframeStore
 from ultron.pipeline.lift import CELL, doubt, lift, lying
 from ultron.pipeline.objects import ObjectMap, footprint
@@ -23,7 +24,6 @@ from ultron.pipeline.survey import Survey
 from ultron.pipeline.types import Detection
 from ultron.protocol.frames import Frame
 from ultron.protocol.store import Store
-from tests.test_pipeline import CALIBRATION
 
 HEIGHT = 0.8  # camera above the floor
 
@@ -35,18 +35,24 @@ def ladder_parts(length=3.0, width=0.45, thick=0.07, standing=False):
         rails = [(0.0, s * (width / 2 - 0.03), 0.06, 0.06, 0.0, length) for s in (-1, 1)]
         return rails + [(0.0, 0.0, 0.03, width, h, h + 0.03) for h in np.arange(0.28, length, 0.28)]
     rails = [(0.0, s * (width / 2 - 0.03), length, 0.06, 0.0, thick) for s in (-1, 1)]
-    return rails + [(a, 0.0, 0.03, width, 0.01, thick - 0.01) for a in np.arange(-length / 2 + 0.14, length / 2, 0.28)]
+    return rails + [
+        (a, 0.0, 0.03, width, 0.01, thick - 0.01) for a in np.arange(-length / 2 + 0.14, length / 2, 0.28)
+    ]
 
 
 def place(parts, x, y, yaw):
     """Boxes (centre x, centre y, length, width, yaw, bottom, top) in the robot's frame."""
     c, s = math.cos(yaw), math.sin(yaw)
-    return [(x + c * a - s * b, y + s * a + c * b, length, width, yaw, bottom, top)
-            for a, b, length, width, bottom, top in parts]
+    return [
+        (x + c * a - s * b, y + s * a + c * b, length, width, yaw, bottom, top)
+        for a, b, length, width, bottom, top in parts
+    ]
 
 
-SIM_NOISE = 0.0015   # sigma = SIM_NOISE * z^2: the D457 as fitted by the simulator
-FLOOR_NOISE = 0.0065  # as wide as the hall recording's floor about its plane (sd 0.9 cm at 1.5 m, 2.6 cm at 5 m)
+SIM_NOISE = 0.0015  # sigma = SIM_NOISE * z^2: the D457 as fitted by the simulator
+FLOOR_NOISE = (
+    0.0065  # as wide as the hall recording's floor about its plane (sd 0.9 cm at 1.5 m, 2.6 cm at 5 m)
+)
 
 
 def scene(boxes, wall=12.0, noise=SIM_NOISE, seed=0):
@@ -63,8 +69,11 @@ def scene(boxes, wall=12.0, noise=SIM_NOISE, seed=0):
         ox, oy = c * -cx + s * -cy, -s * -cx + c * -cy  # origin in the box frame
         dx, dy = c + s * -right, -s + c * -right
         near, far = np.full(depth.shape, -np.inf), np.full(depth.shape, np.inf)
-        for o, d, low, high in ((ox, dx, -length / 2, length / 2), (oy, dy, -width / 2, width / 2),
-                                (HEIGHT, -down, bottom, top)):
+        for o, d, low, high in (
+            (ox, dx, -length / 2, length / 2),
+            (oy, dy, -width / 2, width / 2),
+            (HEIGHT, -down, bottom, top),
+        ):
             with np.errstate(divide="ignore", invalid="ignore"):
                 t1, t2 = (low - o) / d, (high - o) / d
             inside = (o >= low) & (o <= high)
@@ -94,8 +103,10 @@ def outline(boxes):
                         v = CALIBRATION.cy + CALIBRATION.fy * (HEIGHT - z) / x
                         points.append((min(max(u, 0), 639) * 1000 / 640, min(max(v, 0), 479) * 1000 / 480))
     points = sorted(set(points))
+
     def cross(o, a, b):
         return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
     hull = []
     for sequence in (points, points[::-1]):
         part = []
@@ -117,12 +128,21 @@ def ladder_cells(x, y, yaw, length=3.0, width=0.45):
 
 def in_view(x, y):
     """Whether the floor at (x, y) in the robot's frame is in the image."""
-    return x > 0.1 and 0 <= CALIBRATION.cx - CALIBRATION.fx * y / x < 640 and CALIBRATION.cy + CALIBRATION.fy * HEIGHT / x < 480
+    return (
+        x > 0.1
+        and 0 <= CALIBRATION.cx - CALIBRATION.fx * y / x < 640
+        and CALIBRATION.cy + CALIBRATION.fy * HEIGHT / x < 480
+    )
 
 
 def seen(name, boxes, pose=(0.0, 0.0, 0.0), seed=0, stamp=0.0, noise=SIM_NOISE):
-    frame = Frame(Image.new("RGB", (640, 480)), name=name, stamp=stamp, pose=pose,
-                  depth=scene(boxes, noise=noise, seed=seed))
+    frame = Frame(
+        Image.new("RGB", (640, 480)),
+        name=name,
+        stamp=stamp,
+        pose=pose,
+        depth=scene(boxes, noise=noise, seed=seed),
+    )
     frame.outlines = [outline(boxes)]
     return frame
 
@@ -147,11 +167,18 @@ class LyingLadderTest(unittest.TestCase):
         # or past it by no more than the floor a mask takes in beyond its top edge (at most the
         # ladder's 7 cm thickness times range over camera height: 0.5 m at 6 m), plus two cells.
         visible = {(i, j) for i, j in truth if in_view((i + 0.5) * CELL, (j + 0.5) * CELL)}
-        self.assertGreater(len(visible & {(i + di, j + dj) for i, j in found for di in (-1, 0, 1) for dj in (-1, 0, 1)})
-                           / len(visible), 0.9, (x, y, yaw))
+        self.assertGreater(
+            len(visible & {(i + di, j + dj) for i, j in found for di in (-1, 0, 1) for dj in (-1, 0, 1)})
+            / len(visible),
+            0.9,
+            (x, y, yaw),
+        )
         stray = [c for c in found if c not in near]
-        far_stray = [c for c in stray if min(math.dist(c, t) for t in truth)
-                     > 2 + 0.07 * math.hypot(*c) * CELL / HEIGHT / CELL]
+        far_stray = [
+            c
+            for c in stray
+            if min(math.dist(c, t) for t in truth) > 2 + 0.07 * math.hypot(*c) * CELL / HEIGHT / CELL
+        ]
         self.assertFalse(far_stray, (x, y, yaw))
         # Beyond about 5 m the floor's noise hides which pixels are raised, and that overshoot is a
         # third of a narrow ladder's cells.
@@ -200,7 +227,9 @@ class LyingLadderTest(unittest.TestCase):
         self.assertFalse(lift(frame, detection(boxes), CALIBRATION).lying)
 
 
-def window_wall(boxes, wall=3.0, sill=0.9, top=2.4, beyond=12.0, columns=(120, 520), door=None, seed=0, holes=False):
+def window_wall(
+    boxes, wall=3.0, sill=0.9, top=2.4, beyond=12.0, columns=(120, 520), door=None, seed=0, holes=False
+):
     """`scene` with a wall `wall` metres ahead holding a window from `sill` to `top` metres high
     over image `columns` (glass: the depth camera reads the room `beyond` it), or with a door
     opening (floor to `top`) over `door` columns. `boxes` behind the wall show only through it."""
@@ -215,7 +244,9 @@ def window_wall(boxes, wall=3.0, sill=0.9, top=2.4, beyond=12.0, columns=(120, 5
         hole |= (u >= columns[0]) & (u < columns[1]) & (up >= sill) & (up <= top)
     if door:
         hole |= (u >= door[0]) & (u < door[1]) & (up <= top)
-    through = hole & (scene(front, wall=wall, noise=0) >= scene([], wall=wall, noise=0) - 1e-3)  # the wall shows there
+    through = hole & (
+        scene(front, wall=wall, noise=0) >= scene([], wall=wall, noise=0) - 1e-3
+    )  # the wall shows there
     depth[through] = 0.0 if holes else far[through]  # holes: glass the depth camera gets nothing from
     return depth
 
@@ -228,6 +259,7 @@ def visible_outline(boxes, depth, near, far):
     """Outline of what of `boxes` is visible in `depth` (pixels in [near, far]) inside their hull."""
     o = outline(boxes)
     from ultron.pipeline.lift import _mask
+
     mask = _mask(depth.shape, o) & (depth >= near) & (depth <= far)
     rows, columns = np.nonzero(mask)
     x0, x1 = columns.min() * 1000 / 640, (columns.max() + 1) * 1000 / 640
@@ -236,7 +268,12 @@ def visible_outline(boxes, depth, near, far):
 
 
 def outlined(points, kind="ladder"):
-    box = [min(p[0] for p in points), min(p[1] for p in points), max(p[0] for p in points), max(p[1] for p in points)]
+    box = [
+        min(p[0] for p in points),
+        min(p[1] for p in points),
+        max(p[0] for p in points),
+        max(p[1] for p in points),
+    ]
     return Detection(kind, box, 0.9, None, points)
 
 
@@ -270,7 +307,9 @@ class GlassTest(unittest.TestCase):
         """The fence decides whether the next room counts; the floor runs on below it."""
         ladder = place(ladder_parts(1.8, standing=True), 6.0, 0.0, 0.0)
         depth = window_wall(ladder, columns=None, door=(250, 390))
-        self.assertIsNone(doubt(framed(depth), outlined(visible_outline(ladder, depth, 5.5, 6.5)), CALIBRATION))
+        self.assertIsNone(
+            doubt(framed(depth), outlined(visible_outline(ladder, depth, 5.5, 6.5)), CALIBRATION)
+        )
 
     def test_wall_mounted_equipment_and_a_lying_ladder_are_not_doubted(self):
         box = [(2.98, 0.0, 0.04, 0.25, 0.0, 1.2, 1.55)]  # an alarm box on a plain wall 3 m ahead
@@ -285,6 +324,7 @@ class GlassTest(unittest.TestCase):
         depth = window_wall(ladder)
         detection = outlined(visible_outline(ladder, depth, 5.5, 6.5))
         from ultron.pipeline.lift import _mask
+
         holes = depth.copy()
         holes[_mask(depth.shape, detection.outline)] = 0.0
         self.assertEqual(doubt(framed(holes), detection, CALIBRATION), "no depth")
@@ -308,8 +348,11 @@ def lidar_sweep(boxes, height=0.74, seed=0, noise=0.02):
         o = (c * -cx + s * -cy, -s * -cx + c * -cy, height)
         d = (c * dx + s * dy, -s * dx + c * dy, dz)
         near, far = np.full(dx.shape, -np.inf), np.full(dx.shape, np.inf)
-        for oo, dd, low, high in ((o[0], d[0], -length / 2, length / 2), (o[1], d[1], -width / 2, width / 2),
-                                  (o[2], d[2], bottom, top)):
+        for oo, dd, low, high in (
+            (o[0], d[0], -length / 2, length / 2),
+            (o[1], d[1], -width / 2, width / 2),
+            (o[2], d[2], bottom, top),
+        ):
             with np.errstate(divide="ignore", invalid="ignore"):
                 t1, t2 = (low - oo) / dd, (high - oo) / dd
             parallel = np.abs(dd) < 1e-12
@@ -323,14 +366,19 @@ def lidar_sweep(boxes, height=0.74, seed=0, noise=0.02):
     return np.stack([dx[keep] * t, dy[keep] * t, height + dz[keep] * t], axis=1).astype(np.float32)
 
 
-ROOM = [(5.0, 4.0, 14.0, 0.2, 0.0, 0.0, 2.8), (5.0, -4.0, 14.0, 0.2, 0.0, 0.0, 2.8),   # a 10 x 8 m room
-        (10.0, 0.0, 0.2, 8.0, 0.0, 0.0, 2.8), (-2.0, 0.0, 0.2, 8.0, 0.0, 0.0, 2.8)]
+ROOM = [
+    (5.0, 4.0, 14.0, 0.2, 0.0, 0.0, 2.8),
+    (5.0, -4.0, 14.0, 0.2, 0.0, 0.0, 2.8),  # a 10 x 8 m room
+    (10.0, 0.0, 0.2, 8.0, 0.0, 0.0, 2.8),
+    (-2.0, 0.0, 0.2, 8.0, 0.0, 0.0, 2.8),
+]
 
 
 class LidarLyingTest(unittest.TestCase):
     def find(self, boxes, seed=0, walk=(0.0, 0.3, 0.6)):
         """Candidates after sweeps from a robot walking along +x by `walk` metres (yaw 0)."""
         from ultron.pipeline.discover import LidarCandidates
+
         finder, found = LidarCandidates(), []
         for n, step in enumerate(walk):
             moved = [(b[0] - step,) + tuple(b[1:]) for b in ROOM + boxes]
@@ -339,13 +387,22 @@ class LidarLyingTest(unittest.TestCase):
         return found
 
     def test_a_ladder_lying_on_the_floor_is_a_lying_candidate(self):
-        for x, y, yaw in ((3.0, 0.0, math.pi / 2), (3.5, 0.0, 0.0), (2.5, 1.5, math.pi / 4), (4.0, -2.0, 0.3)):
+        for x, y, yaw in (
+            (3.0, 0.0, math.pi / 2),
+            (3.5, 0.0, 0.0),
+            (2.5, 1.5, math.pi / 4),
+            (4.0, -2.0, 0.3),
+        ):
             found = self.find(place(ladder_parts(3.0), x, y, yaw))
             lying = [c for c in found if c.lying]
             self.assertEqual(len(lying), 1, (x, y, yaw, found))
             self.assertLess(math.dist(lying[0], (x, y)), 0.6, (x, y, yaw))
             from ultron.pipeline.discover import CELL as GRID
-            under = {(int(i), int(j)) for i, j in (np.array(sorted(ladder_cells(x, y, yaw))) * CELL / GRID).astype(int)}
+
+            under = {
+                (int(i), int(j))
+                for i, j in (np.array(sorted(ladder_cells(x, y, yaw))) * CELL / GRID).astype(int)
+            }
             self.assertTrue(under & {tuple(c) for c in lying[0].cells}, (x, y, yaw))  # its cells lie on it
             self.assertFalse([c for c in found if not c.lying and math.dist(c, (x, y)) < 1.5])
 

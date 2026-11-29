@@ -1,10 +1,9 @@
 import math
 import struct
+from pathlib import Path
 
 import pytest
-from pathlib import Path
 from sensor_msgs.msg import PointField
-
 from ultron_b2_tools.mola_imu_probe import (
     GRAVITY,
     _point_cloud,
@@ -34,25 +33,34 @@ def test_acceleration_perturbation_preserves_gravity_magnitude():
 def test_point_cloud_has_expected_xyz32_layout():
     cloud = _point_cloud(1_234_000_005, [(4.0, 0.5, -0.25)])
     assert (cloud.header.stamp.sec, cloud.header.stamp.nanosec) == (1, 234_000_005)
-    assert cloud.header.frame_id == 'lidar_link'
+    assert cloud.header.frame_id == "lidar_link"
     assert [(field.name, field.offset, field.datatype, field.count) for field in cloud.fields] == [
-        ('x', 0, PointField.FLOAT32, 1),
-        ('y', 4, PointField.FLOAT32, 1),
-        ('z', 8, PointField.FLOAT32, 1),
+        ("x", 0, PointField.FLOAT32, 1),
+        ("y", 4, PointField.FLOAT32, 1),
+        ("z", 8, PointField.FLOAT32, 1),
     ]
-    assert bytes(cloud.data) == struct.pack('<fff', 4.0, 0.5, -0.25)
+    assert bytes(cloud.data) == struct.pack("<fff", 4.0, 0.5, -0.25)
 
 
 def test_quaternion_to_euler_reports_degrees():
     yaw = math.radians(30.0)
-    result = quaternion_to_euler(type('Q', (), {
-        'x': 0.0, 'y': 0.0, 'z': math.sin(yaw / 2.0), 'w': math.cos(yaw / 2.0),
-    })())
+    result = quaternion_to_euler(
+        type(
+            "Q",
+            (),
+            {
+                "x": 0.0,
+                "y": 0.0,
+                "z": math.sin(yaw / 2.0),
+                "w": math.cos(yaw / 2.0),
+            },
+        )()
+    )
     assert result == pytest.approx((0.0, 0.0, 30.0))
 
 
 def test_probe_refuses_domain_zero_before_starting_vendor_runtime(monkeypatch):
-    monkeypatch.setenv('ROS_DOMAIN_ID', '0')
-    monkeypatch.setenv('ROS_LOCALHOST_ONLY', '1')
-    with pytest.raises(RuntimeError, match='refusing ROS_DOMAIN_ID 0'):
+    monkeypatch.setenv("ROS_DOMAIN_ID", "0")
+    monkeypatch.setenv("ROS_LOCALHOST_ONLY", "1")
+    with pytest.raises(RuntimeError, match="refusing ROS_DOMAIN_ID 0"):
         run(Path.cwd())

@@ -11,6 +11,7 @@ when one is configured (config/vlm.env, OPENAI_API_KEY or OPENAI_BASE_URL); othe
 fails, the answer is written from a template over the same facts. Handlers are plain functions:
 FastAPI runs them on its thread pool, so a slow model never stalls the live stream.
 """
+
 import os
 import re
 import threading
@@ -20,20 +21,21 @@ from fastapi import HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-EVIDENCE_FILE = re.compile(r'^[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$')
+EVIDENCE_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.(jpg|jpeg|png)$")
 
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=500)
     site: str | None = None
-    lang: str | None = Field(default=None, pattern='^(de|en)$')
+    lang: str | None = Field(default=None, pattern="^(de|en)$")
 
 
 def default_vlm():
     """The pipeline's vision-model client when a model is configured, else None (template answers)."""
     from ..protocol.vlm import OpenAIVlm, load_env
+
     load_env()
-    if not os.environ.get('OPENAI_API_KEY') and not os.environ.get('OPENAI_BASE_URL'):
+    if not os.environ.get("OPENAI_API_KEY") and not os.environ.get("OPENAI_BASE_URL"):
         return None
     return OpenAIVlm(timeout=15, retries=0)  # a person is waiting: the template answers if the model is slow
 
@@ -43,28 +45,29 @@ def register(app, roots, checked_id, vlm_factory=default_vlm):
     try:
         from ..pipeline import recall
     except Exception as error:  # the dashboard still starts; the Ask tab says why it cannot answer
-        reason = f'the site memory cannot be read here: {error}'
+        reason = f"the site memory cannot be read here: {error}"
 
-        @app.get('/api/memory')
+        @app.get("/api/memory")
         def no_memory():
-            return {'roots': [str(r) for r in roots], 'maps': [], 'error': reason}
+            return {"roots": [str(r) for r in roots], "maps": [], "error": reason}
 
-        @app.post('/api/ask')
+        @app.post("/api/ask")
         def no_answer(body: Question):
             raise HTTPException(503, reason)
+
         return
-    state = {'vlm': None, 'made': False}
+    state = {"vlm": None, "made": False}
     lock = threading.Lock()
 
     def vlm():
         with lock:
-            if not state['made']:
-                state['made'] = True
+            if not state["made"]:
+                state["made"] = True
                 try:
-                    state['vlm'] = vlm_factory() if vlm_factory else None
+                    state["vlm"] = vlm_factory() if vlm_factory else None
                 except Exception:
-                    state['vlm'] = None
-            return state['vlm']
+                    state["vlm"] = None
+            return state["vlm"]
 
     def memory():
         return recall.Memory(roots)
@@ -72,53 +75,66 @@ def register(app, roots, checked_id, vlm_factory=default_vlm):
     def memory_map(index):
         maps = memory().maps
         if not 0 <= index < len(maps):
-            raise HTTPException(404, 'unknown object map')
+            raise HTTPException(404, "unknown object map")
         return maps[index]
 
-    @app.get('/api/memory')
+    @app.get("/api/memory")
     def memory_summary():
         """What the memory holds: maps, their site, patrols and objects (for the tab's header)."""
-        return {'roots': [str(r) for r in roots], 'maps': [
-            {'index': m.index, 'site': m.site, 'patrols': len(m.patrols),
-             'objects': sum(1 for o in m.objects if o.get('status') != 'REJECTED'
-                            and (o.get('verified') or o.get('sightings', 0) >= recall.MIN_SIGHTINGS)),
-             'latest': m.patrols[-1]['started'] if m.patrols else None} for m in memory().maps]}
+        return {
+            "roots": [str(r) for r in roots],
+            "maps": [
+                {
+                    "index": m.index,
+                    "site": m.site,
+                    "patrols": len(m.patrols),
+                    "objects": sum(
+                        1
+                        for o in m.objects
+                        if o.get("status") != "REJECTED"
+                        and (o.get("verified") or o.get("sightings", 0) >= recall.MIN_SIGHTINGS)
+                    ),
+                    "latest": m.patrols[-1]["started"] if m.patrols else None,
+                }
+                for m in memory().maps
+            ],
+        }
 
-    @app.post('/api/ask')
+    @app.post("/api/ask")
     def ask(body: Question):
         result = recall.ask(memory(), body.question.strip(), site=body.site, vlm=vlm(), lang=body.lang)
-        index = result.get('map')
-        for site_object in result.get('evidence', []):
-            for photo in site_object['photos']:
-                photo['url'] = f"/api/memory/{index}/keyframes/{photo['id']}.jpg"
-            sheet = site_object.get('checklist')
+        index = result.get("map")
+        for site_object in result.get("evidence", []):
+            for photo in site_object["photos"]:
+                photo["url"] = f"/api/memory/{index}/keyframes/{photo['id']}.jpg"
+            sheet = site_object.get("checklist")
             if sheet:
-                sheet.pop('folder', None)
-                for row in sheet['rows']:
-                    if row.get('evidence') and EVIDENCE_FILE.match(row['evidence']):
-                        row['url'] = f"/api/memory/{index}/evidence/{site_object['id']}/{row['evidence']}"
+                sheet.pop("folder", None)
+                for row in sheet["rows"]:
+                    if row.get("evidence") and EVIDENCE_FILE.match(row["evidence"]):
+                        row["url"] = f"/api/memory/{index}/evidence/{site_object['id']}/{row['evidence']}"
         return result
 
-    @app.get('/api/memory/{index}/keyframes/{keyframe_id}.jpg')
+    @app.get("/api/memory/{index}/keyframes/{keyframe_id}.jpg")
     def keyframe(index: int, keyframe_id: str):
         keyframe_id = checked_id(keyframe_id)
         chosen = memory_map(index)
-        entry = next((k for k in chosen.keyframes if k['id'] == keyframe_id), None)
-        path = chosen.folder / entry['file'] if entry else None
+        entry = next((k for k in chosen.keyframes if k["id"] == keyframe_id), None)
+        path = chosen.folder / entry["file"] if entry else None
         if path is None or not path.is_file() or chosen.folder.resolve() not in path.resolve().parents:
-            raise HTTPException(404, 'unknown keyframe')
-        return FileResponse(path, media_type='image/jpeg')
+            raise HTTPException(404, "unknown keyframe")
+        return FileResponse(path, media_type="image/jpeg")
 
-    @app.get('/api/memory/{index}/evidence/{object_id}/{name}')
+    @app.get("/api/memory/{index}/evidence/{object_id}/{name}")
     def evidence(index: int, object_id: str, name: str):
         object_id = checked_id(object_id)
         if not EVIDENCE_FILE.match(name):
-            raise HTTPException(400, 'bad file name')
+            raise HTTPException(400, "bad file name")
         chosen = memory_map(index)
-        site_object = next((o for o in chosen.objects if o['id'] == object_id), None)
+        site_object = next((o for o in chosen.objects if o["id"] == object_id), None)
         sheet = chosen.checklist(site_object) if site_object else None
-        folder = Path(sheet['_folder']) if sheet and sheet.get('_folder') else None
+        folder = Path(sheet["_folder"]) if sheet and sheet.get("_folder") else None
         path = folder / name if folder else None
         if path is None or not path.is_file():
-            raise HTTPException(404, 'unknown evidence')
-        return FileResponse(path, media_type='image/png' if name.endswith('.png') else 'image/jpeg')
+            raise HTTPException(404, "unknown evidence")
+        return FileResponse(path, media_type="image/png" if name.endswith(".png") else "image/jpeg")

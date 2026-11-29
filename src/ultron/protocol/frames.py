@@ -1,12 +1,13 @@
 """One camera frame plus whatever the robot knew when it was taken."""
-from dataclasses import dataclass, field
+
 import io
 import time
+from dataclasses import dataclass, field
 
 import numpy as np
 from PIL import Image, ImageOps
 
-VLM_MAX_SIDE = 1568   # long side sent to the vision model
+VLM_MAX_SIDE = 1568  # long side sent to the vision model
 SHARPNESS_SIDE = 480  # long side used for the blur measure
 
 
@@ -15,11 +16,13 @@ class Frame:
     image: Image.Image
     name: str = ""
     stamp: float = field(default_factory=time.time)
-    pose: tuple = None      # robot (x, y, yaw) in the map frame, if localisation is available
-    points: object = None   # lidar points, Nx3 array in the lidar frame, if available
-    depth: object = None    # depth image in metres aligned to `image`, HxW array, if available
-    camera: object = None   # the colour camera's Calibration, when the source knows it
-    pose_frame: str = None  # "map": pose from localisation in a saved map; "odometry": a frame of this run only
+    pose: tuple = None  # robot (x, y, yaw) in the map frame, if localisation is available
+    points: object = None  # lidar points, Nx3 array in the lidar frame, if available
+    depth: object = None  # depth image in metres aligned to `image`, HxW array, if available
+    camera: object = None  # the colour camera's Calibration, when the source knows it
+    pose_frame: str = (
+        None  # "map": pose from localisation in a saved map; "odometry": a frame of this run only
+    )
 
     @classmethod
     def from_bytes(cls, data, **kwargs):
@@ -30,7 +33,9 @@ class Frame:
     @classmethod
     def from_file(cls, path, **kwargs):
         with open(path, "rb") as handle:
-            return cls.from_bytes(handle.read(), name=kwargs.pop("name", str(path).rsplit("/", 1)[-1]), **kwargs)
+            return cls.from_bytes(
+                handle.read(), name=kwargs.pop("name", str(path).rsplit("/", 1)[-1]), **kwargs
+            )
 
     def jpeg(self, max_side=VLM_MAX_SIDE, quality=85):
         image = self.image

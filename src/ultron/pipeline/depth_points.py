@@ -7,6 +7,7 @@ range and a reason when the result is empty or degraded. lift.py and the object 
 
 numpy and OpenCV only: it runs on the robot's CPU next to SLAM and Nav2.
 """
+
 import functools
 import math
 import os
@@ -15,8 +16,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from .catalog import KINDS
 from ..protocol.lidar import MIN_POINTS, MIN_RANGE
+from .catalog import KINDS
 
 # Inside a ladder's outline most pixels may be background seen between rails and rungs (seen 10 m
 # away the rails are a pixel or two wide: on the simulated yard a quarter of the outline is ladder).
@@ -24,32 +25,35 @@ from ..protocol.lidar import MIN_POINTS, MIN_RANGE
 # such peaks the nearest is taken that reaches across the outline (the detector drew the outline
 # around the object), as background seen through the object does too; something smaller in front,
 # caught by a sloppy outline, does not.
-NEAR_SHARE = 0.15   # of the outline's pixels
-WINDOW = 0.1        # share of the range: depth spread of an object, and coarser depth further away
-SPAN = 0.7          # share of the widest-reaching peak's rows and columns a peak must reach
+NEAR_SHARE = 0.15  # of the outline's pixels
+WINDOW = 0.1  # share of the range: depth spread of an object, and coarser depth further away
+SPAN = 0.7  # share of the widest-reaching peak's rows and columns a peak must reach
 # A mask that takes in floor (the object's shadow, the ground around its feet) gives depths from
 # the camera to the object and beyond. The floor is found as a plane in the lower half of each
 # depth image and left out.
-FLOOR_BAND = 0.08   # metres above the floor plane still taken as floor
-FLOOR_FIT = 0.03    # metres from the plane that a floor pixel lies within
-FLOOR_TILT = 0.2    # largest slope of the floor seen from the camera (about 11 degrees of pitch or roll)
-FLOOR_SHARE = 0.2   # of the lower half's pixels that must lie on it
-COLUMN_BAND = 0.25  # metres: per image column, pixels this far behind the nearest one are background seen through gaps
+FLOOR_BAND = 0.08  # metres above the floor plane still taken as floor
+FLOOR_FIT = 0.03  # metres from the plane that a floor pixel lies within
+FLOOR_TILT = 0.2  # largest slope of the floor seen from the camera (about 11 degrees of pitch or roll)
+FLOOR_SHARE = 0.2  # of the lower half's pixels that must lie on it
+COLUMN_BAND = (
+    0.25  # metres: per image column, pixels this far behind the nearest one are background seen through gaps
+)
 # A ladder lying on the floor is a strip 5-15 cm high. FLOOR_BAND removes most of it, its box height
 # is its length foreshortened (the size check rejects it), and per image column its far end lies
 # far behind its near end (COLUMN_BAND would keep 25 cm of a ladder pointing away). For kinds that
 # may lie (catalog `lying`), a mask below the horizon with (almost) nothing measured higher than
 # LYING_TOP above the floor lies flat. Its footprint is where the mask's rays meet a plane LYING_RAY
 # above the floor: that needs the floor plane, not depth on thin, shiny rails or blurred by stereo.
-LYING_TOP = 0.4     # metres above the floor: a ladder flat on the floor stays far below this ...
-LYING_HIGH = 0.1    # ... share of the mask's pixels allowed above it (or above the horizon)
-LYING_RAY = 0.05    # metres above the floor the rays are cut at: about half a rail's height
-LYING_FAR = 10.0    # metres: rays meeting the floor further away graze it, too coarse to place
+LYING_TOP = 0.4  # metres above the floor: a ladder flat on the floor stays far below this ...
+LYING_HIGH = 0.1  # ... share of the mask's pixels allowed above it (or above the horizon)
+LYING_RAY = 0.05  # metres above the floor the rays are cut at: about half a rail's height
+LYING_FAR = 10.0  # metres: rays meeting the floor further away graze it, too coarse to place
 # Floor pixels about the fitted plane on the hall recording (71 frames): sd 0.9 cm at 1-2 m, 1.4 cm
 # at 2-3 m, 2.6 cm at 4-6 m, mode +0.5 cm out to 8 m.
-RAISED = 0.04       # metres over the floor plane: the object, not the floor
-NEARER = 0.8        # share of a ray's floor range: a pixel measured nearer is something in front (a wall past its end)
-
+RAISED = 0.04  # metres over the floor plane: the object, not the floor
+NEARER = (
+    0.8  # share of a ray's floor range: a pixel measured nearer is something in front (a wall past its end)
+)
 
 
 def _camera_points(depth, calibration, rows, columns):
@@ -63,7 +67,7 @@ def _camera_points(depth, calibration, rows, columns):
 def floor_plane(depth, calibration, tries=60):
     """(a, b, c): the floor at y = a*x + b*z + c in the camera (y down, c its height), or None."""
     height, width = depth.shape
-    rows, columns = (g.ravel() for g in np.mgrid[height // 2:height:4, 0:width:4])
+    rows, columns = (g.ravel() for g in np.mgrid[height // 2 : height : 4, 0:width:4])
     valid = np.isfinite(depth[rows, columns]) & (depth[rows, columns] > MIN_RANGE)
     if valid.sum() < 50:
         return None
@@ -121,8 +125,10 @@ def _outline_range(depth, outline, keep=None):
     peaks = []  # (nearest depth, reach, pixels)
     for low, high in _peaks(depths):
         inside = (depths >= low) & (depths < high)
-        reach = min(len(np.unique(rows[inside])) / len(np.unique(rows)),
-                    len(np.unique(columns[inside])) / len(np.unique(columns)))
+        reach = min(
+            len(np.unique(rows[inside])) / len(np.unique(rows)),
+            len(np.unique(columns[inside])) / len(np.unique(columns)),
+        )
         peaks.append((low, reach, depths[inside]))
     widest = max(reach for _, reach, _ in peaks)
     return float(np.median(min((p for p in peaks if p[1] >= SPAN * widest), key=lambda p: p[0])[2]))
@@ -141,8 +147,6 @@ def _peaks(depths, share=NEAR_SHARE):
     return [(math.exp(logs.min() + (i - 5) * width), math.exp(logs.min() + (i + 6) * width)) for i in found]
 
 
-
-
 # ------------------------------------------------------------------------------------------------
 # object_points: the object's own depth pixels, lifted to 3D.
 #
@@ -150,11 +154,11 @@ def _peaks(depths, share=NEAR_SHARE):
 # registered D455 depth scatters about the lidar by a MAD of 1.7 cm at 1-2 m, 3.7 cm at 2-3 m,
 # 6-7 cm at 3-5 m, 15 cm at 5-6 m, 24 cm at 6-8 m and 40 cm at 8-12 m (about 0.8 cm * z^1.7),
 # and reads 1-2 % long past 3 m. Past about 4 m one pixel is coarser than a 10 cm voxel.
-MAX_RANGE = 10.0     # metres: further depth is too coarse to place anything (MAD 40 cm)
-NOISE_A, NOISE_POWER = 0.008, 1.7   # depth noise (MAD, metres) = NOISE_A * z ** NOISE_POWER
-NOISE_REF = 0.05     # metres: a point with this much depth noise gets weight 1/2
-EDGE_GAP = 0.05      # metres, and EDGE_SHARE of the range: depth steps between neighbours larger than
-EDGE_SHARE = 0.03    # this are edges: a pixel with a nearer AND a farther neighbour is a flying pixel
+MAX_RANGE = 10.0  # metres: further depth is too coarse to place anything (MAD 40 cm)
+NOISE_A, NOISE_POWER = 0.008, 1.7  # depth noise (MAD, metres) = NOISE_A * z ** NOISE_POWER
+NOISE_REF = 0.05  # metres: a point with this much depth noise gets weight 1/2
+EDGE_GAP = 0.05  # metres, and EDGE_SHARE of the range: depth steps between neighbours larger than
+EDGE_SHARE = 0.03  # this are edges: a pixel with a nearer AND a farther neighbour is a flying pixel
 # On ladders (thin, shiny aluminium) the D455 reads long, increasingly with range: against the
 # lidar, along the same ray (after the metric's own offset, measured on the lidar's points), about
 # -4 cm at 1-3 m, +5 cm at 3-4 m, +13 cm at 4-5 m and +26 cm at 5-6 m on both real recordings
@@ -168,7 +172,7 @@ PLANE_RAY_WEIGHT = 0.3  # weight of a lying object's points taken from the floor
 # Choosing the object's depth peak: a thin ladder seen at range may be 5-15 % of its outline's
 # pixels, and a mask that spills past the object makes background reach wider than the object.
 OBJECT_SHARE = 0.05  # of the outline's usable pixels a peak must hold (lift's outline range: NEAR_SHARE)
-OBJECT_SPAN = 0.5    # share of the widest-reaching peak's rows and columns it must reach (lift: SPAN)
+OBJECT_SPAN = 0.5  # share of the widest-reaching peak's rows and columns it must reach (lift: SPAN)
 # A mask that spills past the object has image columns that see only background: their nearest
 # pixel is the wall, so the per-column band keeps it. Columns are kept only when their nearest
 # pixel joins up with the object's: starting from columns whose nearest pixel is in the object's
@@ -190,10 +194,14 @@ class DepthPoints:
 
     __slots__ = ("points", "weights", "range", "reason", "lying", "rows", "columns", "top")
 
-    def __init__(self, points=None, weights=None, range=None, reason="", lying=False, rows=None, columns=None):
+    def __init__(
+        self, points=None, weights=None, range=None, reason="", lying=False, rows=None, columns=None
+    ):
         self.top = None  # lying: 95th percentile height of the measured pixels over the floor
         self.points = np.zeros((0, 3), np.float32) if points is None else np.asarray(points, np.float32)
-        self.weights = np.zeros(len(self.points), np.float32) if weights is None else np.asarray(weights, np.float32)
+        self.weights = (
+            np.zeros(len(self.points), np.float32) if weights is None else np.asarray(weights, np.float32)
+        )
         self.range, self.reason, self.lying = range, reason, lying
         empty = np.zeros(0, int)
         self.rows = empty if rows is None else rows
@@ -203,7 +211,9 @@ class DepthPoints:
         return len(self.points)
 
     def __repr__(self):
-        return f"DepthPoints({len(self)} points, range={self.range}, reason={self.reason!r}, lying={self.lying})"
+        return (
+            f"DepthPoints({len(self)} points, range={self.range}, reason={self.reason!r}, lying={self.lying})"
+        )
 
 
 def as_polygon(outline):
@@ -225,7 +235,9 @@ def _shifted(a, dy, dx, fill):
     """`a` moved by (dy, dx) pixels, `fill` where nothing moved in."""
     out = np.full_like(a, fill)
     h, w = a.shape
-    out[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)] = a[max(-dy, 0):h - max(dy, 0), max(-dx, 0):w - max(dx, 0)]
+    out[max(dy, 0) : h + min(dy, 0), max(dx, 0) : w + min(dx, 0)] = a[
+        max(-dy, 0) : h - max(dy, 0), max(-dx, 0) : w - max(dx, 0)
+    ]
     return out
 
 
@@ -284,8 +296,11 @@ def _joined_columns(columns, fronts, low, high, distance):
         for i in order:
             if joined[i]:
                 last = i
-            elif last is not None and abs(columns[i] - columns[last]) <= COLUMN_GAP + 1 \
-                    and abs(fronts[i] - fronts[last]) <= step:
+            elif (
+                last is not None
+                and abs(columns[i] - columns[last]) <= COLUMN_GAP + 1
+                and abs(fronts[i] - fronts[last]) <= step
+            ):
                 joined[i] = True
                 last = i
     return joined
@@ -294,7 +309,9 @@ def _joined_columns(columns, fronts, low, high, distance):
 def _weights(z, agreeing):
     """Per point confidence: depth noise at its range, halved for a point no neighbour agrees with."""
     noise = depth_noise(z)
-    return (1.0 / (1.0 + (noise / NOISE_REF) ** 2)) * np.where(agreeing >= 2, 1.0, np.where(agreeing == 1, 0.75, 0.5))
+    return (1.0 / (1.0 + (noise / NOISE_REF) ** 2)) * np.where(
+        agreeing >= 2, 1.0, np.where(agreeing == 1, 0.75, 0.5)
+    )
 
 
 def object_points(depth, outline, calibration, kind="ladder", floor="auto", range_bias=None):
@@ -369,7 +386,7 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
     weights = _weights(zz, agreeing[rows - pr0, columns - pc0])
     if range_bias is None:
         range_bias = (getattr(calibration, "range_bias", 0.0) or 0.0) if kind in THIN_KINDS else 0.0
-    scale = 1.0 - range_bias * zz ** 2  # thin structures read long (RANGE_BIAS)
+    scale = 1.0 - range_bias * zz**2  # thin structures read long (RANGE_BIAS)
     x, y, zz = x * scale, y * scale, zz * scale
     distance = float(np.median(zz))  # the object's range: the middle of its own points
     reasons = []
@@ -377,7 +394,9 @@ def object_points(depth, outline, calibration, kind="ladder", floor="auto", rang
         reasons.append("box only")
     if plane is None:
         reasons.append("no floor plane")
-    return DepthPoints(np.stack([x, y, zz], axis=1), weights, distance, "; ".join(reasons), False, rows, columns)
+    return DepthPoints(
+        np.stack([x, y, zz], axis=1), weights, distance, "; ".join(reasons), False, rows, columns
+    )
 
 
 def lying_rays(depth, mask, calibration, plane):  # mask: HxW bool, or (rows, columns) of its pixels
@@ -429,9 +448,18 @@ def lying_rays(depth, mask, calibration, plane):  # mask: HxW bool, or (rows, co
         reach = reach * float(np.median(z[agrees] / reach[agrees]))
     reach = reach[hit]
     points = np.stack([right[hit] * reach, below[hit] * reach, reach], axis=1)
-    weights = np.where(agrees[hit], 2 * PLANE_RAY_WEIGHT, PLANE_RAY_WEIGHT) * (1.0 / (1.0 + (depth_noise(reach) / NOISE_REF) ** 2))
-    result = DepthPoints(points, weights, float(np.median(reach)), "lying: points on the floor plane, not measured",
-                         True, rows[hit], columns[hit])
+    weights = np.where(agrees[hit], 2 * PLANE_RAY_WEIGHT, PLANE_RAY_WEIGHT) * (
+        1.0 / (1.0 + (depth_noise(reach) / NOISE_REF) ** 2)
+    )
+    result = DepthPoints(
+        points,
+        weights,
+        float(np.median(reach)),
+        "lying: points on the floor plane, not measured",
+        True,
+        rows[hit],
+        columns[hit],
+    )
     result.top = max(float(np.percentile(above[measured], 95)), LYING_RAY)
     return result
 
@@ -461,9 +489,12 @@ def apply_camera_config(calibration, path):
 @functools.lru_cache(maxsize=8)
 def _camera_config(path, mtime):
     import json
+
     with open(path) as handle:
         config = json.load(handle)
-    return np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4), float(config.get("depth_range_bias", 0.0))
+    return np.asarray(config["T_base_cam"], dtype=float).reshape(4, 4), float(
+        config.get("depth_range_bias", 0.0)
+    )
 
 
 ROBOT_CAMERA_CONFIG = Path(__file__).resolve().parents[3] / "config" / "robot" / "camera_mount.json"
@@ -484,5 +515,6 @@ def load_camera_mount(path):
     """4x4 T_base_cam from a camera mount file (config/robot/camera_mount.json): maps points in the
     colour camera's optical frame to the robot base (level, on the floor under the lidar, x forward)."""
     import json
+
     with open(path) as handle:
         return np.asarray(json.load(handle)["T_base_cam"], dtype=float).reshape(4, 4)

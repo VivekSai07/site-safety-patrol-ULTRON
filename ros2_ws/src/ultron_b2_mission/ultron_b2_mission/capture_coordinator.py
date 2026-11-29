@@ -6,6 +6,7 @@ under ``evidence_dir/<mission_id>/<capture_id>/`` as ``.npy`` plus a JSON manife
 ``sha256:<digest>:<path>`` evidence refs. Evidence is local runtime data: never commit it.
 Captured frames are evidence for later assessment and human review, not a verdict.
 """
+
 import hashlib
 import json
 import os
@@ -19,8 +20,8 @@ import numpy as np
 
 def sha256_file(path):
     h = hashlib.sha256()
-    with open(path, 'rb') as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b''):
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
 
@@ -28,11 +29,11 @@ def sha256_file(path):
 def write_evidence(directory, name, array, meta):
     directory = pathlib.Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f'{name}.npy'
+    path = directory / f"{name}.npy"
     np.save(path, array)
     digest = sha256_file(path)
-    (directory / f'{name}.json').write_text(json.dumps(dict(meta, sha256=digest), indent=2, default=str))
-    return f'sha256:{digest}:{path}'
+    (directory / f"{name}.json").write_text(json.dumps(dict(meta, sha256=digest), indent=2, default=str))
+    return f"sha256:{digest}:{path}"
 
 
 def main(argv=None):
@@ -47,22 +48,31 @@ def main(argv=None):
 
     class CaptureCoordinator(Node):
         def __init__(self):
-            super().__init__('capture_coordinator')
+            super().__init__("capture_coordinator")
             p = self.declare_parameter
-            self.evidence_dir = p('evidence_dir', os.path.expanduser('~/.ultron/evidence')).value
-            self.frame_timeout_s = float(p('frame_timeout_s', 3.0).value)   # PROPOSED
-            topics = {'color': p('color_topic', 'sensors/cam_head/color/image_raw').value,
-                      'depth': p('depth_topic', 'sensors/cam_head/depth/image_rect_raw').value}
+            self.evidence_dir = p("evidence_dir", os.path.expanduser("~/.ultron/evidence")).value
+            self.frame_timeout_s = float(p("frame_timeout_s", 3.0).value)  # PROPOSED
+            topics = {
+                "color": p("color_topic", "sensors/cam_head/color/image_raw").value,
+                "depth": p("depth_topic", "sensors/cam_head/depth/image_rect_raw").value,
+            }
             self.lock = threading.Lock()
             self.latest = {}
             cb = ReentrantCallbackGroup()
             camera_qos = sensor_qos(self)
             for modality, topic in topics.items():
-                self.create_subscription(Image, topic, lambda m, k=modality: self._on_image(k, m),
-                                         camera_qos, callback_group=cb)
-            self.server = ActionServer(self, CaptureViews, 'mission/capture_views', execute_callback=self._execute,
-                                       goal_callback=self._goal_cb, cancel_callback=lambda _: CancelResponse.ACCEPT,
-                                       callback_group=cb)
+                self.create_subscription(
+                    Image, topic, lambda m, k=modality: self._on_image(k, m), camera_qos, callback_group=cb
+                )
+            self.server = ActionServer(
+                self,
+                CaptureViews,
+                "mission/capture_views",
+                execute_callback=self._execute,
+                goal_callback=self._goal_cb,
+                cancel_callback=lambda _: CancelResponse.ACCEPT,
+                callback_group=cb,
+            )
 
         def _on_image(self, modality, msg):
             with self.lock:
@@ -76,43 +86,56 @@ def main(argv=None):
         def _execute(self, gh):
             g = gh.request
             accepted = time.monotonic()
-            modalities = [m for m in (g.modalities or ['color', 'depth'])]
-            result = CaptureViews.Result(schema_version='ultron.capture_views_result/v1')
-            out_dir = pathlib.Path(self.evidence_dir) / (g.mission_id or 'mission') / g.capture_id
+            modalities = [m for m in (g.modalities or ["color", "depth"])]
+            result = CaptureViews.Result(schema_version="ultron.capture_views_result/v1")
+            out_dir = pathlib.Path(self.evidence_dir) / (g.mission_id or "mission") / g.capture_id
             refs, failed, reasons = [], 0, []
             for idx, view in enumerate(g.view_poses):
                 for modality in modalities:
                     frame = self._wait_frame(modality, accepted, gh)
                     if gh.is_cancel_requested:
                         gh.canceled()
-                        result.status, result.reason = 'CANCELLED', 'cancelled'
+                        result.status, result.reason = "CANCELLED", "cancelled"
                         result.evidence_refs = refs
                         return result
                     if frame is None:
                         failed += 1
-                        reasons.append(f'view {idx} {modality}: no fresh frame within {self.frame_timeout_s:.1f} s')
+                        reasons.append(
+                            f"view {idx} {modality}: no fresh frame within {self.frame_timeout_s:.1f} s"
+                        )
                         continue
                     try:
                         arr = image_to_numpy(frame)
-                        meta = {'schema': 'ultron.capture_evidence/v1', 'capture_id': g.capture_id,
-                                'mission_id': g.mission_id, 'asset_id': g.asset_id, 'map_id': g.map_id,
-                                'map_version': int(g.map_version), 'modality': modality, 'view_index': idx,
-                                'view_pose_map': [view.pose.position.x, view.pose.position.y],
-                                'image_stamp': stamp_to_float(frame.header.stamp),
-                                'frame_id': frame.header.frame_id, 'encoding': frame.encoding,
-                                'verdict': 'NONE_EVIDENCE_ONLY', 'human_review_required': True}
-                        refs.append(write_evidence(out_dir, f'view{idx}_{modality}', arr, meta))
+                        meta = {
+                            "schema": "ultron.capture_evidence/v1",
+                            "capture_id": g.capture_id,
+                            "mission_id": g.mission_id,
+                            "asset_id": g.asset_id,
+                            "map_id": g.map_id,
+                            "map_version": int(g.map_version),
+                            "modality": modality,
+                            "view_index": idx,
+                            "view_pose_map": [view.pose.position.x, view.pose.position.y],
+                            "image_stamp": stamp_to_float(frame.header.stamp),
+                            "frame_id": frame.header.frame_id,
+                            "encoding": frame.encoding,
+                            "verdict": "NONE_EVIDENCE_ONLY",
+                            "human_review_required": True,
+                        }
+                        refs.append(write_evidence(out_dir, f"view{idx}_{modality}", arr, meta))
                     except Exception as exc:
                         failed += 1
-                        reasons.append(f'view {idx} {modality}: {exc}')
-                gh.publish_feedback(CaptureViews.Feedback(views_done=idx + 1, current_view=idx, status='CAPTURING'))
+                        reasons.append(f"view {idx} {modality}: {exc}")
+                gh.publish_feedback(
+                    CaptureViews.Feedback(views_done=idx + 1, current_view=idx, status="CAPTURING")
+                )
             total = len(g.view_poses) * len(modalities)
             result.views_captured = (total - failed) // max(1, len(modalities))
             result.views_failed = len(g.view_poses) - result.views_captured
             result.evidence_refs = refs
-            result.status = 'COMPLETE' if failed == 0 else ('PARTIAL' if refs else 'FAILED')
-            result.reason = '; '.join(reasons) or 'captured'
-            if result.status == 'FAILED':
+            result.status = "COMPLETE" if failed == 0 else ("PARTIAL" if refs else "FAILED")
+            result.reason = "; ".join(reasons) or "captured"
+            if result.status == "FAILED":
                 gh.abort()
             else:
                 gh.succeed()
@@ -143,5 +166,5 @@ def main(argv=None):
     return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())

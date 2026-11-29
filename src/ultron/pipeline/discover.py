@@ -20,18 +20,20 @@ The B2's lidar sees the floor densely (hall recording: floor returns from 0.6 m 
 more, field of view -53 to +15 degrees), so such a blob shows up in it although Nav2's 2D costmap
 may not. Candidates are (x, y) tuples; a lying one has `.lying` True.
 """
+
 import math
 
 import numpy as np
 
 CELL = 0.2
-FLAT_SHARE = 0.25   # of a cell's near-floor returns that must be raised for it to count
-TILE = 1.0          # metres: the floor is estimated per tile, as odometry tilts it over a room
+FLAT_SHARE = 0.25  # of a cell's near-floor returns that must be raised for it to count
+TILE = 1.0  # metres: the floor is estimated per tile, as odometry tilts it over a room
 
 
 class Candidate(tuple):
     """(x, y) of a candidate; `lying` when it is a low, long blob on the floor; `cells` the map
     grid cells (CELL metres, [[i, j], ...]) it covers, for an obstacle layer."""
+
     lying = False
     cells = ()
 
@@ -42,25 +44,41 @@ class Candidate(tuple):
 
 
 class LidarCandidates:
-    def __init__(self, floor=None, low=0.3, high=2.8, min_top=1.0, min_span=0.6, size=(0.2, 1.8),
-                 reach=(1.0, 6.0), every=1.0, min_points=15, lying=True, flat=(0.04, 0.25),
-                 flat_reach=6.0, flat_size=(1.0, 6.0), flat_width=0.9):
-        self.floor = floor            # floor height in the map frame; None: estimated per cloud
+    def __init__(
+        self,
+        floor=None,
+        low=0.3,
+        high=2.8,
+        min_top=1.0,
+        min_span=0.6,
+        size=(0.2, 1.8),
+        reach=(1.0, 6.0),
+        every=1.0,
+        min_points=15,
+        lying=True,
+        flat=(0.04, 0.25),
+        flat_reach=6.0,
+        flat_size=(1.0, 6.0),
+        flat_width=0.9,
+    ):
+        self.floor = floor  # floor height in the map frame; None: estimated per cloud
         self.low, self.high = low, high  # height band kept above the floor
-        self.min_top = min_top        # a blob must reach this high above the floor ...
-        self.min_span = min_span      # ... and its points span at least this much height
-        self.size = size              # longest side of the blob from above, metres
+        self.min_top = min_top  # a blob must reach this high above the floor ...
+        self.min_span = min_span  # ... and its points span at least this much height
+        self.size = size  # longest side of the blob from above, metres
         # Distance band from the robot. 6 m covers a 10 x 8 m room from its middle; on the hall
         # recording both free-standing ladders were found at 10 m and at 6 m, with 50 and 23
         # unexplained upright candidates (sim yard: ladders found within 8 m of the route 11 of 11
         # at 10 m, 9 of 11 at 6 m).
         self.reach = reach
-        self.every = every            # seconds between clouds looked at
+        self.every = every  # seconds between clouds looked at
         self.min_points = min_points
-        self.lying = lying            # also look for low, long blobs: ladders lying on the floor
-        self.flat = flat              # their height band above the local floor, metres
+        self.lying = lying  # also look for low, long blobs: ladders lying on the floor
+        self.flat = flat  # their height band above the local floor, metres
         self.flat_reach = flat_reach  # further out the floor rings are too far apart to join a blob
-        self.flat_size = flat_size    # longest side, metres (ladders 1.5-6 m; mats and cables are kept out by height)
+        self.flat_size = (
+            flat_size  # longest side, metres (ladders 1.5-6 m; mats and cables are kept out by height)
+        )
         self.flat_width = flat_width  # widest across, metres (a ladder 0.3-0.6 m, plus a ring's smear)
         self._last = None
         self._floor = {}  # map cell -> [returns near the floor, of those raised into the `flat` band]
@@ -79,7 +97,13 @@ class LidarCandidates:
         x, y = cloud[:, 0] - pose[0], cloud[:, 1] - pose[1]
         distance = np.hypot(x, y)
         near = (distance >= self.reach[0]) & (distance <= self.reach[1])
-        floor = self.floor if self.floor is not None else float(np.percentile(cloud[near, 2], 5)) if near.any() else 0.0
+        floor = (
+            self.floor
+            if self.floor is not None
+            else float(np.percentile(cloud[near, 2], 5))
+            if near.any()
+            else 0.0
+        )
         height = cloud[:, 2] - floor
         keep = near & (height > self.low) & (height < self.high)
         points, height = cloud[keep], height[keep]
@@ -121,7 +145,9 @@ class LidarCandidates:
         """Low, long, narrow blobs on the floor with nothing taller over them."""
         x, y = cloud[:, 0] - pose[0], cloud[:, 1] - pose[1]
         distance = np.hypot(x, y)
-        near = (distance >= self.reach[0]) & (distance <= self.flat_reach) & (np.abs(cloud[:, 2] - floor) < 0.5)
+        near = (
+            (distance >= self.reach[0]) & (distance <= self.flat_reach) & (np.abs(cloud[:, 2] - floor) < 0.5)
+        )
         points = cloud[near]
         if len(points) < self.min_points:
             return []
@@ -139,14 +165,21 @@ class LidarCandidates:
         # Kept over clouds in the map frame: one sweep hits a ladder pointing away only where its
         # floor rings cross it (2-5 m out they lie 0.3-1.3 m apart); walking on fills the gaps.
         self._tall.update(map(tuple, cells[height >= self.flat[1] + 0.05]))
-        for c, is_low in zip(map(tuple, cells[height < self.flat[1]]), height[height < self.flat[1]] > self.flat[0]):
+        for c, is_low in zip(
+            map(tuple, cells[height < self.flat[1]]), height[height < self.flat[1]] > self.flat[0]
+        ):
             seen = self._floor.setdefault(c, [0, 0])
             seen[0] += 1
             seen[1] += is_low
         # Raised over a share of the cell's returns (lidar noise alone puts a few floor returns
         # 4 cm up), and with nothing ever taller over it or beside it (a wall's foot, a box, legs).
-        flat = [c for c, (n, raised) in self._floor.items() if raised >= 2 and raised >= FLAT_SHARE * n and not any(
-            (c[0] + a, c[1] + b) in self._tall for a in (-1, 0, 1) for b in (-1, 0, 1))]
+        flat = [
+            c
+            for c, (n, raised) in self._floor.items()
+            if raised >= 2
+            and raised >= FLAT_SHARE * n
+            and not any((c[0] + a, c[1] + b) in self._tall for a in (-1, 0, 1) for b in (-1, 0, 1))
+        ]
         if not flat:
             return []
         flat = np.array(flat)
@@ -171,10 +204,19 @@ class LidarCandidates:
             length, width = np.ptp(along) + CELL, np.ptp(across) + CELL
             if self.flat_size[0] <= length <= self.flat_size[1] and width <= self.flat_width:
                 # The middle of its extent: near rings hit its near end more often than far ones.
-                cx, cy = centres.mean(axis=0) + axes[:, 1] * (along.min() + along.max()) / 2 \
+                cx, cy = (
+                    centres.mean(axis=0)
+                    + axes[:, 1] * (along.min() + along.max()) / 2
                     + axes[:, 0] * (across.min() + across.max()) / 2
-                found.append(Candidate(round(float(cx), 2), round(float(cy), 2), lying=True,
-                                       cells=(members + origin).tolist()))
+                )
+                found.append(
+                    Candidate(
+                        round(float(cx), 2),
+                        round(float(cy), 2),
+                        lying=True,
+                        cells=(members + origin).tolist(),
+                    )
+                )
         return found
 
 

@@ -5,8 +5,9 @@ in ``ultron.autonomy.hall_scene.HallSim``. The base is kinematic and level, so t
 yaw and pitch only (roll must be zero). Images are simulation renders of primitive geometry,
 not sensor data; the segmentation is simulator truth for the labelled ``oracle_sim`` backend.
 """
-from dataclasses import dataclass
+
 import math
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -24,21 +25,40 @@ class StreamSpec:
 
     def intrinsics(self):
         """Pinhole intrinsics of a MuJoCo render: square pixels, centred principal point."""
-        return {'width': self.width, 'height': self.height, 'fx': self.fy, 'fy': self.fy,
-                'cx': (self.width - 1) / 2.0, 'cy': (self.height - 1) / 2.0}
+        return {
+            "width": self.width,
+            "height": self.height,
+            "fx": self.fy,
+            "fy": self.fy,
+            "cx": (self.width - 1) / 2.0,
+            "cy": (self.height - 1) / 2.0,
+        }
 
 
 def stream_from_config(cfg):
-    return StreamSpec(int(cfg['width']), int(cfg['height']), float(cfg['fy']), str(cfg['frame_id']))
+    return StreamSpec(int(cfg["width"]), int(cfg["height"]), float(cfg["fy"]), str(cfg["frame_id"]))
 
 
 class HeadCamera:
-    def __init__(self, sim, mount_xyz, mount_rpy, color, depth, *, min_depth_m=0.3, max_depth_m=10.0,
-                 segmentation=True, base_height_m=None):
+    def __init__(
+        self,
+        sim,
+        mount_xyz,
+        mount_rpy,
+        color,
+        depth,
+        *,
+        min_depth_m=0.3,
+        max_depth_m=10.0,
+        segmentation=True,
+        base_height_m=None,
+    ):
         import mujoco
+
         from ultron.autonomy.hall_scene import BASE_HEIGHT_M
+
         if abs(mount_rpy[0]) > 1e-9:
-            raise ValueError('camera mount roll is not supported by the level kinematic base')
+            raise ValueError("camera mount roll is not supported by the level kinematic base")
         self.mujoco, self.sim = mujoco, sim
         self.mount_xyz = tuple(float(v) for v in mount_xyz)
         self.pitch = float(mount_rpy[1])
@@ -66,7 +86,7 @@ class HeadCamera:
     def _ladder_lut(self):
         """geom id -> ladder index (1-based, by ladder name order); 0 = not a ladder."""
         mj, model = self.mujoco, self.sim.model
-        names = sorted(o.name for o in self.sim.objects if o.name.startswith('ladder_'))
+        names = sorted(o.name for o in self.sim.objects if o.name.startswith("ladder_"))
         self.ladder_labels = {name: i + 1 for i, name in enumerate(names)}
         body_label = np.zeros(model.nbody, dtype=np.uint16)
         for name, label in self.ladder_labels.items():
@@ -74,7 +94,7 @@ class HeadCamera:
             if bid >= 0:
                 body_label[bid] = label
         lut = np.zeros(model.ngeom + 1, dtype=np.uint16)  # index -1 (background) -> last slot = 0
-        lut[:model.ngeom] = body_label[model.geom_bodyid]
+        lut[: model.ngeom] = body_label[model.geom_bodyid]
         return lut
 
     def pose(self):

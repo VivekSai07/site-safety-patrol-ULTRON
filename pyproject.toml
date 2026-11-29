@@ -58,3 +58,15 @@ ultron = [
     "assets/site_safety_v1/*.txt",
     "dashboard/static/*",
 ]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+extend-exclude = ["ros2_ws/build", "ros2_ws/install", "ros2_ws/log"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501", "E731", "E741", "E402"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]

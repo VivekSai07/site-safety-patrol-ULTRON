@@ -6,6 +6,7 @@ and the evaluation topic. Error model (per integration step, while moving):
   w_meas = w * (1 + N(0, angular_noise_std)) + yaw_rate_bias_rad_s
 Noise terms are fractional (dimensionless). No drift accumulates while stationary.
 """
+
 import math
 
 import numpy as np
@@ -13,11 +14,11 @@ import numpy as np
 
 class OdometrySimulator:
     def __init__(self, params, start=(0.0, 0.0, 0.0)):
-        self.scale = params['linear_scale_error']
-        self.bias = params['yaw_rate_bias_rad_s']
-        self.lin_sigma = params['linear_noise_std']
-        self.ang_sigma = params['angular_noise_std']
-        self.rng = np.random.default_rng(params['seed'])
+        self.scale = params["linear_scale_error"]
+        self.bias = params["yaw_rate_bias_rad_s"]
+        self.lin_sigma = params["linear_noise_std"]
+        self.ang_sigma = params["angular_noise_std"]
+        self.rng = np.random.default_rng(params["seed"])
         self.x, self.y, self.yaw = map(float, start)
         self.vx = self.wz = 0.0
         self.distance = 0.0
@@ -26,7 +27,7 @@ class OdometrySimulator:
 
     def step(self, vx_true, wz_true, dt):
         if dt <= 0:
-            raise ValueError('dt must be positive')
+            raise ValueError("dt must be positive")
         moving = abs(vx_true) > 1e-6 or abs(wz_true) > 1e-6
         if moving:
             vx = vx_true * (1.0 + self.scale + self.rng.normal(0.0, self.lin_sigma))

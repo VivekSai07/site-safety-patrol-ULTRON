@@ -6,6 +6,7 @@ would (0.885 m up, pitched 0.8 deg down, 0.34 m ahead of a base the GT occupancy
     python3 scripts/inspect_eval/grid.py WORLD_DIR OUT.json
 Writes [[name, eye, target], ...] for room_stills-style rendering plus OUT.meta.json (per view: ladder,
 side, face range, camera range to the footprint centre, base pose)."""
+
 import json
 import math
 import sys
@@ -14,7 +15,18 @@ from pathlib import Path
 import numpy as np
 
 CAM_H, PITCH, FORWARD, RADIUS = 0.885, math.radians(0.8), 0.34, 0.35
-FACE = (0.38, 0.45, 0.6, 0.75, 0.95, 1.2, 1.5, 1.8, 2.3, 3.0)  # 0.38: close enough to read a label (1500 px/m)
+FACE = (
+    0.38,
+    0.45,
+    0.6,
+    0.75,
+    0.95,
+    1.2,
+    1.5,
+    1.8,
+    2.3,
+    3.0,
+)  # 0.38: close enough to read a label (1500 px/m)
 
 
 def footprint_extent(poly, centre, bearing):
@@ -23,7 +35,9 @@ def footprint_extent(poly, centre, bearing):
 
 
 def free_fn(world_dir):
-    meta = dict(line.split(": ", 1) for line in (world_dir / "map.yaml").read_text().splitlines() if ": " in line)
+    meta = dict(
+        line.split(": ", 1) for line in (world_dir / "map.yaml").read_text().splitlines() if ": " in line
+    )
     res = float(meta["resolution"])
     ox, oy = json.loads(meta["origin"])[:2]
     occ = np.load(world_dir / "map_occ.npy")
@@ -34,7 +48,8 @@ def free_fn(world_dir):
         if not (RADIUS <= x <= field[0] - RADIUS and RADIUS <= y <= field[1] - RADIUS):
             return False
         i, j = int((y - oy) / res), int((x - ox) / res)
-        return not occ[max(0, i - r):i + r + 1, max(0, j - r):j + r + 1].any()
+        return not occ[max(0, i - r) : i + r + 1, max(0, j - r) : j + r + 1].any()
+
     return free
 
 
@@ -59,12 +74,22 @@ def main():
                     continue
                 yaw = b + math.pi
                 eye = [round(cx, 3), round(cy, 3), CAM_H]
-                target = [round(cx + math.cos(yaw), 3), round(cy + math.sin(yaw), 3), round(CAM_H - math.tan(PITCH), 4)]
+                target = [
+                    round(cx + math.cos(yaw), 3),
+                    round(cy + math.sin(yaw), 3),
+                    round(CAM_H - math.tan(PITCH), 4),
+                ]
                 name = f"{it['id']}_s{side}_f{face:.2f}"
                 views.append([name, eye, target])
-                meta[name] = {"ladder": it["id"], "side": side, "face": face, "range": round(r, 3),
-                              "extent": round(ext, 3), "base": [round(bx, 3), round(by, 3), round(yaw, 4)],
-                              "centre": [round(float(centre[0]), 3), round(float(centre[1]), 3)]}
+                meta[name] = {
+                    "ladder": it["id"],
+                    "side": side,
+                    "face": face,
+                    "range": round(r, 3),
+                    "extent": round(ext, 3),
+                    "base": [round(bx, 3), round(by, 3), round(yaw, 4)],
+                    "centre": [round(float(centre[0]), 3), round(float(centre[1]), 3)],
+                }
     out.write_text(json.dumps(views))
     out.with_suffix(".meta.json").write_text(json.dumps(meta, indent=1))
     print(len(views), "views")

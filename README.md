@@ -1,6 +1,10 @@
 # ULTRON · Site Safety Patrol
 
-> **Recording data on the real B2?** Follow [RECORD_ON_B2.md](RECORD_ON_B2.md).
+[![Python tests](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/tests.yml/badge.svg)](../../actions/workflows/tests.yml) [![Lint](https://github.com/VivekSai07/site-safety-patrol-ULTRON/actions/workflows/lint.yml/badge.svg)](../../actions/workflows/lint.yml)
+
+**Documentation:** [docs/index.md](docs/index.md) (also published to GitHub Pages) · **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
+
+> **Recording data on the real B2?** Follow [RECORD_ON_B2.md](docs/RECORD_ON_B2.md).
 
 ## Quick launch (demo)
 
@@ -60,7 +64,7 @@ pip install -U pip && pip install -e '.[protocol,dashboard,bags,detector]'
 
 Details: [docs/ONLINE.md](docs/ONLINE.md) (online mode), [docs/EXPLORATION_CONTRACT.md](docs/EXPLORATION_CONTRACT.md) (who drives, no-cross lines).
 
-> **Om's B2 ROS 2 stack (`ros2_ws/`)** is a separate, switchable stack (MOLA-LO/KISS-ICP odometry, slam_toolbox, Nav2, ladder perception) for simulation and bag replay; see [B2_STACK_HANDOFF.md](B2_STACK_HANDOFF.md). Its full autonomous simulation gate remains incomplete and it is not hardware-ready. The robot demo above uses the team stack.
+> **Om's B2 ROS 2 stack (`ros2_ws/`)** is a separate, switchable stack (MOLA-LO/KISS-ICP odometry, slam_toolbox, Nav2, ladder perception) for simulation and bag replay; see [B2_STACK_HANDOFF.md](docs/B2_STACK_HANDOFF.md). Its full autonomous simulation gate remains incomplete and it is not hardware-ready. The robot demo above uses the team stack.
 
 A Unitree B2 walks a construction site, finds every ladder and the fire and first-aid equipment, and fills in nesseler's checklists with a photo as evidence for each point. Results arrive on a live dashboard while the robot is still walking.
 

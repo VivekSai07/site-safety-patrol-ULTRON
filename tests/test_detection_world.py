@@ -1,13 +1,13 @@
-import json
 import hashlib
+import json
 import os
-from pathlib import Path
 import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
 import uuid
 import xml.etree.ElementTree as ET
+from pathlib import Path
+from unittest.mock import patch
 
 try:
     import mujoco
@@ -19,7 +19,13 @@ else:
     DEPENDENCY_ERROR = None
     from ultron.detection_world import example_scene, world
     from ultron.detection_world.world import (
-        _camera, _initial_data, _instances, _rle, build_xml, capture, visible_instances,
+        _camera,
+        _initial_data,
+        _instances,
+        _rle,
+        build_xml,
+        capture,
+        visible_instances,
     )
 
 
@@ -30,7 +36,9 @@ def decode(rle):
     return np.array(values, dtype=np.uint8).reshape(rle["size"], order="F")
 
 
-@unittest.skipIf(DEPENDENCY_ERROR is not None, f"optional simulation dependency unavailable: {DEPENDENCY_ERROR}")
+@unittest.skipIf(
+    DEPENDENCY_ERROR is not None, f"optional simulation dependency unavailable: {DEPENDENCY_ERROR}"
+)
 class DetectionWorldTests(unittest.TestCase):
     def setUp(self):
         self.environment = patch.dict(os.environ, {"ULTRON_HALL_SCENE": ""})
@@ -54,7 +62,7 @@ class DetectionWorldTests(unittest.TestCase):
         model = mujoco.MjModel.from_xml_string(augmented_xml)
         self.assertGreaterEqual(mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "base_link"), 0)
         self.assertGreater(model.njnt, 1)
-        np.testing.assert_allclose(_initial_data(model).qpos[:3], [1.6, 1.5, .65])
+        np.testing.assert_allclose(_initial_data(model).qpos[:3], [1.6, 1.5, 0.65])
         groups = _instances(model)
         for index in range(1, 8):
             self.assertIn((f"ladder_{index:02}", 1), groups)
@@ -83,8 +91,9 @@ class DetectionWorldTests(unittest.TestCase):
         seg = np.full((4, 5, 2), -1, dtype=int)
         seg[1:3, 1:4] = [3, typ]
         seg[1, 2] = [4, typ]  # occluding label removes a ladder pixel
-        objects = visible_instances(seg, {("ladder_01", 1): [3], ("label_01", 2): [4],
-                                          ("ladder_hidden", 1): [5]})
+        objects = visible_instances(
+            seg, {("ladder_01", 1): [3], ("label_01", 2): [4], ("ladder_hidden", 1): [5]}
+        )
         self.assertEqual(len(objects), 2)
         ladder = next(x for x in objects if x["category_id"] == 1)
         self.assertEqual(ladder["bbox"], [1, 1, 3, 2])
@@ -95,8 +104,12 @@ class DetectionWorldTests(unittest.TestCase):
     def test_camera_validation(self):
         model = mujoco.MjModel.from_xml_string(build_xml())
         data = mujoco.MjData(model)
-        for pos, target in [((0, 1, 1), (2, 2, 1)), ((1, 1, 1), (1, 1, 1)),
-                            ((1, 1, 1), (1, 1, 2)), ((float("nan"), 1, 1), (2, 2, 1))]:
+        for pos, target in [
+            ((0, 1, 1), (2, 2, 1)),
+            ((1, 1, 1), (1, 1, 1)),
+            ((1, 1, 1), (1, 1, 2)),
+            ((float("nan"), 1, 1), (2, 2, 1)),
+        ]:
             with self.subTest(pos=pos, target=target), self.assertRaises(ValueError):
                 _camera(model, data, pos, target)
 
@@ -109,8 +122,7 @@ class DetectionWorldTests(unittest.TestCase):
             dataset = json.loads((first / "instances.json").read_text())
             self.assertEqual(dataset, json.loads((second / "instances.json").read_text()))
             self.assertEqual(dataset["info"]["scene_id"], example_scene.SCENE_ID)
-            self.assertTrue(all(image["group_id"] == example_scene.SCENE_ID
-                                for image in dataset["images"]))
+            self.assertTrue(all(image["group_id"] == example_scene.SCENE_ID for image in dataset["images"]))
             self.assertEqual([x["id"] for x in dataset["categories"]], [1, 2])
             self.assertEqual(len(dataset["images"]), 5)
             self.assertEqual({a["category_id"] for a in dataset["annotations"]}, {1, 2})
@@ -119,15 +131,22 @@ class DetectionWorldTests(unittest.TestCase):
             for image in dataset["images"]:
                 with Image.open(first / image["file_name"]) as im:
                     self.assertEqual(im.size, (320, 240))
-                self.assertEqual((first / image["file_name"]).read_bytes(),
-                                 (second / image["file_name"]).read_bytes())
+                self.assertEqual(
+                    (first / image["file_name"]).read_bytes(), (second / image["file_name"]).read_bytes()
+                )
             for annotation in dataset["annotations"]:
                 mask = decode(annotation["segmentation"])
                 ys, xs = np.nonzero(mask)
                 self.assertEqual(annotation["area"], int(mask.sum()))
-                self.assertEqual(annotation["bbox"],
-                                 [int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1),
-                                  int(ys.max() - ys.min() + 1)])
+                self.assertEqual(
+                    annotation["bbox"],
+                    [
+                        int(xs.min()),
+                        int(ys.min()),
+                        int(xs.max() - xs.min() + 1),
+                        int(ys.max() - ys.min() + 1),
+                    ],
+                )
                 self.assertEqual(annotation["iscrowd"], 0)
             with self.assertRaises(FileExistsError):
                 capture(first, width=320, height=240)

@@ -4,18 +4,35 @@
 verdict and the table live here so they are tested without ROS. A group passes when its
 topics (all of them, or any one for `any` groups) arrive at least at `min_hz`.
 """
+
 from .recording import COLOR, COLOR_INFO, DEPTH
 
 GROUPS = {
-    "camera": {"topics": [COLOR, DEPTH, COLOR_INFO], "min_hz": 10.0, "any": False,
-               "fix": "RealSense driver (camera_namespace camera_depth, camera_name head)"},
-    "lidar": {"topics": ["/scan_cloud", "/rslidar_points"], "min_hz": 5.0, "any": True,
-              "fix": "RoboSense driver (rslidar_sdk); hall bag published /scan_cloud in lidar_link"},
-    "imu": {"topics": ["/imu/data"], "min_hz": 20.0, "any": True,
-            "fix": "Xsens driver (xsens_mti_ros2_driver); it also publishes /tf world->imu_link"},
+    "camera": {
+        "topics": [COLOR, DEPTH, COLOR_INFO],
+        "min_hz": 10.0,
+        "any": False,
+        "fix": "RealSense driver (camera_namespace camera_depth, camera_name head)",
+    },
+    "lidar": {
+        "topics": ["/scan_cloud", "/rslidar_points"],
+        "min_hz": 5.0,
+        "any": True,
+        "fix": "RoboSense driver (rslidar_sdk); hall bag published /scan_cloud in lidar_link",
+    },
+    "imu": {
+        "topics": ["/imu/data"],
+        "min_hz": 20.0,
+        "any": True,
+        "fix": "Xsens driver (xsens_mti_ros2_driver); it also publishes /tf world->imu_link",
+    },
     "tf": {"topics": ["/tf"], "min_hz": 5.0, "any": True, "fix": "comes from the IMU driver or localisation"},
-    "unitree": {"topics": ["/sportmodestate", "/lf/sportmodestate", "/lowstate"], "min_hz": 1.0, "any": True,
-                "fix": "Unitree ROS 2 environment (CycloneDDS on the 192.168.123.x interface, unitree_go messages)"},
+    "unitree": {
+        "topics": ["/sportmodestate", "/lf/sportmodestate", "/lowstate"],
+        "min_hz": 1.0,
+        "any": True,
+        "fix": "Unitree ROS 2 environment (CycloneDDS on the 192.168.123.x interface, unitree_go messages)",
+    },
     "pose": {"topics": ["/ultron/real/odom", "/odom"], "min_hz": 1.0, "any": True, "fix": "localisation"},
 }
 REQUIRED = ("camera", "lidar", "imu")
@@ -43,8 +60,9 @@ def evaluate(rates, required=REQUIRED, missing_types=()):
         passed = bool(good) if group["any"] else len(good) == len(statuses)
         needed = name in required
         ok &= passed or not needed
-        rows.append({"group": name, "required": needed, "passed": passed, "topics": statuses,
-                     "fix": group["fix"]})
+        rows.append(
+            {"group": name, "required": needed, "passed": passed, "topics": statuses, "fix": group["fix"]}
+        )
     return ok, rows
 
 

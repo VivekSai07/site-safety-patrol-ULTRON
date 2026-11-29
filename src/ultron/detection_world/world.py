@@ -1,22 +1,21 @@
 """Synthetic detection capture with an optional, locally supplied team hall."""
 
-from functools import lru_cache
 import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import sys
 import types
 import uuid
 import xml.etree.ElementTree as ET
+from functools import lru_cache
+from pathlib import Path
 
 import mujoco
 import numpy as np
 from PIL import Image
 
 from . import example_scene
-
 
 CATEGORIES = [{"id": 1, "name": "ladder"}, {"id": 2, "name": "inspection_label"}]
 SAHIL_HALL_SHA256 = "92c31c79afaaba385f5d8d9e77920d05aa9ba9962917091ae7c9f3eed9000b5e"
@@ -61,8 +60,7 @@ def _scene():
 
 
 def _geom(parent, name, kind, **attrs):
-    ET.SubElement(parent, "geom", name=name, type=kind, contype="0",
-                  conaffinity="0", **attrs)
+    ET.SubElement(parent, "geom", name=name, type=kind, contype="0", conaffinity="0", **attrs)
 
 
 def build_xml():
@@ -80,24 +78,39 @@ def build_xml():
     ET.SubElement(world, "light", pos="9 8 4", dir="0 0 -1", diffuse=".25 .35 .55")
     ET.SubElement(world, "light", pos="11.5 2.5 2.5", dir="-1 0 -.3", diffuse=".45 .42 .35")
     for index in range(3):
-        _geom(world, f"material_stack_{index}", "box",
-              pos=f"10.4 {2.1 + index * .16} .08",
-              size=".7 .06 .08", rgba=".48 .40 .31 1")
+        _geom(
+            world,
+            f"material_stack_{index}",
+            "box",
+            pos=f"10.4 {2.1 + index * .16} .08",
+            size=".7 .06 .08",
+            rgba=".48 .40 .31 1",
+        )
     label_positions = (
-        (("01", -.27, 1.25), ("02", -.27, 1.25), ("03", -.30, 1.25),
-         ("04", .29, 1.25), ("05", .29, 1.25), ("06", -.055, .72),
-         ("07", -.055, .72))
+        (
+            ("01", -0.27, 1.25),
+            ("02", -0.27, 1.25),
+            ("03", -0.30, 1.25),
+            ("04", 0.29, 1.25),
+            ("05", 0.29, 1.25),
+            ("06", -0.055, 0.72),
+            ("07", -0.055, 0.72),
+        )
         if scene is not example_scene
-        else tuple((f"{index:02}", -.07, 1.25) for index in range(1, 8))
+        else tuple((f"{index:02}", -0.07, 1.25) for index in range(1, 8))
     )
     for ident, y, z in label_positions:
         body = world.find(f"body[@name='ladder_{ident}']")
-        _geom(body, f"label_{ident}_card", "box", pos=f"0 {y} {z}",
-              size=".13 .012 .09", rgba=".96 .88 .25 1")
+        _geom(body, f"label_{ident}_card", "box", pos=f"0 {y} {z}", size=".13 .012 .09", rgba=".96 .88 .25 1")
         for n in range(3):
-            _geom(body, f"label_{ident}_stripe_{n}", "box",
-                  pos=f"0 {y - .014} {z - .055 + n * .055}", size=".085 .003 .006",
-                  rgba=".12 .12 .12 1")
+            _geom(
+                body,
+                f"label_{ident}_stripe_{n}",
+                "box",
+                pos=f"0 {y - .014} {z - .055 + n * .055}",
+                size=".085 .003 .006",
+                rgba=".12 .12 .12 1",
+            )
     ET.SubElement(world, "camera", name="capture", pos="2 1 1.3", fovy="55")
     return ET.tostring(root, encoding="unicode")
 
@@ -109,7 +122,7 @@ def _initial_data(model):
     data.qpos[:7] = [1.6, 1.5, _scene().BASE_HEIGHT_M, math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)]
     for joint in range(1, model.njnt):
         name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, joint) or ""
-        data.qpos[model.jnt_qposadr[joint]] = .65 if "thigh" in name else -1.3 if "calf" in name else 0
+        data.qpos[model.jnt_qposadr[joint]] = 0.65 if "thigh" in name else -1.3 if "calf" in name else 0
     mujoco.mj_forward(model, data)
     return data
 
@@ -135,16 +148,28 @@ def visible_instances(segmentation, geom_instances):
         if not len(xs):
             continue
         x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
-        result.append({"instance_id": name, "category_id": category,
-                       "bbox": [x0, y0, x1 - x0 + 1, y1 - y0 + 1],
-                       "area": int(mask.sum()), "iscrowd": 0, "segmentation": _rle(mask)})
+        result.append(
+            {
+                "instance_id": name,
+                "category_id": category,
+                "bbox": [x0, y0, x1 - x0 + 1, y1 - y0 + 1],
+                "area": int(mask.sum()),
+                "iscrowd": 0,
+                "segmentation": _rle(mask),
+            }
+        )
     return result
 
 
 def _camera(model, data, position, target):
     position = np.asarray(position, dtype=float)
     target = np.asarray(target, dtype=float)
-    if position.shape != (3,) or target.shape != (3,) or not np.isfinite(position).all() or not np.isfinite(target).all():
+    if (
+        position.shape != (3,)
+        or target.shape != (3,)
+        or not np.isfinite(position).all()
+        or not np.isfinite(target).all()
+    ):
         raise ValueError("Camera position and target must be finite XYZ triples")
     if not (0.05 <= position[0] <= 11.95 and 0.05 <= position[1] <= 9.95 and 0.1 <= position[2] <= 2.9):
         raise ValueError("Camera must be inside the hall bounds")
@@ -196,9 +221,13 @@ def capture(output=None, *, views=DEFAULT_VIEWS, width=640, height=480):
     output.mkdir(parents=True, exist_ok=False)
     (output / "images").mkdir()
     scene_id = example_scene.SCENE_ID if _scene() is example_scene else f"sahil-{SAHIL_HALL_SHA256}"
-    dataset = {"info": {"description": "Synthetic visible-only MuJoCo detection world",
-                        "scene_id": scene_id},
-               "licenses": [], "categories": CATEGORIES, "images": [], "annotations": []}
+    dataset = {
+        "info": {"description": "Synthetic visible-only MuJoCo detection world", "scene_id": scene_id},
+        "licenses": [],
+        "categories": CATEGORIES,
+        "images": [],
+        "annotations": [],
+    }
     groups = _instances(model)
     renderer = mujoco.Renderer(model, height=height, width=width)
     try:
@@ -214,15 +243,23 @@ def capture(output=None, *, views=DEFAULT_VIEWS, width=640, height=480):
             filename = f"images/{image_id:06d}.png"
             Image.fromarray(rgb).save(output / filename)
             focal = height / (2 * math.tan(math.radians(float(model.cam_fovy[cid])) / 2))
-            dataset["images"].append({
-                "id": image_id, "file_name": filename, "width": width, "height": height,
-                "group_id": example_scene.SCENE_ID if _scene() is example_scene else "detection-hall-v1",
-                "camera": {"position_world_m": data.cam_xpos[cid].tolist(),
-                           "rotation_world_from_camera": data.cam_xmat[cid].reshape(3, 3).tolist(),
-                           "convention": "MuJoCo camera: right, up, back; world Z up",
-                           "target_world_m": list(target), "fovy_degrees": float(model.cam_fovy[cid]),
-                           "intrinsics": {"fx": focal, "fy": focal, "cx": width / 2, "cy": height / 2}},
-            })
+            dataset["images"].append(
+                {
+                    "id": image_id,
+                    "file_name": filename,
+                    "width": width,
+                    "height": height,
+                    "group_id": example_scene.SCENE_ID if _scene() is example_scene else "detection-hall-v1",
+                    "camera": {
+                        "position_world_m": data.cam_xpos[cid].tolist(),
+                        "rotation_world_from_camera": data.cam_xmat[cid].reshape(3, 3).tolist(),
+                        "convention": "MuJoCo camera: right, up, back; world Z up",
+                        "target_world_m": list(target),
+                        "fovy_degrees": float(model.cam_fovy[cid]),
+                        "intrinsics": {"fx": focal, "fy": focal, "cx": width / 2, "cy": height / 2},
+                    },
+                }
+            )
             for instance in visible_instances(segmentation, groups):
                 instance.update(id=len(dataset["annotations"]) + 1, image_id=image_id)
                 dataset["annotations"].append(instance)

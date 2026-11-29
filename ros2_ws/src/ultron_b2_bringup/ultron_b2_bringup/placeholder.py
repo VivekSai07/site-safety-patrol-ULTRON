@@ -3,6 +3,7 @@
 Publishes nothing on the topic contract (no fake sensors, no commands); it only logs which
 agent owns the component so `ros2 node list` shows the namespace layout.
 """
+
 import signal
 import sys
 
@@ -12,15 +13,15 @@ def main(argv=None):
     from rclpy.node import Node
 
     rclpy.init(args=argv)
-    node = Node('placeholder')
-    component = node.declare_parameter('component', 'unknown').value
-    owner = node.declare_parameter('owner', 'unknown').value
-    node.get_logger().info(f'STUB {component}: not implemented yet (owner Agent {owner}); publishes nothing')
+    node = Node("placeholder")
+    component = node.declare_parameter("component", "unknown").value
+    owner = node.declare_parameter("owner", "unknown").value
+    node.get_logger().info(f"STUB {component}: not implemented yet (owner Agent {owner}); publishes nothing")
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
         pass
-    except Exception:                       # ExternalShutdownException on SIGINT/SIGTERM
+    except Exception:  # ExternalShutdownException on SIGINT/SIGTERM
         pass
     finally:
         # Ignore repeated SIGINT/SIGTERM while tearing down so shutdown stays clean.
@@ -32,5 +33,5 @@ def main(argv=None):
     return 0
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     sys.exit(main())
