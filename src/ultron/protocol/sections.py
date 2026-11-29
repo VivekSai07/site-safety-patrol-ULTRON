@@ -253,6 +253,12 @@ def _judged(item, mine, sources, details, count):
             elif detail is not None and detail < mine.detail:
                 confidence = 0.0
                 remark = (f"Verdacht (Aufnahme zu grob, {detail:.0f} von {mine.detail} px/m): " + remark).strip()
+            elif mine.only_types:
+                # Whether this ladder has a spreader at all is a judgement of its type, which the model reads
+                # from shape and gets wrong (a lean-to ladder read as a step ladder, then "spreader missing"):
+                # a person checks it (amber) rather than the ladder being taken out of use on it (red).
+                confidence = 0.0
+                remark = ("Verdacht (hängt vom Leitertyp ab): " + remark).strip()
     elif state in (form.OK, form.DEFECT):
         state, remark = form.NOT_VISIBLE, (remark + " (ohne Fotobeleg)").strip()
     if seen and state in (form.OK, form.DEFECT):

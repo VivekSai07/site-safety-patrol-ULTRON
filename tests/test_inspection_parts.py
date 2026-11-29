@@ -400,6 +400,9 @@ class LabelViewTest(unittest.TestCase):
         coarse = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 400, 1.6, rows=parts.STANDING[1].criteria)
         got = judged(coarse, details=(300.0, 400.0))
         self.assertEqual((got["1.4"]["status"], got["1.4"]["confidence"], got["1.1"]["confidence"]), (form.DEFECT, 0.0, 0.9))
+        # a spreader defect depends on the ladder's type, read from shape: a suspicion, however well pinned
+        self.assertEqual((got["3.1"]["status"], got["3.1"]["confidence"]), (form.DEFECT, 0.0))
+        self.assertIn("Leitertyp", got["3.1"]["remark"])
         # assess turns that zero-confidence defect into a suspicion for a person (amber), not a red verdict
         sheet = assess.assess({"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"},
                                "criteria": [got["1.4"]]}, photo_count=2)
