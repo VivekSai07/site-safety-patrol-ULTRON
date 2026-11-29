@@ -184,6 +184,10 @@ What it took, in the order the recording forced it:
   hears of them. Positions are the footprint's middle.
 - **Pose error between passes**: one wall box measured on the two passes of the loop lies 0.3-0.6 m
   apart (the extinguisher 0.2 m). This is the noise floor for lining up later patrols.
+- **Identity in 3D** (later): objects also keep sparse 10 cm voxels; a sighting joins the object
+  whose voxels its depth points lie on, the tracker's id is only a hint, a revisit is lined up by a
+  bounded x/y/yaw search, and a photo is an object's evidence only if its voxels show in it at the
+  depth measured there. See [OBJECT_MAP_3D.md](OBJECT_MAP_3D.md).
 
 Limits of this evidence: one recording, one hall. Thresholds and size ranges are fitted to it. The
 two ladders stand 3 m apart; two ladders side by side rely on tracking and on being seen in one
