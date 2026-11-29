@@ -140,9 +140,20 @@ class Inspection:
                 continue
             row = (box[1] + box[3]) / 2 * camera.height_px / 1000
             z = parts.height_in_frame(camera, meta[photo]["distance"], row)
-            request = parts.label_request(site_object, meta[photo]["side"], z, camera, self.is_free, tried, keyframes)
-            if request:
-                requests.append(request)
+            side = meta[photo]["side"]
+            sides = [side]
+            width, height = (box[2] - box[0]) * 16 / 9, box[3] - box[1]   # thousandths of a 16:9 frame
+            if width < 0.3 * height and meta[photo].get("box"):
+                # Seen edge-on: the label is on the outer face of a rail. Go round to the side it faces
+                # (image right is the bearing 90 degrees counter-clockwise of the camera's), 45 then 90 degrees.
+                turn = 1 if (box[0] + box[2]) / 2 > (meta[photo]["box"][0] + meta[photo]["box"][2]) / 2 else -1
+                sides = [(side + turn) % 8, (side + 2 * turn) % 8, side]
+            for candidate in sides:
+                request = parts.label_request(site_object, candidate, z, camera, self.is_free, tried, keyframes)
+                if request:
+                    requests.append(request)
+                    break
+            if requests:
                 break
         opened = assess(answer, len(job["frames"]), details=job["details"])["needs_view"]
         named = set(answer.get("missing_parts") or [])
@@ -194,7 +205,7 @@ class Inspection:
             return {"kind": site_object.kind, "frames": chosen.frames, "focal": focal, "crops": chosen.crops,
                     "details": [focal / k.distance if focal and k.distance else None for k in chosen.photos],
                     "dropped": chosen.dropped,
-                    "photo_meta": [{"side": k.side, "distance": k.distance} for k in chosen.photos],
+                    "photo_meta": [{"side": k.side, "distance": k.distance, "box": k.box} for k in chosen.photos],
                     "evidence": [{"photo": c.photo, "part": c.part, "box": c.box, "px_per_m": c.detail,
                                   "range_m": c.distance, "side": c.side} for c in chosen.crops]}
         chosen = self.keyframes.select(site_object)
