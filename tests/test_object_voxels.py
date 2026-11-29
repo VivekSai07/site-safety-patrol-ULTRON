@@ -114,11 +114,18 @@ class AlignmentTest(unittest.TestCase):
         again = self.objects.observe(sighting(drifted, stamp=200.0), 200.0)
         self.assertEqual(again.id, first.id)
         self.assertEqual(self.objects.last_match[0], "aligned")
+        # stored where it lines up, and the next view in the same revisit gets the same correction
+        stored = v3.centres(np.fromiter(self.objects.voxels.get(first.id).counts, dtype=np.int64))
+        self.assertLess(float(stored[:, 1].min()), 5.05)
+        self.assertGreater(float(stored[:, 0].min()), 4.9)
+        self.objects.observe(sighting(drifted, stamp=201.0), 201.0)
+        self.assertEqual(self.objects.last_match[0], "3d")
+        self.assertIsNotNone(self.objects.drift(first.id, 201.0))
 
     def test_alignment_is_bounded_and_waits_for_a_revisit(self):
         body = slab(5.0, 6.2, 5.0, 5.05, 0.0, 2.0)
         first = self.objects.observe(sighting(body), 0.0)
-        far = self.objects.observe(sighting(body + (1.5, 0.0, 0.0), stamp=200.0), 200.0)
+        far = self.objects.observe(sighting(body + (2.0, 0.0, 0.0), stamp=200.0), 200.0)
         self.assertNotEqual(far.id, first.id)  # beyond the search window: another object
         self.assertEqual(self.objects.observe(sighting(body, stamp=200.5), 200.5).id, first.id)
         # seen a moment ago, a view shifted beyond a voxel is not lined up onto it (at most taken as

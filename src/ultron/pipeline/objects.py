@@ -46,10 +46,13 @@ CLOSE = 0.2         # share within a coarse voxel (0.3-0.6 m): may be a new face
 TRACK_AGREES = 0.5  # the tracked object holds at least this share of the best object's support
 RIVAL = 0.7         # a second object (seen apart from the best) with this share of its support: unclear
 REACH = 8           # voxels: objects further than this from a sighting are not scored
-REVISIT_AGE = 30.0  # seconds unseen before an object is matched after alignment (pose drift on a revisit)
+# Seconds unseen before an object is matched after alignment (pose drift on a revisit). On the hall
+# recording the robot's second pass meets the wall boxes 9 s after the first, 0.3 m off.
+REVISIT_AGE = 5.0
 ALIGNED = 0.5       # support after alignment ...
 ALIGN_GAIN = 0.2    # ... and this much more than without
 MERGE_3D = 0.6      # of the smaller object's voxels next to the other's, after alignment: one object
+REVISIT_KEEP = 10.0 # seconds a revisit's alignment is applied to that object's next sightings
 MERGE_CLOSE = 0.6   # of the smaller object's voxels within a coarse voxel of the other's ...
 MERGE_HOLD = 0.12   # ... and support strength (either way) at least this: pieces of one object
 # A face of an object seen for the first time (an A-frame from its end after its side) lies up to
@@ -100,6 +103,9 @@ def offset(cells, area):
     gaps = cells[:, None, :] - area[None, :, :]
     nearest = gaps[np.arange(len(cells)), (gaps ** 2).sum(axis=2).argmin(axis=1)]
     return nearest.mean(axis=0) * CELL
+
+
+TWO_VOXELS = v3._deltas(2)
 
 
 def same_height(keys, more):
@@ -157,6 +163,8 @@ class ObjectMap:
         self.voxels = v3.VoxelMap(self.path.with_name("voxels.npz"))  # 3D sidecar, saved now and then
         for stale in set(self.voxels.objects) - set(self._objects):
             self.voxels.drop(stale)
+        self._revisit = {}      # id -> (4x4 map transform, stamp): this revisit's drift, applied to the next sightings
+        self.matched_solid = None  # the sighting as stored with the last match (moved by a revisit's alignment)
         self.last_match = None  # how the last sighting was matched: ("3d" | "tracker" | "aligned" | "new" | ..., detail)
 
     def _save(self):
@@ -223,9 +231,18 @@ class ObjectMap:
                 continue
             voxels = self.voxels.get(o.id)
             if voxels is not None and voxels.counts:
-                if not v3.reach(sight, voxels, REACH):
+                if not v3.reach(sight, voxels, REACH + 6):
                     continue
                 hit, close = v3.support(sight, voxels, o.sightings)
+                drift = self.drift(o.id, sight.stamp)
+                if drift is not None:
+                    shifted = v3.moved(sight, drift)
+                    hit2, close2 = v3.support(shifted, voxels, o.sightings)
+                    if hit2 > hit:  # seen as on its revisit just before: the same drift
+                        found.append((hit2, close2, o, voxels, shifted, drift))
+                        continue
+                if not v3.reach(sight, voxels, REACH):
+                    continue
                 found.append((hit, close, o, voxels))
                 continue
             area = footprint(o)
@@ -245,6 +262,25 @@ class ObjectMap:
         """The object a sighting with voxels belongs to, None (new) or AMBIGUOUS."""
         scored = self._candidates3d(kind, sight, exclude)
         self.scored = [(c[2].id, round(c[0], 2), round(c[1], 2)) for c in scored[:3]]  # for diagnostics
+        self.matched_solid = None
+        found = self._decide3d(kind, sight, scored, exclude, known, stamp)
+        if found is not None and found is not AMBIGUOUS and self.matched_solid is None:
+            chosen = next((c for c in scored if c[2] is found), None)
+            if chosen is not None and len(chosen) > 4:  # matched with this revisit's drift applied
+                self.matched_solid = chosen[4]
+                self._revisit[found.id] = (chosen[5], stamp)
+        return found
+
+    def drift(self, object_id, stamp):
+        """The map transform lining this revisit's view of the object up with what is stored (pose drift
+        since it was last seen), while the revisit lasts; None otherwise. Photos of it are checked with
+        the camera moved by it."""
+        found = self._revisit.get(object_id)
+        if found is None or not 0 <= stamp - found[1] <= REVISIT_KEEP:
+            return None
+        return found[0]
+
+    def _decide3d(self, kind, sight, scored, exclude, known, stamp):
         best = scored[0] if scored else None
         tracked = next((c for c in scored if c[2].id == known), None) if known not in exclude else None
         if tracked is not None:
@@ -264,7 +300,7 @@ class ObjectMap:
             return best[2]
         # A revisit after a while: line the sighting up with each old object nearby (pose drift).
         aligned = []
-        for hit, close, o, voxels in scored:
+        for hit, close, o, voxels, *_ in scored:
             if voxels is None or stamp - o.last_seen < REVISIT_AGE:
                 continue
             score, dx, dy, turn = v3.align(sight, voxels, o.sightings)
@@ -272,8 +308,13 @@ class ObjectMap:
                 aligned.append((score, o, (dx, dy, turn)))
         aligned.sort(key=lambda a: -a[0])
         if aligned and (len(aligned) == 1 or aligned[0][0] >= 1.5 * aligned[1][0]):
-            self.last_match = ("aligned", round(aligned[0][0], 2), [round(v, 2) for v in aligned[0][2]])
-            return aligned[0][1]
+            score, o, (dx, dy, turn) = aligned[0]
+            self.last_match = ("aligned", round(score, 2), [round(dx, 2), round(dy, 2), round(turn, 3)])
+            # Stored where it lines up, and the next sightings of it in this revisit get the same drift.
+            transform = v3.drift(dx, dy, turn, v3.pivot_of(sight))
+            self.matched_solid = v3.moved(sight, transform)
+            self._revisit[o.id] = (transform, stamp)
+            return o
         if len(aligned) > 1:
             self.last_match = ("ambiguous-aligned",)
             return AMBIGUOUS
@@ -323,6 +364,8 @@ class ObjectMap:
             if solid is not None:
                 # Placed in 3D: the voxels decide, the tracker's id is a hint they must confirm.
                 found = self._match3d(kind, solid, exclude, known, stamp)
+                if found is not None and found is not AMBIGUOUS and self.matched_solid is not None:
+                    solid = sighting.solid = self.matched_solid  # lined up with it (revisit drift)
                 sighting.cells = solid.cells().tolist()  # the footprint follows the 3D placement
             else:
                 found = self._objects.get(known) if known not in exclude else None
@@ -385,7 +428,7 @@ class ObjectMap:
             theirs = self.voxels.get(o.id)
             if mine is not None and theirs is not None and mine.counts and theirs.counts:
                 if o.id in site_object.apart:
-                    return self.overlap(site_object, o)[0] >= ON_TOP
+                    return self.on_top(site_object, o) >= ON_TOP
                 return self._same_in_3d(site_object, o)
             area = footprint(o)
             if len(cells) and len(area):  # footprints decide where both objects have one
@@ -412,6 +455,14 @@ class ObjectMap:
         if aligned:
             hit = max(hit, v3.align(sight, voxels, b.sightings)[0])
         return hit, close
+
+    def on_top(self, a, b):
+        """Share of `a`'s core voxels within two voxels of `b`'s core voxels (plain, not by counts): a
+        second box on a part of the same thing lies on it. (Hall recording: the second box on the
+        A-frame 0.95; demo room: the A-frames 0.3 m apart 0.27.)"""
+        keys = self.voxels.get(a.id).core(a.sightings)[0]
+        theirs = self.voxels.get(b.id).core(b.sightings)[0]
+        return float(v3.near(keys, theirs, TWO_VOXELS).mean()) if len(keys) and len(theirs) else 0.0
 
     def _same_in_3d(self, a, b):
         """Two objects of one kind (not seen in one frame) whose voxels are one thing: the smaller's

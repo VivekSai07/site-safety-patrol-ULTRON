@@ -298,15 +298,20 @@ def reach(sight, voxels, margin):
     return bool(np.all(ijk.min(axis=0) <= hi + margin) and np.all(ijk.max(axis=0) >= lo - margin))
 
 
-SHIFTS = np.round(np.arange(-0.5, 0.5001, 0.1), 2)   # metres, each of x and y
+SHIFTS = np.round(np.arange(-0.6, 0.6001, 0.1), 2)   # metres, each of x and y (hall: 0.55-0.65 m between passes)
 TURNS = np.radians([-6.0, -3.0, 0.0, 3.0, 6.0])       # about the sighting's own middle
 SAMPLE = 200                                          # sighting voxels used in the search
 
 
+def pivot_of(sight):
+    """The point `align` turns a sighting about: the middle of its voxels."""
+    return tuple(centres(sight.keys)[:, :2].mean(axis=0))
+
+
 def align(sight, voxels, sightings):
-    """Best (support, dx, dy, dyaw) of the sighting moved by a bounded x/y/yaw search onto the
-    object's core voxels: what a revisit after pose drift of up to SHIFTS looks like. 605 poses,
-    vectorised; the sighting is subsampled to SAMPLE voxels."""
+    """Best (support, dx, dy, dyaw) of the sighting moved by a bounded x/y/yaw search (turn about
+    `pivot_of`, then shift) onto the object's core voxels: what a revisit after pose drift of up to
+    SHIFTS looks like. 845 poses, vectorised; the sighting is subsampled to SAMPLE voxels."""
     keys, _ = voxels.core(sightings)
     if not len(keys) or not len(sight.keys):
         return 0.0, 0.0, 0.0, 0.0
@@ -314,7 +319,7 @@ def align(sight, voxels, sightings):
     if len(points) > SAMPLE:
         pick = np.argsort(-w, kind="stable")[:SAMPLE]
         points, w = points[pick], w[pick]
-    middle = points[:, :2].mean(axis=0)
+    middle = np.asarray(pivot_of(sight))
     rel = points[:, :2] - middle
     dx, dy, turn = np.meshgrid(SHIFTS, SHIFTS, TURNS, indexing="ij")
     dx, dy, turn = dx.ravel(), dy.ravel(), turn.ravel()
@@ -329,6 +334,25 @@ def align(sight, voxels, sightings):
     scores = (hit * w[None, :]).sum(axis=1) / (w.sum() or 1.0)
     best = int(np.argmax(scores - 1e-3 * (np.abs(dx) + np.abs(dy))))  # ties: the smallest move
     return float(scores[best]), float(dx[best]), float(dy[best]), float(turn[best])
+
+
+def drift(dx, dy, turn, pivot):
+    """4x4 rigid map transform of a revisit's alignment: turn about `pivot`, then shift."""
+    c, s_ = math.cos(turn), math.sin(turn)
+    px, py = pivot
+    return np.array([[c, -s_, 0, px - c * px + s_ * py + dx], [s_, c, 0, py - s_ * px - c * py + dy],
+                     [0, 0, 1, 0], [0, 0, 0, 1.0]])
+
+
+def moved(sight, transform):
+    """The sighting moved by a rigid map `transform` (`drift`): its voxels and the pose it was seen from."""
+    points = to_map(centres(sight.keys), transform)
+    keys, inverse = np.unique(keys_of(points), return_inverse=True)
+    weights = np.bincount(inverse.ravel(), weights=sight.weights.astype(np.float64), minlength=len(keys))
+    x, y, yaw = sight.pose
+    p = transform @ np.array([x, y, 0.0, 1.0])
+    return Solid(keys, weights.astype(np.float32), (float(p[0]), float(p[1]), yaw + math.atan2(transform[1, 0], transform[0, 0])),
+                 sight.stamp, sight.odom, sight.reason)
 
 
 # --- evidence: does a photo show the object? ------------------------------------------------------

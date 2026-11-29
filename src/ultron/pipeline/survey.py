@@ -319,6 +319,9 @@ class Survey:
             return None
         keys, counts = voxels.core(site_object.sightings)
         matrix = self.camera(frame)
+        drift = self.objects.drift(site_object.id, frame.stamp)
+        if drift is not None:  # this revisit's pose drift: the camera as lined up with the stored object
+            matrix = drift @ matrix
         view = v3.visible(keys, counts, matrix, self.calibration, depth)
         if not view.member:
             self.unseen[view.reason] = self.unseen.get(view.reason, 0) + 1
