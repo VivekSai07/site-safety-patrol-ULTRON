@@ -44,6 +44,9 @@ def build_detector(args, vlm):
     if kind == "replay":
         with open(option) as handle:
             return ReplayDetector(json.load(handle))
+    if kind == "om_ros":
+        from . import om_ros
+        return om_ros.build(option)
     raise ValueError(f"Unknown detector {args.detector!r}")
 
 
@@ -140,6 +143,19 @@ def build_navigator(args, mission):
         navigator = ContractNavigator(backend, config.navigation, mission, backend.map_id, backend.map_version,
                                       spin=lambda: rclpy.spin_once(node, timeout_sec=0.02))
         return navigator, free_space(backend.footprint, config.navigation.get("target_clearance_m", args.clearance))
+    if args.navigator == "om_view":
+        # Through the ros2_ws nav_contract_server (nav/navigate_to_view); om_view.py.
+        if not args.map:
+            sys.exit("--navigator om_view needs --map DIR (map_meta.json of the map the ROS stack localises in)")
+        import rclpy
+        from ..autonomy.config import load_sim_slam_config
+        from .om_view import OmViewNavigator, ros_sender
+        meta = json.loads((Path(args.map) / "map_meta.json").read_text())
+        if not rclpy.ok():
+            rclpy.init()
+        node = rclpy.create_node("ultron_pipeline_om_view")
+        return OmViewNavigator(ros_sender(node, args.om_view_action), load_sim_slam_config().navigation, mission,
+                               meta["map_id"], int(meta["map_version"])), None
     return Passive(), None
 
 
@@ -351,7 +367,7 @@ def main(argv=None):
     common.add_argument("--map", help="saved map folder (ultron.autonomy): its id keys the object map; "
                                       "--navigator contract navigates in it")
     common.add_argument("--mission", help="mission id; use the same one for survey and inspect")
-    common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE")
+    common.add_argument("--detector", default="vlm", help="vlm | yolo[:WEIGHTS] | replay:FILE | om_ros[:TOPIC][,oracle=1] (ros2_ws ladder_detector, om_ros.py)")
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
@@ -378,9 +394,12 @@ def main(argv=None):
     survey.set_defaults(action=command_survey)
 
     moving = argparse.ArgumentParser(add_help=False)
-    moving.add_argument("--navigator", choices=["passive", "operator", "dashboard", "contract"], default="passive",
+    moving.add_argument("--navigator", choices=["passive", "operator", "dashboard", "contract", "om_view"], default="passive",
                         help="how missing views are reached: not at all, a person drives, goals through "
-                             "the dashboard bridge, or the ultron.autonomy navigation contract")
+                             "the dashboard bridge, the ultron.autonomy navigation contract, or the ros2_ws "
+                             "nav_contract_server (om_view)")
+    moving.add_argument("--om-view-action", default="/ultron/live/nav/navigate_to_view",
+                        help="NavigateToView action for --navigator om_view (sim: /ultron/sim/...)")
     moving.add_argument("--clearance", type=float, default=0.45, help="free radius a goal needs, metres")
     moving.add_argument("--no-map-check", action="store_true", help="send goals even before the dashboard has a map")
 

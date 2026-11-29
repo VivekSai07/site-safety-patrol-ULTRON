@@ -95,3 +95,19 @@ def test_replay_stack_excludes_command_sub_launches():
     assert includes('sim') == {name for name, _ in SUB_LAUNCHES}
     assert includes('replay') == {name for name, _ in SUB_LAUNCHES} - set(CONTROL_SUB_LAUNCHES)
     assert includes('live') == includes('sim')
+
+
+def test_team_adapter_maps_backends_and_team_topic_names():
+    adapter = importlib.util.spec_from_file_location('team_adapter', LAUNCH / 'team_adapter.launch.py')
+    module = importlib.util.module_from_spec(adapter)
+    adapter.loader.exec_module(module)
+    assert {b: module.odom_source(b) for b in ('om_mola', 'om_kiss', 'om_b2')} == \
+        {'om_mola': 'mola', 'om_kiss': 'kiss', 'om_b2': 'b2'}
+    with pytest.raises(ValueError):
+        module.odom_source('team_kiss')   # the team backend is started by scripts/robot/launch.sh, not here
+    assert dict(module.team_remaps('/scan_cloud')) == {
+        'sensors/lidar/points': '/scan_cloud', 'state/odom': '/odom', 'map': '/map',
+        'map_metadata': '/map_metadata', 'sensors/scan': '/scan'}
+    args = {a.name: a for a in module.generate_launch_description().get_launch_arguments()}
+    assert args['backend'].choices == ['om_b2', 'om_kiss', 'om_mola']
+    assert args['use_sim_time'].default_value[0].text == 'false'

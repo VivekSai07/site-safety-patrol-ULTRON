@@ -7,7 +7,9 @@ so mapping/localization/nav graphs are unchanged. Relative topic names (mode nam
 Detector backend: sim => oracle_sim (simulation ground truth, every detection labelled ORACLE);
 replay/live => yolo, which reports UNAVAILABLE unless weights are supplied locally (not in repo).
 The mission never publishes velocities; it moves only through nav/navigate_to_view (Agent D).
-Extra arguments (zone_file, route_file, memory_db, run_dir, evidence_dir, ladder_backend, weights)
+Ladder identity: identity_backend:=objectmap (default; the team pipeline's ObjectMap assigns LAD IDs, the
+tracker writes none) or om_registry (the tracker's LAD IDs in memory_db, legacy memory.py SQLite).
+Extra arguments (zone_file, route_file, memory_db, identity_backend, run_dir, evidence_dir, ladder_backend, weights)
 can only be set when this file is launched directly; the stack passes the sub-launch contract only.
 """
 import math
@@ -27,6 +29,7 @@ EXTRA_ARGS = {
     'zone_file': '',            # empty: sim uses the hall zone; live needs mission/set_patrol_zone
     'route_file': '',
     'memory_db': os.path.join('~', '.ultron', 'memory', 'ultron_registry.sqlite'),
+    'identity_backend': 'objectmap',
     'run_dir': os.path.join('~', '.ultron', 'missions'),
     'evidence_dir': os.path.join('~', '.ultron', 'evidence'),
     'ladder_backend': '',       # empty: oracle_sim in sim, yolo otherwise
@@ -80,7 +83,8 @@ def _nodes(context):
                                           'run_mode': run_mode,
                                           'oracle_depth_masks': run_mode == 'sim' and backend == 'oracle_sim'}]),
         Node(package='ultron_b2_perception', executable='ladder_tracker', name='ladder_tracker', output='screen',
-             parameters=[perception_cfg, {'memory_db': memory_db}]),
+             parameters=[perception_cfg, {'memory_db': memory_db,
+                                          'identity_backend': get(LC('identity_backend'))}]),
         Node(package='ultron_b2_mission', executable='mission_manager', name='mission_manager', output='screen',
              parameters=[mission_cfg, mission_params]),
         Node(package='ultron_b2_mission', executable='capture_coordinator', name='capture_coordinator',

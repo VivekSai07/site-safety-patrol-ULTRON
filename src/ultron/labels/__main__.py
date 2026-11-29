@@ -1,4 +1,8 @@
-"""python -m ultron.labels --photos DIR [--backend cloud|ollama|both] [--out outputs/labels]"""
+"""python -m ultron.labels --photos DIR | --objectmap DIR [--backend cloud|ollama|both] [--out outputs/labels]
+
+--objectmap reads the ladders of a pipeline object map (runs/sites/<site>/<map-id>: objects.json and
+keyframes.json) and sends each one only its best few keyframes (--max-photos), one per side first.
+The result is label evidence for a human reviewer, never a safe-to-use verdict."""
 import argparse
 from datetime import date
 import json
@@ -26,9 +30,38 @@ def ladders(photos, groups):
     return out
 
 
+def objectmap_ladders(root, max_photos=3, only=None):
+    """{object id: [keyframe paths]} for each ladder still on the map, best per side first.
+
+    Each photo costs one vision-model call to locate the label, so few, varied, sharp views are sent:
+    the best keyframe of each side (pipeline keyframe quality: score, size, sharpness), then the next best."""
+    from ..pipeline.keyframes import quality
+    from ..pipeline.types import Keyframe
+    root = Path(root)
+    objects = json.loads((root / "objects.json").read_text()) if (root / "objects.json").is_file() else []
+    keyframes = [Keyframe(**item) for item in json.loads((root / "keyframes.json").read_text())] \
+        if (root / "keyframes.json").is_file() else []
+    out = {}
+    for item in objects:
+        if item.get("kind") != "ladder" or item.get("status") in ("REJECTED", "MOVED") or (only and item["id"] not in only):
+            continue
+        ranked = sorted((k for k in keyframes if k.object_id == item["id"] and (root / k.file).is_file()),
+                        key=quality, reverse=True)
+        sides, rest = {}, []
+        for keyframe in ranked:
+            (rest if keyframe.side in sides else sides.setdefault(keyframe.side, [])).append(keyframe)
+        chosen = [group[0] for group in sides.values()] + rest
+        if chosen:
+            out[item["id"]] = [root / k.file for k in chosen[:max_photos]]
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m ultron.labels", description=__doc__)
-    parser.add_argument("--photos", type=Path, required=True, help="nesseler-data/photos")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--photos", type=Path, help="nesseler-data/photos")
+    source.add_argument("--objectmap", type=Path, help="pipeline object map folder (runs/sites/SITE/MAP-ID)")
+    parser.add_argument("--max-photos", type=int, default=3, help="--objectmap: keyframes per ladder (one model call each)")
     parser.add_argument("--dataset", type=Path, default=DATASET, help="groups + expected values JSON")
     parser.add_argument("--backend", choices=("cloud", "ollama", "both"), default="both")
     parser.add_argument("--out", type=Path, default=Path("outputs/labels"))
@@ -39,7 +72,8 @@ def main(argv=None):
     today = tuple(int(x) for x in args.today.split("-")) if args.today else (date.today().year, date.today().month)
     dataset = json.loads(args.dataset.read_text())
     expected = dataset.get("expected", {})
-    plan = ladders(args.photos, dataset.get("groups", {}))
+    plan = (objectmap_ladders(args.objectmap, args.max_photos, args.only) if args.objectmap
+            else ladders(args.photos, dataset.get("groups", {})))
     if args.only:
         plan = {k: v for k, v in plan.items() if k in args.only}
 

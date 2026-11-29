@@ -2,9 +2,10 @@
 
 Subscribes ``perception/ladder_observations`` and ``state/localization`` (map id/version).
 Publishes ``perception/ladder_candidates`` (LadderCandidateArray, latched) on change and at 1 Hz.
-Ambiguity is preserved (AMBIGUOUS candidates are never merged). Optional persistence of ladder
-identity through ``src/ultron/memory.py`` when ``memory_db`` is set; priors for the current map
-are loaded so a stationary ladder keeps its asset ID across patrols.
+Ambiguity is preserved (AMBIGUOUS candidates are never merged). ``identity_backend``: ``objectmap``
+(default) keeps only map-scoped CAND IDs here and leaves LAD IDs to the team pipeline's ObjectMap;
+``om_registry`` persists ladder identity through ``src/ultron/memory.py`` (``memory_db``) and loads the
+current map's priors so a stationary ladder keeps its asset ID across patrols.
 """
 import sys
 
@@ -33,7 +34,10 @@ def main(argv=None):
                                          ambiguity_ratio=float(p('ambiguity_ratio', 0.5).value),       # PROPOSED
                                          missing_after=int(p('missing_after_views', 3).value))         # PROPOSED
             self.map_frame = p('map_frame', 'map').value
-            db = p('memory_db', '').value
+            backend = p('identity_backend', 'objectmap').value
+            db = registry_store.identity_registry_path(backend, p('memory_db', '').value)
+            self.get_logger().info(f'identity_backend {backend}'
+                                   + ('' if db else ': no LAD IDs written (ObjectMap owns ladder identity)'))
             self.registry = None
             if db:
                 try:
