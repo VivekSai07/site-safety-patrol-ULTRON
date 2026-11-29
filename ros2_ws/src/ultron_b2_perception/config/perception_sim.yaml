@@ -17,3 +17,4 @@
     association_radius_m: 0.65
     ambiguity_ratio: 0.5
     missing_after_views: 3
+    identity_backend: objectmap     # objectmap (team pipeline owns LAD IDs) | om_registry (legacy SQLite)

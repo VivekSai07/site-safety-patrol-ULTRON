@@ -49,6 +49,8 @@ def record(**overrides):
 
 PASS_RECORD = dict(asset_id='LAD-001', status='AUTOMATED_PASS', reason='No defect detected',
                    checks={'stiles': 'PASS', 'rungs': 'PASS', 'bottom_feet': 'PASS'}, label_status='VALID')
+# The app shell's own files (every page is served from static/app.html).
+APP_ASSETS = ('/static/app.js', '/static/app-plan.js', '/static/app-main.js', '/static/app.css', '/static/i18n.js')
 
 
 @unittest.skipUnless(HAVE_DASHBOARD, 'dashboard extras not installed (pip install -e .[dashboard])')
@@ -65,7 +67,13 @@ class DashboardApiTest(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
 
     def test_pages_are_served(self):
-        for path in ('/', '/ladder', '/history', '/static/i18n.js', '/static/ladder.js', '/static/history.js'):
+        # every page is the same app shell; the path only picks the opening view
+        for path in ('/', '/ladder', '/history', '/patrol?mission=PATROL-01'):
+            with self.subTest(path):
+                response = self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn('/static/app.js', response.text)
+        for path in APP_ASSETS:
             with self.subTest(path):
                 self.assertEqual(self.client.get(path).status_code, 200)
 
@@ -432,9 +440,9 @@ class NavigationTest(unittest.TestCase):
         self.assertEqual(client.get('/api/map.png').status_code, 404)
 
     def test_pages_and_scripts_are_revalidated(self):
-        # a cached old live.js against a new index.html hid the Start exploration button
+        # a cached old script against a new page once hid a robot control: pages and scripts revalidate
         client, _ = self.make()
-        for path in ('/', '/history', '/ladder', '/patrol', '/static/live.js', '/static/i18n.js', '/static/patrol.js'):
+        for path in ('/', '/history', '/ladder', '/patrol', *APP_ASSETS):
             response = client.get(path)
             self.assertEqual((response.status_code, response.headers.get('cache-control')), (200, 'no-cache'), path)
 
