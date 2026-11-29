@@ -194,6 +194,7 @@ def _judged(item, mine, sources, details, count):
         # not from the model not finding the part: a missing spreader is not "no spreader on this ladder".
         state = form.NOT_VISIBLE
     image, box = item.get("image"), item.get("box")
+    confidence = item.get("confidence", 0)
     remark = str(item.get("reason") or "").strip()
     seen = str(item.get("seen") or "").strip()
     photo = None
@@ -211,13 +212,18 @@ def _judged(item, mine, sources, details, count):
             state, remark = form.NOT_VISIBLE, (remark + " (ohne Bildausschnitt)").strip()
         elif state == form.OK and detail is not None and detail < mine.detail:
             state, remark = form.NOT_VISIBLE, f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m)."
+        elif state == form.DEFECT and crops_shown and (source[1] is None or (rows and mine.id not in rows)):
+            # A defect seen only in the overview, or in a crop of another part, is kept as a suspicion for a
+            # person (amber), not a verdict (red): a false alarm costs a look, but not a ladder taken out of use.
+            confidence = 0.0
+            remark = ("Verdacht, nicht im Ausschnitt des Teils belegt: " + remark).strip()
     elif state in (form.OK, form.DEFECT):
         state, remark = form.NOT_VISIBLE, (remark + " (ohne Fotobeleg)").strip()
     if seen and state in (form.OK, form.DEFECT):
         remark = (remark + f" [Bild {image}: {seen}]").strip()
     return {"id": mine.id, "status": state, "severity": item.get("severity", "none"), "remark": remark,
             "image": photo if photo is not None and photo < count else None, "box": box,
-            "confidence": item.get("confidence", 0)}
+            "confidence": confidence}
 
 
 def read(vlm, frames, details=None, focal_px=None, language="German", crops=None, labels=None,

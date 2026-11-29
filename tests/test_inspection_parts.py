@@ -13,7 +13,7 @@ from ultron.labels.inline import candidates, merge, read_labels
 from ultron.pipeline import evidence, parts
 from ultron.pipeline.coverage import missing_views
 from ultron.pipeline.types import Keyframe, SiteObject
-from ultron.protocol import form, sections
+from ultron.protocol import assess, form, sections
 from ultron.protocol.crops import Crop, job_images, source_detail, to_photo
 from ultron.protocol.frames import Frame
 
@@ -362,6 +362,24 @@ class LabelViewTest(unittest.TestCase):
         self.assertEqual(by_id["1.2"]["status"], form.OK)                  # rails: the lower band shows them
         self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)         # feet: not in the lower crop
         self.assertIn("zeigt dieses Teil nicht", by_id["5.1"]["remark"])
+
+    def test_a_defect_seen_only_in_the_overview_or_another_parts_crop_is_a_suspicion(self):
+        frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
+        lower = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria)
+        vlm = SectionCropTest.Vlm(cite=0)
+        vlm.state = "DEFECT"
+        by_id = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
+        self.assertEqual((by_id["1.2"]["status"], by_id["1.2"]["confidence"]), (form.DEFECT, 0.9))  # its own crop
+        self.assertEqual((by_id["5.1"]["status"], by_id["5.1"]["confidence"]), (form.DEFECT, 0.0))  # feet: not shown
+        self.assertIn("Verdacht", by_id["5.1"]["remark"])
+        vlm.cite = 1                                                            # the overview
+        by_id = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
+        self.assertEqual(by_id["1.2"]["confidence"], 0.0)
+        # assess turns a zero-confidence defect into a suspicion for a person (amber), not a red verdict
+        sheet = assess.assess({"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"},
+                               "criteria": [{**by_id["1.2"], "image": 0}]}, photo_count=2)
+        self.assertEqual((sheet["criteria"]["1.2"]["status"], sheet["criteria"]["1.2"]["suspected"]),
+                         (form.HUMAN_CHECK, True))
 
 
 class ApplicabilityTest(unittest.TestCase):
