@@ -65,6 +65,15 @@ class Objects:
         return o
 
 
+class CountingVlm(OpenAIVlm):
+    """Counts every request (`requests`), answered from the cache or not; `calls` counts only cache misses."""
+    requests = 0
+
+    def _ask(self, *args, **kwargs):
+        self.requests += 1
+        return super()._ask(*args, **kwargs)
+
+
 class World:
     def __init__(self, data, world):
         self.renders = data / f"{world}_render"
@@ -203,7 +212,7 @@ def main():
     args = ap.parse_args()
     world = World(args.data, args.world)
     args.out.mkdir(parents=True, exist_ok=False)
-    vlm = OpenAIVlm(model=args.model, triage_model=args.model, base_url=args.base_url, api_key="ollama",
+    vlm = CountingVlm(model=args.model, triage_model=args.model, base_url=args.base_url, api_key="ollama",
                     cache_dir=args.data / "vlm-cache", timeout=900)
     store = Store(args.out)
     summary = {}
@@ -227,11 +236,12 @@ def main():
         if args.no_part_views:
             kwargs.update(part_views=False, max_replan_views=0)
         inspection = Inspection(objects, keyframes, vlm, store, survey, navigator, camera, **kwargs)
-        calls0 = vlm.calls
+        calls0, requests0 = vlm.calls, vlm.requests
         inspection.inspect(site_object)
         summary[ladder] = {"goals": navigator.goals, "views_seen": survey.seen, "kf_views": survey.kf_views,
                            "keyframes": len(keyframes.for_object(ladder)), "status": site_object.status,
                            "result": site_object.result, "vlm_calls": vlm.calls - calls0,
+                           "vlm_requests": vlm.requests - requests0,
                            "seconds": round(time.time() - start, 1)}
         print(f"{ladder}: {site_object.status} {site_object.result.get('status')} goals {len(navigator.goals)} "
               f"keyframes {summary[ladder]['keyframes']} calls {vlm.calls - calls0} {summary[ladder]['seconds']} s",

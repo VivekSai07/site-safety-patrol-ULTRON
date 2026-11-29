@@ -82,7 +82,8 @@ def score_run(run, gt, renders):
                         cx, cy = (got["box"][0] + got["box"][2]) / 2, (got["box"][1] + got["box"][3]) / 2
                         holding = [c for c in crops if c["box"][0] <= cx <= c["box"][2] and c["box"][1] <= cy <= c["box"][3]]
                         supported = any(cid in PART_ROWS.get(c["part"].split("-")[0], set()) for c in holding)
-            rows[cid] = {"truth": want, "status": status, "supported": supported, "suspected": got.get("suspected")}
+            rows[cid] = {"truth": want, "status": status, "supported": supported, "suspected": got.get("suspected"),
+                         "dropped": status == "not_visible" and "nicht belegt" in (got.get("remark") or "")}
         n = len(rows)
         decided = [c for c, r in rows.items() if r["status"] in ("ok", "defect")]
         correct = [c for c in decided if rows[c]["status"] == rows[c]["truth"]]
@@ -93,6 +94,7 @@ def score_run(run, gt, renders):
         false_suspicions = [c for c, r in rows.items() if r["truth"] == "ok" and r["status"] == "human_check" and r["suspected"]]
         unsupported = [c for c, r in rows.items() if r["status"] == "ok" and r["supported"] is False]
         missed_as_ok = [c for c in defects if rows[c]["status"] == "ok"]
+        dropped = [f"{c}({rows[c]['truth']})" for c, r in rows.items() if r.get("dropped")]
         master = {}
         for field, key in MASTER.items():
             t = truth["data"].get(key)
@@ -106,10 +108,10 @@ def score_run(run, gt, renders):
             master["naechste_pruefung"] = None if ni.get("year") is None else (ni.get("year"), ni.get("month")) == (y, m)
         out[ladder] = {"rows": n, "decided": len(decided), "correct": len(correct), "defects": len(defects),
                        "found": found, "suspected": suspected, "false_defects": false_defects, "false_suspicions": false_suspicions,
-                       "unsupported_ok": unsupported, "missed_as_ok": missed_as_ok, "light": last.get("light"),
+                       "unsupported_ok": unsupported, "missed_as_ok": missed_as_ok, "dropped_defects": dropped, "light": last.get("light"),
                        "master": master, "result": last["result"],
                        "truth_result": truth.get("result"), "goals": len(info.get("goals", [])),
-                       "keyframes": info.get("keyframes"), "vlm_calls": info.get("vlm_calls"),
+                       "keyframes": info.get("keyframes"), "vlm_calls": info.get("vlm_requests", info.get("vlm_calls")),
                        "label_conflicts": (last.get("label_reader") or {}).get("conflicts", []),
                        "detail": rows}
     return out
@@ -127,6 +129,8 @@ def table(name, scored):
     alarm_good = [f"{k} {s.get('light')}" for k, s in scored.items()
                   if s.get("light") in ("red", "amber") and s["truth_result"] == "ok"]
     false_susp = sum(len(s.get("false_suspicions", [])) for s in scored.values())
+    dropped = [d for s in scored.values() for d in s.get("dropped_defects", [])]
+    dropped_ok, dropped_bad = sum(d.endswith("(ok)") for d in dropped), sum(d.endswith("(defect)") for d in dropped)
     m_right = sum(1 for s in scored.values() for v in s["master"].values() if v)
     m_wrong = sum(1 for s in scored.values() for v in s["master"].values() if v is False)
     m_all = sum(len(s["master"]) for s in scored.values())
@@ -135,7 +139,7 @@ def table(name, scored):
     print(f"| {name} | {tot['decided']}/{tot['rows']} ({100 * tot['decided'] / max(1, tot['rows']):.0f} %) | "
           f"{tot['correct']}/{tot['decided']} ({100 * tot['correct'] / max(1, tot['decided']):.0f} %) | "
           f"{found}/{tot['defects']} (+{susp} suspected) | {missed_ok} | {false} (+{false_susp} suspected) | "
-          f"{', '.join(alarm_good) or 'none'} | {unsup} | "
+          f"{', '.join(alarm_good) or 'none'} | {dropped_ok} / {dropped_bad} | {unsup} | "
           f"{m_right} right, {m_wrong} wrong of {m_all} | {', '.join(green_bad) or 'none'} | {goals} | {calls} |")
 
 
@@ -148,8 +152,8 @@ def main():
     gt = json.loads((args.data / f"{args.world}_gt.json").read_text())
     renders = args.data / f"{args.world}_render"
     print("| run | decided | correct of decided | defects found | defect rows called OK | false defects | "
-          "red/amber on a good ladder | unsupported OK | master data | green with a real defect | view goals | VLM calls |")
-    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
+          "red/amber on a good ladder | unpinned defects dropped (truth ok / defect) | unsupported OK | master data | green with a real defect | view goals | VLM requests (cache hits too) |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for run in args.runs:
         scored = score_run(run, gt, renders)
         (run / "score.json").write_text(json.dumps(scored, indent=1, default=str))
@@ -160,7 +164,7 @@ def main():
         for ladder, s in scored.items():
             print(f"  {ladder}: decided {s['decided']}/{s['rows']} correct {s['correct']} found {s['found']} of "
                   f"{s['defects']} suspected {s['suspected']} called-ok {s.get('missed_as_ok')} false {s['false_defects']} susp {s.get('false_suspicions')} "
-                  f"unsupported {s['unsupported_ok']} light {s.get('light')} "
+                  f"unsupported {s['unsupported_ok']} dropped {s.get('dropped_defects')} light {s.get('light')} "
                   f"result {s['result']} (truth {s['truth_result']}) master {s['master']} conflicts {s['label_conflicts']}")
 
 

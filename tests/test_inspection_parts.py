@@ -376,37 +376,34 @@ class LabelViewTest(unittest.TestCase):
         self.assertEqual(by_id["5.1"]["status"], form.NOT_VISIBLE)         # feet: not in the lower crop
         self.assertIn("zeigt dieses Teil nicht", by_id["5.1"]["remark"])
 
-    def test_a_defect_seen_only_in_the_overview_or_another_parts_crop_is_a_suspicion(self):
+    def test_a_defect_not_pinned_to_its_part_is_unknown_and_one_from_too_far_a_suspicion(self):
         frames = [Frame(noise(seed=s), name=f"p{s}") for s in range(2)]
         lower = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 900, 0.6, rows=parts.STANDING[1].criteria)
-        vlm = SectionCropTest.Vlm(cite=0)
-        vlm.state = "DEFECT"
-        by_id = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
-        self.assertEqual((by_id["1.2"]["status"], by_id["1.2"]["confidence"]), (form.DEFECT, 0.9))  # its own crop
-        self.assertEqual((by_id["5.1"]["status"], by_id["5.1"]["confidence"]), (form.DEFECT, 0.0))  # feet: not shown
-        self.assertIn("Verdacht", by_id["5.1"]["remark"])
-        vlm.cite = 1                                                            # the overview
-        by_id = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
-        self.assertEqual(by_id["1.2"]["confidence"], 0.0)
-        # no box, or a point: an OK is refused, a defect is a suspicion; a box past the image edge is clamped
-        for box, ok_state, defect_confidence in (([0, 0, 0, 0], form.NOT_VISIBLE, 0.0), (None, form.NOT_VISIBLE, 0.0),
-                                                 ([0, 0, 2000, 1400], form.OK, 0.9)):
-            vlm = SectionCropTest.Vlm(cite=0, box=box)
-            got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
-            self.assertEqual(got["1.2"]["status"], ok_state)
-            if box and box[2] > 1000:
-                self.assertEqual(got["1.2"]["box"], lower.box)                  # the whole crop, not beyond it
-            vlm.state = "DEFECT"
-            got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 900.0], 643.6, crops=[lower])["criteria"]}
-            self.assertEqual(got["1.2"]["confidence"], defect_confidence)
+
+        def judged(crop, cite=0, box=(100, 100, 900, 900), state="DEFECT", details=(300.0, 900.0)):
+            vlm = SectionCropTest.Vlm(cite=cite, box=box)
+            vlm.state = state
+            return {c["id"]: c for c in sections.read(vlm, frames, list(details), 643.6, crops=[crop])["criteria"]}
+
+        got = judged(lower)
+        self.assertEqual((got["1.2"]["status"], got["1.2"]["confidence"]), (form.DEFECT, 0.9))  # its own crop
+        self.assertEqual(got["5.1"]["status"], form.NOT_VISIBLE)                                # feet: not shown
+        self.assertIn("nicht belegt", got["5.1"]["remark"])
+        self.assertEqual(judged(lower, cite=1)["1.2"]["status"], form.NOT_VISIBLE)              # the overview
+        # no box, or a point: neither an OK nor a defect is taken; a box past the image edge is clamped
+        for box in (None, [0, 0, 0, 0]):
+            self.assertEqual(judged(lower, box=box)["1.2"]["status"], form.NOT_VISIBLE)
+            self.assertEqual(judged(lower, box=box, state="OK")["1.2"]["status"], form.NOT_VISIBLE)
+        wide = judged(lower, box=[0, 0, 2000, 1400], state="OK")["1.2"]
+        self.assertEqual((wide["status"], wide["box"]), (form.OK, lower.box))                  # the whole crop, not beyond
         # a wear defect (CONDITION, 800 px/m) from a crop at 400 px/m is a suspicion; a bent rail (SHAPE) stands
         coarse = Crop(1, "lower", [100, 300, 900, 1000], noise((800, 400)), 400, 1.6, rows=parts.STANDING[1].criteria)
-        got = {c["id"]: c for c in sections.read(vlm, frames, [300.0, 400.0], 643.6, crops=[coarse])["criteria"]}
-        self.assertEqual((got["1.4"]["confidence"], got["1.1"]["confidence"]), (0.0, 0.9))
-        # assess turns a zero-confidence defect into a suspicion for a person (amber), not a red verdict
+        got = judged(coarse, details=(300.0, 400.0))
+        self.assertEqual((got["1.4"]["status"], got["1.4"]["confidence"], got["1.1"]["confidence"]), (form.DEFECT, 0.0, 0.9))
+        # assess turns that zero-confidence defect into a suspicion for a person (amber), not a red verdict
         sheet = assess.assess({"ladder": {"aufstiegsart": "Stehleiter", "werkstoff": "Aluminium"},
-                               "criteria": [{**by_id["1.2"], "image": 0}]}, photo_count=2)
-        self.assertEqual((sheet["criteria"]["1.2"]["status"], sheet["criteria"]["1.2"]["suspected"]),
+                               "criteria": [got["1.4"]]}, photo_count=2)
+        self.assertEqual((sheet["criteria"]["1.4"]["status"], sheet["criteria"]["1.4"]["suspected"]),
                          (form.HUMAN_CHECK, True))
 
 

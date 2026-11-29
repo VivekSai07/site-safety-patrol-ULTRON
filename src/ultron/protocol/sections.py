@@ -103,13 +103,14 @@ SECTION_LOOK = {
     "2": "count the rungs or steps you see and the gaps between them: is any gap twice as wide as the others (a rung "
          "missing)? Is any rung bent, tilted or off its joint at a rail?",
     "3": "between the front and back legs: is there a spreader strap or bar, attached at both ends, taut? Or none, "
-         "or hanging from one leg? A free-standing ladder (A-frame, step ladder, step stool) always has one: none "
-         "where it belongs is a DEFECT (missing), not N_A.",
-    "4": "hinges, rivets, brackets and the top cap: present, attached, any rust (orange-brown) or broken piece?",
+         "or hanging from one leg?",
+    "4": "hinges, rivets, brackets and the top cap: present, attached, any rust (orange-brown) or broken piece? "
+         "Only these fittings: marks on the rails or rungs belong to sections 1 and 2.",
     "5": "each rail end on the floor: does it end in a foot cap (a separate dark end piece), or in bare metal? Is a "
          "cap split or worn down?",
     "6": "any accessory (rail extension, foot widener, wall stand-off): present and attached? Or none fitted?",
-    "7": "a label, pictogram strip or sticker on the rails: where, and is it legible?",
+    "7": "a label, pictogram strip or sticker on the rails: where, and is it legible? Text too small or too far "
+         "away to read is UNKNOWN, not a DEFECT: DEFECT only for a label or pictogram missing, torn or worn off.",
 }
 MAX_IMAGES = 5   # per call: the overview and four crops (a small local model loses track beyond that)
 
@@ -240,17 +241,18 @@ def _judged(item, mine, sources, details, count):
         elif state == form.OK and detail is not None and detail < mine.detail:
             state, remark = form.NOT_VISIBLE, f"Aufnahme zu grob für dieses Kriterium ({detail:.0f} von {mine.detail} px/m)."
         elif state == form.DEFECT:
-            # A defect not pinned to the part it is about (seen only in the overview, in a crop of another
-            # part, with no box, or from a photo too coarse for the row) is kept as a suspicion for a person
-            # (amber), not a verdict (red): a false alarm costs a look, but not a ladder taken out of use.
-            why = ("nur in der Übersicht" if source[1] is None and crops_shown else
-                   f"Ausschnitt {source[2].part} zeigt dieses Teil nicht" if rows and mine.id not in rows else
-                   "ohne Bildausschnitt" if box is None else
-                   f"Aufnahme zu grob ({detail:.0f} von {mine.detail} px/m)" if detail is not None and detail < mine.detail
-                   else None)
-            if why:
+            # A defect not pinned to the part it is about (seen only in the overview, in a crop of another part,
+            # or with no box) is unseen: UNKNOWN, as a defect without a photo is, its remark kept and the row
+            # left open for a closer view. One pinned to its part but from a photo too coarse for the row is
+            # kept as a suspicion for a person (amber), not a verdict (red): `assess`'s "a false alarm costs a look".
+            unpinned = ("nur in der Übersicht" if source[1] is None and crops_shown else
+                        f"Ausschnitt {source[2].part} zeigt dieses Teil nicht" if rows and mine.id not in rows else
+                        "ohne Bildausschnitt" if box is None else None)
+            if unpinned:
+                state, remark = form.NOT_VISIBLE, (f"Mangel genannt, aber nicht belegt ({unpinned}): " + remark).strip()
+            elif detail is not None and detail < mine.detail:
                 confidence = 0.0
-                remark = (f"Verdacht ({why}): " + remark).strip()
+                remark = (f"Verdacht (Aufnahme zu grob, {detail:.0f} von {mine.detail} px/m): " + remark).strip()
     elif state in (form.OK, form.DEFECT):
         state, remark = form.NOT_VISIBLE, (remark + " (ohne Fotobeleg)").strip()
     if seen and state in (form.OK, form.DEFECT):

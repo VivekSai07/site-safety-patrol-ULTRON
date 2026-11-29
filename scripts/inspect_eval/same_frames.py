@@ -15,10 +15,9 @@ from ultron.pipeline.inspection import Inspection
 from ultron.pipeline.keyframes import KeyframeStore
 from ultron.pipeline.types import SiteObject
 from ultron.protocol.store import Store
-from ultron.protocol.vlm import OpenAIVlm
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from run_eval import CALIBRATION, Objects  # noqa: E402
+from run_eval import CALIBRATION, CountingVlm, Objects  # noqa: E402
 
 
 class Survey:
@@ -42,7 +41,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
     saved = {o["id"]: o for o in json.loads((args.run / "objects.json").read_text())}
     keyframes = KeyframeStore(args.run)
-    vlm = OpenAIVlm(model=args.model, triage_model=args.model, base_url=args.base_url, api_key="ollama",
+    vlm = CountingVlm(model=args.model, triage_model=args.model, base_url=args.base_url, api_key="ollama",
                     cache_dir=args.cache, timeout=900)
     store = Store(args.out)
     summary = {}
@@ -52,7 +51,7 @@ def main():
         site_object = SiteObject(**fields)
         objects = Objects([site_object])
         inspection = Inspection(objects, keyframes, vlm, store, Survey(), min_sightings=1, mission="SAME", by_section=True)
-        start, calls0 = time.time(), vlm.calls
+        start, calls0, requests0 = time.time(), vlm.calls, vlm.requests
         job = inspection.prepare(site_object)
         answer = inspection.ask(job)
         inspection.finish(site_object, job, answer, [])
@@ -61,7 +60,7 @@ def main():
         if source.is_dir():
             source.rename(args.out / "ladders" / ladder)
         summary[ladder] = {"object": object_id, "status": site_object.status, "result": site_object.result,
-                           "photos": [f.name for f in job["frames"]], "vlm_calls": vlm.calls - calls0,
+                           "photos": [f.name for f in job["frames"]], "vlm_calls": vlm.calls - calls0, "vlm_requests": vlm.requests - requests0,
                            "keyframes": len(keyframes.for_object(object_id)), "goals": [],
                            "seconds": round(time.time() - start, 1)}
         print(f"{object_id}={ladder}: {site_object.result.get('status')} calls {vlm.calls - calls0} "
