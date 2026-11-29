@@ -85,9 +85,13 @@ def build_survey(args, store, vlm, sweep_workers=None):
     folder = object_folder(args)
     checked = vlm and not args.no_verify  # sweep objects are announced only once verified
     sweep = Sweep(VlmDetector(vlm), **({"workers": sweep_workers} if sweep_workers else {})) if checked and not args.no_sweep and args.detector != "vlm" else None
+    mount = None
+    if getattr(args, "camera_mount", None):
+        from .survey import load_camera_mount
+        mount = load_camera_mount(args.camera_mount)
     return Survey(build_detector(args, vlm), ObjectMap(folder), KeyframeStore(folder), store,
                   load_calibration(args), args.interval, args.min_sharpness,
-                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep)
+                  verifier=Verifier(vlm) if checked else None, map_id=map_id(args), sweep=sweep, mount=mount)
 
 
 def build_gate(args, survey, navigator, saved_map=None):
@@ -355,6 +359,9 @@ def main(argv=None):
     common.add_argument("--calibration", help="camera/lidar calibration JSON, or bag:PATH")
     common.add_argument("--interval", type=float, default=1.0, help="seconds between processed frames")
     common.add_argument("--min-sharpness", type=float, default=0.0)
+    common.add_argument("--camera-mount", metavar="JSON",
+                        help="T_base_camera for sources whose pose is the robot base (relay, ros2): objects are placed "
+                             "in 3D from the camera, not the base. Default: the pose is taken as the camera's")
     common.add_argument("--model")
     common.add_argument("--triage-model")
     common.add_argument("--base-url")

@@ -50,6 +50,8 @@ REVISIT_AGE = 30.0  # seconds unseen before an object is matched after alignment
 ALIGNED = 0.5       # support after alignment ...
 ALIGN_GAIN = 0.2    # ... and this much more than without
 MERGE_3D = 0.6      # of the smaller object's voxels next to the other's, after alignment: one object
+MERGE_CLOSE = 0.6   # of the smaller object's voxels within a coarse voxel of the other's ...
+MERGE_HOLD = 0.12   # ... and support strength (either way) at least this: pieces of one object
 # A face of an object seen for the first time (an A-frame from its end after its side) lies up to
 # a metre from the faces seen before, touching them only at a corner. It joins the one object it is
 # close to (CLOSE) if the two together are still the size of one: their core's horizontal extent at
@@ -100,17 +102,24 @@ def offset(cells, area):
     return nearest.mean(axis=0) * CELL
 
 
-def one_size(kind, keys, more):
-    """Could two voxel sets be faces of one object of `kind`? Together no larger than one (horizontal
-    extent of both; a kind that may lie is allowed a lying ladder's length when the added voxels are
-    flat), and spanning much the same heights: a ladder lying across a standing one's feet does not."""
+def same_height(keys, more):
+    """Do two voxel sets span much the same heights (5-95 % bands)? A ladder lying across a standing
+    one's feet does not; reflections standing in a glass wall above a ladder lying below it do not."""
     low = [np.percentile(v3.unpack(k)[:, 2], (5, 95)) for k in (keys, more)]
     shared = min(low[0][1], low[1][1]) - max(low[0][0], low[1][0]) + 1
     spanned = max(low[0][1], low[1][1]) - min(low[0][0], low[1][0]) + 1
-    if shared < SAME_HEIGHT * spanned:
+    return shared >= SAME_HEIGHT * spanned
+
+
+def one_size(kind, keys, more):
+    """Could two voxel sets be faces of one object of `kind`? Spanning the same heights, and together
+    no larger than one (horizontal extent, 3-97 % of the voxels; a kind that may lie is allowed a
+    lying ladder's length when the added voxels are flat)."""
+    if not same_height(keys, more):
         return False
     ijk = np.concatenate([v3.unpack(keys), v3.unpack(more)])
-    span = (ijk[:, :2].max(axis=0) - ijk[:, :2].min(axis=0) + 1) * v3.VOXEL
+    low, high = np.percentile(ijk[:, :2], (3, 97), axis=0)
+    span = (high - low + 1) * v3.VOXEL
     extent = KINDS[kind].extent
     if KINDS[kind].lying and (v3.unpack(more)[:, 2].max() + 1) * v3.VOXEL <= LOW:
         extent = max(extent, LYING_LENGTH)
@@ -235,6 +244,7 @@ class ObjectMap:
     def _match3d(self, kind, sight, exclude, known, stamp):
         """The object a sighting with voxels belongs to, None (new) or AMBIGUOUS."""
         scored = self._candidates3d(kind, sight, exclude)
+        self.scored = [(c[2].id, round(c[0], 2), round(c[1], 2)) for c in scored[:3]]  # for diagnostics
         best = scored[0] if scored else None
         tracked = next((c for c in scored if c[2].id == known), None) if known not in exclude else None
         if tracked is not None:
@@ -374,10 +384,9 @@ class ObjectMap:
         def touches(o):
             theirs = self.voxels.get(o.id)
             if mine is not None and theirs is not None and mine.counts and theirs.counts:
-                hit, close = self.overlap(site_object, o)
                 if o.id in site_object.apart:
-                    return hit >= ON_TOP
-                return close >= CLOSE and one_size(o.kind, theirs.core(o.sightings)[0], mine.core(site_object.sightings)[0])
+                    return self.overlap(site_object, o)[0] >= ON_TOP
+                return self._same_in_3d(site_object, o)
             area = footprint(o)
             if len(cells) and len(area):  # footprints decide where both objects have one
                 return (touching(cells, area, 1) >= ON_TOP if o.id in site_object.apart
@@ -412,8 +421,17 @@ class ObjectMap:
         if not (self.voxels.get(a.id) and self.voxels.get(b.id) and self.voxels.get(a.id).counts and self.voxels.get(b.id).counts):
             return False
         small, large = sorted((a, b), key=lambda o: len(self.voxels.get(o.id).counts))
+        if not same_height(self.voxels.get(small.id).core(small.sightings)[0], self.voxels.get(large.id).core(large.sightings)[0]):
+            return False
+        strength, close = self.overlap(small, large)
+        back = self.overlap(large, small)[0]
+        # Pieces of one thing: the smaller lies within a coarse voxel of the other and they hold each
+        # other's voxels at least a little. (Demo room: two halves of one A-frame 0.62-0.95 close,
+        # strength 0.15-0.36; two A-frames 0.3 m apart 0.29 close, strength 0.02-0.05.)
+        if close >= MERGE_CLOSE and max(strength, back) >= MERGE_HOLD:
+            return True
         apart_in_time = small.first_seen > large.last_seen + REVISIT_AGE or large.first_seen > small.last_seen + REVISIT_AGE
-        return self.overlap(small, large, aligned=apart_in_time)[0] >= MERGE_3D
+        return apart_in_time and self.overlap(small, large, aligned=True)[0] >= MERGE_3D
 
     def fragment_of(self, weak, min_sightings=3):
         """The well-seen neighbour (see `beside`) that `weak` is a fragment of, or None: a detector
@@ -423,8 +441,9 @@ class ObjectMap:
                 and weak.sightings < max(min_sightings, RELATIVELY_WEAK * o.sightings)]
         return min(near, key=lambda o: math.dist(o.position, weak.position), default=None)
 
-    def consolidate(self, min_sightings=3, keep=()):
+    def consolidate(self, min_sightings=3, keep=(), only_3d=False):
         """Fold fragments into the objects they belong to. Returns {removed id: id it was merged into}.
+        `only_3d`: only objects that are one in 3D (the periodic pass during a survey).
 
         Ids in `keep` (already announced to someone) survive a merge: if a kept fragment folds
         into an object nobody has heard of, the merged object takes the kept id.
@@ -434,7 +453,7 @@ class ObjectMap:
             for weak in sorted(self._objects.values(), key=lambda o: o.sightings):
                 if weak.id not in self._objects:
                     continue
-                target = self.fragment_of(weak, min_sightings)
+                target = None if only_3d else self.fragment_of(weak, min_sightings)
                 if target is None:  # a duplicate in 3D (a revisit after drift): the better-seen one keeps it
                     target = next((o for o in sorted(self._objects.values(), key=lambda o: -o.sightings)
                                    if o.id != weak.id and o.sightings >= weak.sightings and self._same_in_3d(weak, o)), None)

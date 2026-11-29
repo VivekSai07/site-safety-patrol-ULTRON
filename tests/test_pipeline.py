@@ -1439,9 +1439,10 @@ class RelayTest(unittest.TestCase):
         with socket.create_connection(("127.0.0.1", port), timeout=5) as robot:
             for stamp, pose in ((1.0, (0.0, 0.0, 0.0)), (2.0, (0.5, 0.0, 0.1))):
                 robot.sendall(frame_message(stamp, color, depth, (50, 50, 32, 24), (50, 50, 32, 24), np.eye(3),
-                                            [0, 0, 0], pose=pose))
+                                            [0, 0, 0], pose=pose, odom=(pose[0] - 0.2, pose[1], pose[2])))
         received = list(frames)  # ends when the relay disconnects
         self.assertEqual(received[-1].stamp, 2.0)
+        self.assertEqual(received[-1].odom_pose, (0.3, 0.0, 0.1))  # map <- odom per frame: SLAM corrections show
         last = received[-1]
         self.assertEqual((last.pose, last.image.size, last.depth.shape), ((0.5, 0.0, 0.1), (64, 48), (24, 32)))
         self.assertAlmostEqual(float(np.median(last.depth[last.depth > 0])), 2.5, places=2)

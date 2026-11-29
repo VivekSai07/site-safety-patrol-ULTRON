@@ -72,6 +72,7 @@ SWEEP_AGREE = 2
 HEIGHTS = 50            # floor-plane heights remembered
 # A localisation correction (map <- odom moved) of more than this re-places stored sightings.
 CORRECTION = (0.05, math.radians(1.0))
+MERGE_EVERY = 15.0      # seconds (frame stamps) between merge passes over objects that are one in 3D
 
 
 def new_look(last, pose):
@@ -174,6 +175,7 @@ class Survey:
         self._heights = []      # camera heights over the floor planes seen
         self.unseen = {}        # reason -> keyframes not kept because the photo does not show the object
         self._map_odom = None   # the localisation correction last applied to stored sightings
+        self._merged_at = None  # stamp of the last periodic merge pass
 
     def feed(self, frame, force=False):
         """Process one frame. Returns the objects seen in it (empty if skipped or nothing found)."""
@@ -264,6 +266,7 @@ class Survey:
                 self.objects.seen_together(together)
         self.check_moved(frame, seen)
         self.correct(frame)
+        self.merge_pass(frame.stamp)
         self.announce()
         self.store.save_live(frame)
         best = max(detections, key=lambda d: d.score, default=None)
@@ -348,6 +351,22 @@ class Survey:
         if dropped:
             self.store.emit("keyframes_dropped", keyframes=dropped, reason="photo does not show the object")
         return dropped
+
+    def merge_pass(self, stamp):
+        """Now and then during the survey: objects that turned out to be one in 3D (a revisit after
+        drift, two pieces of one ladder) become one. Fragments by floor cells wait for `tidy`."""
+        if self._merged_at is not None and 0 <= stamp - self._merged_at < MERGE_EVERY:
+            return {}
+        self._merged_at = stamp
+        if self.anchoring and self.anchoring.state != Anchoring.ANCHORED:
+            return {}
+        merged = self.objects.consolidate(keep=self.announced, only_3d=True)
+        for removed, target in merged.items():
+            self.keyframes.reassign(removed, target)
+            self._replace(removed, target)
+            self.store.emit("object_merged", object=removed, into=target, announced=removed in self.announced, by="3d")
+            self.announced.discard(removed)
+        return merged
 
     def correct(self, frame):
         """When the source sends each frame's odometry pose too, map <- odom is known per frame; a jump

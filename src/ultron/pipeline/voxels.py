@@ -269,16 +269,24 @@ class Voxels:
 
 
 def support(sight, voxels, sightings):
-    """Asymmetric overlap: share of the sighting's weight with a core voxel of the object at most one
-    voxel away (each hit counted once), and the share within a coarse voxel (about 0.3-0.6 m)."""
-    keys, _ = voxels.core(sightings)
+    """Asymmetric overlap of a sighting with an object: (strength, close).
+
+    strength: the sighting's weight next to (within one voxel of) the object's core voxels, each
+    hit counted by how often the object was seen there, relative to its well-seen voxels (90th
+    percentile of counts, capped at 1). Voxels an object picked up now and then (the A-frame behind
+    it, seen through its gaps at the same depth) hold a sighting of that other ladder only weakly.
+    close: the plain share within a coarse voxel (about 0.3-0.6 m)."""
+    keys, counts = voxels.core(sightings)
     if not len(keys) or not len(sight.keys):
         return 0.0, 0.0
     w = sight.weights.astype(np.float64)
     total = w.sum() or 1.0
-    hit = near(sight.keys, keys)
+    around = sight.keys[:, None] + NEIGHBOURS[None, :]
+    at = np.minimum(np.searchsorted(keys, around), len(keys) - 1)
+    held = np.where(keys[at] == around, counts[at], 0.0).max(axis=1)
+    strength = np.minimum(1.0, held / max(1.0, float(np.percentile(counts, 90))))
     close = near(coarse(sight.keys), np.unique(coarse(keys)))
-    return float(w[hit].sum() / total), float(w[close].sum() / total)
+    return float((w * strength).sum() / total), float(w[close].sum() / total)
 
 
 def reach(sight, voxels, margin):

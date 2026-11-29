@@ -226,6 +226,8 @@ def relay(port, host="0.0.0.0", log=print):
                               pose=tuple(pose) if pose else None, depth=registered,
                               pose_frame="map" if header["pose"] else ("odometry" if pose else None),
                               camera=Calibration(header["color_k"], size))
+                if header["pose"] and header.get("odom"):  # map <- odom per frame: SLAM corrections re-place objects
+                    frame.odom_pose = tuple(header["odom"])
                 if cloud is not None:  # each cloud goes with one frame: discovery accumulates them
                     frame.cloud, cloud = cloud, None
                 mailbox.put(frame)

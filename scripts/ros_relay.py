@@ -91,14 +91,25 @@ class Relay(Node):
             self.socket = None
             return False
 
-    def pose(self):
-        """Robot (x, y, yaw) in the map from TF, or None while localisation is not publishing."""
-        try:
-            t = self.tf.lookup_transform(self.args.map_frame, self.args.base_frame, Time(), Duration(seconds=0.0)).transform
-        except TransformException:
-            return None
+    def pose(self, stamp=None, parent=None):
+        """Robot (x, y, yaw) in the map (or `parent`) from TF at the image's `stamp` when TF has it
+        there (a turning robot moves the view by degrees in a tenth of a second), else the newest;
+        None while localisation is not publishing."""
+        parent = parent or self.args.map_frame
+        t = None
+        if stamp is not None:
+            try:
+                t = self.tf.lookup_transform(parent, self.args.base_frame, Time(seconds=stamp), Duration(seconds=0.0)).transform
+            except TransformException:
+                t = None
+        if t is None:
+            try:
+                t = self.tf.lookup_transform(parent, self.args.base_frame, Time(), Duration(seconds=0.0)).transform
+            except TransformException:
+                return None
         q = t.rotation
-        self.pose_seen = True
+        if parent == self.args.map_frame:
+            self.pose_seen = True
         return (t.translation.x, t.translation.y,
                 math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
 
@@ -138,7 +149,11 @@ class Relay(Node):
         if message.encoding == "bgr8":
             pixels = pixels[:, :, ::-1]
         rotation, translation = self.depth_to_color(message.header.frame_id)
-        if self.send(frame_message(stamp, pixels, self.depth, self.color_k, self.depth_k, rotation, translation, self.pose())):
+        pose = self.pose(stamp)
+        # The odometry pose of the same moment: map <- odom per frame, so the pipeline sees SLAM's
+        # corrections (a loop closing) and re-places what it placed before them.
+        odom = self.pose(stamp, self.args.odom_frame) if pose is not None and self.args.odom_frame else None
+        if self.send(frame_message(stamp, pixels, self.depth, self.color_k, self.depth_k, rotation, translation, pose, odom)):
             self.last_sent, self.sent = stamp, self.sent + 1
 
     def on_cloud(self, message):
@@ -184,6 +199,7 @@ def main():
     parser.add_argument("--map-cloud-reach", type=float, default=8.0, help="metres around the lidar sent in them")
     parser.add_argument("--map-frame", default="map")
     parser.add_argument("--base-frame", default="base_link")
+    parser.add_argument("--odom-frame", default="odom", help="odometry frame sent beside the map pose; empty: none")
     parser.add_argument("--record", metavar="DIR", default=None,
                         help="also record a ROS 2 bag into DIR/<time>/ (on this machine's disk)")
     add_record_arguments(parser, prefix="record-")

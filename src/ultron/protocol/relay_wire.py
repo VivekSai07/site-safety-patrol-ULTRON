@@ -55,10 +55,12 @@ def unpack(read):
     return header, blobs
 
 
-def frame_message(stamp, color, depth_mm, color_k, depth_k, rotation, translation, pose=None):
-    """color: HxWx3 uint8 RGB. depth_mm: HxW uint16. *_k: (fx, fy, cx, cy). pose: (x, y, yaw) or None."""
+def frame_message(stamp, color, depth_mm, color_k, depth_k, rotation, translation, pose=None, odom=None):
+    """color: HxWx3 uint8 RGB. depth_mm: HxW uint16. *_k: (fx, fy, cx, cy). pose: (x, y, yaw) or None.
+    odom: the same moment's (x, y, yaw) in the odometry frame, or None (older relays send none)."""
     color, depth_mm = np.ascontiguousarray(color, np.uint8), np.ascontiguousarray(depth_mm, np.uint16)
     return pack({"kind": "frame", "stamp": float(stamp), "pose": None if pose is None else [float(v) for v in pose],
+                 "odom": None if odom is None else [float(v) for v in odom],
                  "color_shape": list(color.shape), "depth_shape": list(depth_mm.shape),
                  "color_k": [float(v) for v in color_k], "depth_k": [float(v) for v in depth_k],
                  "rotation": [float(v) for v in np.asarray(rotation).reshape(9)],
