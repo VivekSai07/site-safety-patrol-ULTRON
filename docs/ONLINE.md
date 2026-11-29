@@ -238,3 +238,111 @@ reflections; the no-cross lines keep the robot from driving at them, but do not 
 - A form read takes 10–40 s with Qwen3-VL 8B (eight section calls per ladder). In the sim yard the
   robot finds ladders faster than they are read, so the reader falls behind. The robot never waits
   for it, and what is left is read when the stream ends.
+
+
+## Step-by-step demo run
+
+Moved from the README.
+
+
+**On the robot, all in one container:** `export OPENAI_API_KEY=sk-...`, then `scripts/robot.sh up map`.
+- `manual` (default): dashboard, relay and pipeline.
+- `map`: adds SLAM.
+- `auto`: adds Nav2 and exploration.
+- Also: `status`, `logs NAME`, `down`; build once with `scripts/robot.sh build`.
+
+[ROBOT_CONTAINER.md](ROBOT_CONTAINER.md) explains the modes, the Jetson build and troubleshooting.
+The steps below run the same pieces by hand.
+
+No `PYTHONPATH=src` anywhere: it replaces the PYTHONPATH that sourcing ROS 2 sets, and ROS imports
+break. `pip install -e .` makes `ultron` importable from any folder, and the two ROS scripts find
+`src/` on their own. If you must set it by hand, append: `export PYTHONPATH="$PWD/src${PYTHONPATH:+:$PYTHONPATH}"`.
+
+### Setup and run
+
+**Once, on the pipeline machine (GPU):**
+```bash
+git pull
+python3 -m venv .venv && source .venv/bin/activate
+pip install -U pip && pip install -e '.[protocol,dashboard,bags,detector]'
+```
+
+**Each run**, in this order (`ROBOT` and `GPU` are the two machines' addresses; one machine can be both):
+
+1. **Robot:** SLAM (`/map`, TF `map -> base_link`) and Nav2 up, as the autonomy team starts them.
+2. **Dashboard + ROS bridge** (any machine on the robot's ROS network, ROS 2 sourced, needs the `.venv` above):
+   ```bash
+   scripts/dashboard.sh live --lan            # http://ROBOT:8000; goals, exploration, map, pose
+   ```
+3. **Camera relay on the robot** (ROS 2 sourced; subscribes only, never commands):
+   ```bash
+   python3 scripts/ros_relay.py --to GPU:5600
+   ```
+4. **Pipeline on the GPU machine:**
+   ```bash
+   source .venv/bin/activate
+   export OPENAI_API_KEY=sk-...                # models and settings come from config/vlm.env
+   python -m ultron.protocol check             # two "OK: gpt-6.1-terra ..." lines, a few seconds each
+   python -m ultron.pipeline online --source relay:5600 --detector yolo --interval 0 \
+       --navigator dashboard --dashboard http://ROBOT:8000 --candidates lidar \
+       --mission DEMO-1 --site demo-site
+   ```
+5. **On the dashboard** (Robot tab, *Control the robot*; you draw on the site plan):
+   - **Block an area** (DE *Bereich sperren*), a no-cross line: click across the door, overshooting into both walls; double-click to finish.
+     Also along any floor-to-ceiling glass. No orange ring at an end means it reaches a wall.
+   - **Let it look around** (DE *Umschauen lassen*) starts exploration. The pipeline pauses the explorer at each object, collects its views and
+     resumes it. Ladders, sheets and photos appear on the dashboard as they are read.
+
+**When something goes wrong:**
+- **Exploration fails:** press **Send the robot somewhere** (DE *Roboter irgendwohin schicken*) and click a spot on the plan (Nav2 drives there; goals may cross a line).
+  If Nav2 is down, drive by teleop: the pipeline still maps and reads whatever the camera sees.
+- **No internet for OpenAI:** add `--base-url http://localhost:11434/v1 --model qwen3-vl:8b-instruct --triage-model qwen3-vl:8b-instruct`
+  to the pipeline (a local Ollama).
+- **Ctrl-C the pipeline** once: it stops driving, resumes the explorer and reads what is left.
+- **Dashboard from a laptop:** `ssh -L 8011:localhost:8000 USER@ROBOT`, then open http://localhost:8011.
+
+Details: [EXPLORATION_CONTRACT.md](EXPLORATION_CONTRACT.md) (who drives, no-cross lines).
+
+> **Om's B2 ROS 2 stack (`ros2_ws/`)** is a separate, switchable stack (MOLA-LO/KISS-ICP odometry, slam_toolbox, Nav2, ladder perception) for simulation and bag replay; see [B2_STACK_HANDOFF.md](B2_STACK_HANDOFF.md). Its full autonomous simulation gate remains incomplete and it is not hardware-ready. The robot demo above uses the team stack.
+
+A Unitree B2 walks a construction site, finds every ladder and the fire and first-aid equipment, and fills in nesseler's checklists with a photo as evidence for each point. Results arrive on a live dashboard while the robot is still walking.
+
+```
+robot (ROS 2)                     GPU machine                            anywhere
+scripts/ros_relay.py ──TCP──▶ python -m ultron.pipeline patrol ──HTTP──▶ python -m ultron.dashboard
+ camera, depth, pose,           survey → check → inspect                  mission, live view,
+ lidar if there is no pose      (detector + vision model)                 checklist records, events
+```
+
+1. **Survey.** An open-vocabulary detector (YOLOE) finds ladders, fire extinguishers, hose cabinets, alarm boxes and first-aid kits in the camera stream. Depth and the robot's pose place each one in the map; tracking keeps one object from becoming several. The best frames per object and viewing side are kept.
+2. **Check.** A vision-language model looks at each object once and confirms, corrects or rejects what the detector called it.
+3. **Inspect.** For each object the pipeline works out which views its form still lacks, asks navigation for them, and reads the form: nesseler's 23-row ladder Kontrollblatt, or the fire and first-aid rows of their site checklist.
+4. **Report.** Records, evidence photos and events go to the dashboard, which exports nesseler's original form as a PDF.
+
+A form row is only filled when the cited photo resolves enough detail to show it: a model cannot report "no cracks" from across the room. Function checks (does the spreader lock, are the hinges greased) always stay with a person, and every result is a proposal for a qualified inspector to countersign. **Nothing here is a safe-to-use certificate.**
+
+![ULTRON B2 patrol preview](images/ultron-patrol.gif)
+
+*The preview shows the simulation described in the second half of this page.*
+
+## Minimal manual run
+
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -e '.[protocol,dashboard,bags,detector]'      # GPU machine
+export OPENAI_API_KEY=ollama OPENAI_BASE_URL=http://HOST:11434/v1          # any OpenAI-compatible vision model
+export ULTRON_VLM_MODEL=qwen3-vl:8b-instruct ULTRON_TRIAGE_MODEL=qwen3-vl:8b-instruct
+
+python -m ultron.dashboard --port 8010 &
+python -m ultron.pipeline patrol --source relay:5600 --detector yolo --interval 0 \
+    --mission HALL-1 --site my-site --dashboard http://127.0.0.1:8010
+```
+
+On the robot, in a shell with ROS 2 sourced (needs only `rclpy`, `tf2_ros`, `numpy`; it subscribes and never commands):
+
+```bash
+python3 scripts/ros_relay.py --to GPU_MACHINE:5600
+```
+
+Without a robot, run the same pipeline on a recorded bag: `--source bag:PATH,rate=8 --calibration bag:PATH`. Press Ctrl-C once to end the survey and start the inspection. `--navigator` chooses how missing views are reached: `passive` (not at all), `operator` (a person drives), `dashboard` (goal through the dashboard bridge to Nav2) or `contract` (the `ultron.autonomy` navigation contract with `--map DIR`). Only `passive` has been exercised.
