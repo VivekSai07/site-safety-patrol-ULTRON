@@ -199,6 +199,7 @@ def main():
     ap.add_argument("--model", default="qwen3-vl:8b-instruct")
     ap.add_argument("--base-url", default="http://localhost:11434/v1")
     ap.add_argument("--legacy", action="store_true", help="the code before part views (constructor defaults then)")
+    ap.add_argument("--no-part-views", action="store_true", help="new reader, old drive: no part views, no replan")
     args = ap.parse_args()
     world = World(args.data, args.world)
     args.out.mkdir(parents=True, exist_ok=False)
@@ -221,8 +222,10 @@ def main():
         camera = camera_for(world, navigator)
         survey.feed(camera(), force=True)
         kwargs = dict(is_free=world.free, min_sightings=1, mission="EVAL", by_section=True)
-        if args.legacy:
+        if args.legacy or args.no_part_views:
             kwargs.update(max_extra_views=4, max_attempts=8)
+        if args.no_part_views:
+            kwargs.update(part_views=False, max_replan_views=0)
         inspection = Inspection(objects, keyframes, vlm, store, survey, navigator, camera, **kwargs)
         calls0 = vlm.calls
         inspection.inspect(site_object)
