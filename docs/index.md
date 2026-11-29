@@ -131,7 +131,7 @@ What has been shown, and on what:
 
     Simulation first; hardware is separately gated.
 
--   :material-account-group: **[Team](https://github.com/VivekSai07/site-safety-patrol-ULTRON#team)**
+-   :material-account-group: **[Team](https://github.com/VivekSai07/site-safety-patrol-ULTRON/blob/clean_code/README.md#team)**
 
     Kaan, Aravind, Sahil, Vivek and Om, and who owns what.
 
@@ -211,4 +211,4 @@ Implementation plans are in the Archive section of the navigation.
 
 Code is formatted and linted with [ruff](https://docs.astral.sh/ruff/) (config in `pyproject.toml`);
 CI runs `ruff check`, `ruff format --check` and the unit tests on every push. See
-[CONTRIBUTING](https://github.com/VivekSai07/site-safety-patrol-ULTRON/blob/main/CONTRIBUTING.md).
+[CONTRIBUTING](https://github.com/VivekSai07/site-safety-patrol-ULTRON/blob/clean_code/CONTRIBUTING.md).
