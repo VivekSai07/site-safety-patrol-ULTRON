@@ -22,6 +22,8 @@ DEPTH_RANGE_M = (0.3, 8.0)
 
 
 class Api:
+    """Minimal JSON client for the dashboard HTTP API; returns (status, body) and never raises on HTTP errors."""
+
     def __init__(self, url):
         self.url = url.rstrip("/")
 
@@ -45,6 +47,7 @@ class Api:
 
 
 def depth_jpeg(path):
+    """Colour-map a saved depth array (.npy) to JPEG bytes for the dashboard."""
     import numpy as np
     from PIL import Image
 
@@ -117,12 +120,14 @@ def convert_record(record, telemetry, run_dir, mission_t0, verdict_time):
 
 
 def mission_timeline(mission, events, telemetry_rows):
+    """Poses and events merged in mission-time order (poses first at equal times)."""
     rows = [(t["time"], 0, "pose", t) for t in telemetry_rows]
     rows += [(e["time"], 1, "event", e) for e in events]
     return sorted(rows, key=lambda r: (r[0], r[1]))
 
 
 def replay(run_dir, url, speed=4.0, site="demo-site", tag="", sleep=time.sleep, log=print):
+    """Post a recorded run to the dashboard in mission-time order, `speed` times faster than real time."""
     run_dir = Path(run_dir)
     api = Api(url)
     protocol = json.loads((run_dir / "protocol.json").read_text())
@@ -231,6 +236,7 @@ def replay(run_dir, url, speed=4.0, site="demo-site", tag="", sleep=time.sleep, 
 
 
 def main(argv=None):
+    """CLI: replay a recorded simulation run into a running dashboard."""
     parser = argparse.ArgumentParser(description="Replay a simulation run into the dashboard")
     parser.add_argument("run_dir")
     parser.add_argument("--url", default="http://127.0.0.1:8000")

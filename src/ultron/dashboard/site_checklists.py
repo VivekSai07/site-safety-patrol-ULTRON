@@ -37,6 +37,8 @@ NO_DETECTOR = {
 
 @dataclass(frozen=True)
 class Row:
+    """One checkbox row of a site checklist and how a patrol can answer it."""
+
     id: str
     section: str
     text: str  # German, verbatim from the form
@@ -48,6 +50,8 @@ class Row:
 
 @dataclass(frozen=True)
 class Checklist:
+    """One of nesseler's site checklists: its title, source PDF and rows."""
+
     key: str
     title: str  # the form's own title
     english: str

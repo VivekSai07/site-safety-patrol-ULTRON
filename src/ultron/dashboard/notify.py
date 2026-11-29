@@ -62,6 +62,7 @@ ROBOT_STOP_EVENTS = {"OPERATOR_INTERVENTION", "ESTOP", "EMERGENCY_STOP", "LINK_L
 
 
 def load_config(path=None):
+    """Notification config: the defaults, updated from a JSON file if `path` is given."""
     config = json.loads(json.dumps(DEFAULT_CONFIG))
     if path:
         config.update(json.loads(Path(path).read_text(encoding="utf-8")))
@@ -69,6 +70,8 @@ def load_config(path=None):
 
 
 class NtfyChannel:
+    """Delivers alerts to recipients through an ntfy server."""
+
     name = "ntfy"
 
     def __init__(self, server, public_url, timeout_s=5):
@@ -101,6 +104,7 @@ class NtfyChannel:
 
 
 def ascii_only(text):
+    """Transliterate German umlauts and dashes, replacing other non-ASCII characters."""
     table = str.maketrans(
         {"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue", "ß": "ss", "–": "-", "·": "-"}
     )
@@ -108,6 +112,8 @@ def ascii_only(text):
 
 
 class Notifier:
+    """Turns verdicts and robot events into alerts, sends them to the configured roles and escalates."""
+
     def __init__(self, store, bus, config=None, channels=None, clock=None):
         self.store, self.bus = store, bus
         self.config = config or load_config()

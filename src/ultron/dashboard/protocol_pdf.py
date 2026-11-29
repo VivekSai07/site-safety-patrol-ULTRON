@@ -28,6 +28,7 @@ FORM_URL = (
 
 
 def form_path():
+    """Path of the nesseler ladder form PDF (`ULTRON_NESSELER_FORM` or the default)."""
     return Path(os.environ.get("ULTRON_NESSELER_FORM", DEFAULT_FORM))
 
 
@@ -127,10 +128,13 @@ STICKER_DE = {"VALID": "gültig", "OVERDUE": "ABGELAUFEN", "UNREADABLE": "nicht 
 
 
 class FormMissing(FileNotFoundError):
+    """The nesseler ladder form PDF is not where it is expected."""
+
     pass
 
 
 def de_date(iso):
+    """ISO date as German DD.MM.YYYY, or an empty string if it cannot be parsed."""
     try:
         return datetime.fromisoformat(iso).strftime("%d.%m.%Y")
     except (TypeError, ValueError):
@@ -138,6 +142,7 @@ def de_date(iso):
 
 
 def month_year(value):
+    """Format "YYYY-MM..." as "MM/YYYY"; other values are returned unchanged."""
     if not value:
         return ""
     parts = value.split("-")
@@ -145,6 +150,7 @@ def month_year(value):
 
 
 def fit(c, text, x, y, width, size=8, font="Helvetica"):
+    """Draw `text` into a box of `width`, shrinking the font and then truncating with an ellipsis."""
     text = text or ""
     while size > 5 and c.stringWidth(text, font, size) > width - 4:
         size -= 0.5
@@ -189,6 +195,7 @@ def mark(c, result, x, cy, photo=None):
 
 
 def legend(c, x, y):
+    """Draw the result-symbol legend for the robot's visual pre-check at (x, y)."""
     c.setFont("Helvetica-Bold", 7)
     c.setFillColor(INK)
     c.drawString(x, y + 14, "Legende (Roboter-Sichtvorprüfung, VP):")
@@ -234,10 +241,12 @@ def sheet_slice(history, sheet=None):
 
 
 def sheet_label(sheet_no, first_no):
+    """Caption naming the sheet and which inspection numbers its five columns hold."""
     return f"Blatt {sheet_no} · Spalten 1–5 = Prüfung {first_no}–{first_no + PER_SHEET - 1}"
 
 
 def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
+    """Draw the filled-in content for the form's pages into one PDF overlay buffer per page."""
     current = columns[-1]
     ladder = current.get("ladder") or {}
     buffers = []
@@ -371,6 +380,7 @@ def overlay_pages(mission, columns, photo_refs, sheet_no=1, first_no=1):
 
 
 def evidence_page(c, mission, record, photo_refs, media_dir):
+    """Draw the appendix page listing the findings and evidence photos of one ladder."""
     width, height = A4
     c.setFillColor(INK)
     c.setFont("Helvetica-Bold", 14)
@@ -433,6 +443,7 @@ def evidence_page(c, mission, record, photo_refs, media_dir):
 
 
 def photo_refs_for(record):
+    """Map each form item to its photo labels (F1, F2, ...) for one inspection record."""
     index = {p["id"]: f"F{i + 1}" for i, p in enumerate(record.get("photos") or [])}
     return {
         key: ",".join(index[r] for r in refs if r in index)
@@ -441,6 +452,7 @@ def photo_refs_for(record):
 
 
 def append_ladder(writer, template, mission, columns, media_dir, sheet_no=1, first_no=1):
+    """Append one ladder's filled form pages (template plus overlays) and its evidence page to `writer`."""
     reader = PdfReader(str(template))
     current = columns[-1]
     refs = photo_refs_for(current)
@@ -458,6 +470,7 @@ def append_ladder(writer, template, mission, columns, media_dir, sheet_no=1, fir
 
 
 def require_form(template=None):
+    """Path of the form PDF; raises `FormMissing` with the fetch command if it is absent."""
     template = Path(template or form_path())
     if not template.exists():
         raise FormMissing(

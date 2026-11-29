@@ -18,6 +18,8 @@ from .sim_site_checks import SimSiteChecks
 
 
 class LiveTail:
+    """Polls a running simulation's run directory and posts new rows to the dashboard API."""
+
     def __init__(self, run_dir, api, site="demo-site", tag="", log=print, assessment_worker=None):
         self.assessment_worker = assessment_worker
         self.run = Path(run_dir)
@@ -237,6 +239,7 @@ class LiveTail:
 
 
 def main(argv=None):
+    """CLI: stream a running simulation's run directory to the dashboard."""
     parser = argparse.ArgumentParser(description="Stream a running simulation to the dashboard")
     parser.add_argument("run", type=Path)
     parser.add_argument("--url", default="http://127.0.0.1:8000")

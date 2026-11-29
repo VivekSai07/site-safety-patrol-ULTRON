@@ -9,6 +9,7 @@ import urllib.request
 
 
 def fetch_form():
+    """`python -m ultron.dashboard fetch-form`: download nesseler's ladder form PDF to `form_path()`."""
     from .protocol_pdf import FORM_URL, form_path
 
     target = form_path()
@@ -22,6 +23,7 @@ def fetch_form():
 
 
 def main(argv=None):
+    """Entry point of `python -m ultron.dashboard`: run the dashboard server (or `fetch-form`)."""
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["fetch-form"]:
         return fetch_form()

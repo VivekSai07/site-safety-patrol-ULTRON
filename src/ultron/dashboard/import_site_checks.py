@@ -23,6 +23,7 @@ SKIPPED_STATUS = {"REJECTED", "MOVED"}  # the vision model said it is nothing, o
 
 
 def photo_id(object_id, file):
+    """Dashboard-safe photo id (at most 64 characters) for an object's photo file."""
     return re.sub(r"[^A-Za-z0-9_.-]", "-", f"{object_id}-{Path(file).stem}")[:64]
 
 
@@ -68,6 +69,7 @@ def site_checks(workspace, log=print):
 
 
 def main(argv=None):
+    """CLI: post a pipeline workspace's non-ladder site checks to one dashboard patrol."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("workspace", type=Path)
     parser.add_argument("--mission", required=True, help="patrol on the dashboard these objects belong to")

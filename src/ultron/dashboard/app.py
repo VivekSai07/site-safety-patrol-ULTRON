@@ -47,6 +47,8 @@ NO_CACHE = {"Cache-Control": "no-cache"}
 
 
 class RevalidatedStatic(StaticFiles):
+    """Static files served with no-cache headers so browsers revalidate after an update."""
+
     def file_response(self, *args, **kwargs):
         response = super().file_response(*args, **kwargs)
         response.headers.update(NO_CACHE)

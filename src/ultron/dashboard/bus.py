@@ -5,6 +5,8 @@ import json
 
 
 class Bus:
+    """Fan-out of live messages to subscriber queues; `publish` is safe to call from worker threads."""
+
     def __init__(self, queue_size=200):
         self.queue_size = queue_size
         self.subscribers = set()
@@ -42,10 +44,12 @@ class Bus:
 
 
 def sse_format(message):
+    """One bus message as a Server-Sent Events frame."""
     return f"event: {message['kind']}\ndata: {json.dumps(message['data'])}\n\n"
 
 
 async def sse_stream(bus, is_disconnected, keepalive_s=15.0):
+    """Yield SSE frames from the bus to one browser until it disconnects, with keep-alive comments."""
     queue = bus.subscribe()
     try:
         yield ": connected\n\n"

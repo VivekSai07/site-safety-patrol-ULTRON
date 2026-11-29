@@ -35,14 +35,19 @@ CREATE TABLE IF NOT EXISTS site_checks (
 
 
 def now():
+    """Current UTC time as an ISO-8601 string to the second."""
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
 class Duplicate(Exception):
+    """The mission, or this asset's inspection in the mission, already exists."""
+
     pass
 
 
 class Store:
+    """Thread-safe SQLite store for sites, missions, events, inspections and alerts."""
+
     def __init__(self, path):
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)

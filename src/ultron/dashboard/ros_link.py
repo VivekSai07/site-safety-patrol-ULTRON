@@ -54,10 +54,12 @@ def grid_png(width, height, data):
 
 
 def yaw_from_quaternion(x, y, z, w):
+    """Yaw in radians of a quaternion (x, y, z, w)."""
     return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
 
 
 def quaternion_from_yaw(yaw):
+    """Quaternion (x, y, z, w) of a pure rotation by `yaw` about z."""
     return 0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2)
 
 
