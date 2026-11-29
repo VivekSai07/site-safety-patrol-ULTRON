@@ -40,7 +40,19 @@ def default_vlm():
 
 def register(app, roots, checked_id, vlm_factory=default_vlm):
     """Add the ask routes to `app`. `roots`: folders searched for object maps."""
-    from ..pipeline import recall
+    try:
+        from ..pipeline import recall
+    except Exception as error:  # the dashboard still starts; the Ask tab says why it cannot answer
+        reason = f'the site memory cannot be read here: {error}'
+
+        @app.get('/api/memory')
+        def no_memory():
+            return {'roots': [str(r) for r in roots], 'maps': [], 'error': reason}
+
+        @app.post('/api/ask')
+        def no_answer(body: Question):
+            raise HTTPException(503, reason)
+        return
     state = {'vlm': None, 'made': False}
     lock = threading.Lock()
 

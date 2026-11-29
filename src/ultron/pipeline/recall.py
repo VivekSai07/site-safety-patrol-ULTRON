@@ -32,6 +32,7 @@ from . import history
 MAX_DEPTH = 4         # folder levels searched below each root for object maps
 PHOTOS_PER_OBJECT = 2
 MIN_SIGHTINGS = 3     # objects seen less often (and not verified) were never announced
+MAX_RELATED = 3      # related objects (ladders under an injury question) listed by name
 MAX_PHOTOS = 6        # photos sent to the model with one question
 
 LABELS = {
@@ -90,7 +91,7 @@ def plan(question, vlm=None):
             kinds.append(kind)
     context = [k for name in topics for k in TOPICS[name]["context"] if k not in kinds]
     changes = any(word in text for word in CHANGE_WORDS)
-    if not kinds and vlm is not None:
+    if not kinds and vlm is not None and not changes:
         try:
             answer = vlm.ask(PLAN_PROMPT.format(question=question, kinds=", ".join(KINDS)), [], "plan",
                              PLAN_SCHEMA, quick=True)
@@ -363,7 +364,8 @@ def ask(memory, question, site=None, vlm=None, lang=None):
         point["objects"] = [i for i in point.get("objects", []) if i in known]
     result["coverage"] = None if query.changes else coverage(found)  # counted, not the model's word
     cited = {i for p in result["points"] for i in p["objects"]}
-    evidence = [o for o in found["objects"] if o["id"] in cited or (o["deciding"] and not query.changes)]
+    evidence = sorted((o for o in found["objects"] if o["id"] in cited or (o["deciding"] and not query.changes)),
+                      key=lambda o: not o["deciding"])
     return {**result, "evidence": evidence, "not_found": found["not_found"], "query": query.__dict__, "by": by,
             "site": found["site"], "map": memory_map.index, "patrols": found["patrols"],
             "coverage_detail": found["coverage"], "changes": found["changes_in_latest_patrol"],
@@ -437,7 +439,9 @@ def template(found, lang, query):
     """The answer written from the facts without a model."""
     de = lang == "de"
     points = []
-    for o in found["objects"]:
+    shown = [o for o in found["objects"] if o["deciding"]]
+    related = [o for o in found["objects"] if not o["deciding"]]
+    for o in shown + related[:MAX_RELATED]:
         first, last = o["first_patrol"], o["last_patrol"]
         if de:
             text = f"{o['label']} {o['id']} bei {_where(o['position'])}"
@@ -469,6 +473,9 @@ def template(found, lang, query):
             text += (" (Bezug: Absturzgefahr)" if de and o["kind"] == "ladder" else " (Bezug)" if de
                      else " (related: fall risk)" if o["kind"] == "ladder" else " (related)")
         points.append({"text": text + ".", "objects": [o["id"]]})
+    if len(related) > MAX_RELATED:
+        rest, label = len(related) - MAX_RELATED, related[0]["label"]
+        points.append({"text": (f"… und {rest} weitere ({label})." if de else f"… and {rest} more ({label})."), "objects": []})
     for c in found.get("candidates", []):
         label = found["kinds"][c["kind"]]
         if de:

@@ -111,9 +111,19 @@ def build_survey(args, store, vlm, sweep_workers=None):
 
 
 def open_history(args, store, survey, mission):
-    """This patrol's line in the object map's history.jsonl (pipeline/history.py), written by close()."""
-    return PatrolHistory(store, survey.objects, survey.keyframes, mission, site=args.site, map_id=map_id(args),
-                         survey=survey)
+    """This patrol's line in the object map's history.jsonl (pipeline/history.py), written by close().
+    A record that cannot be started is left out: the patrol runs without it."""
+    try:
+        return PatrolHistory(store, survey.objects, survey.keyframes, mission, site=args.site, map_id=map_id(args),
+                             survey=survey)
+    except Exception as error:
+        store.emit("error", stage="history", message=str(error)[:300])
+        return NoHistory()
+
+
+class NoHistory:
+    def close(self):
+        return None
 
 
 def build_gate(args, survey, navigator, saved_map=None):

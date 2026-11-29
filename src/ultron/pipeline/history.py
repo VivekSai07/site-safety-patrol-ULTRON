@@ -37,6 +37,12 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def valid(row):
+    """A patrol record as written here (a hand-edited or foreign line is skipped, never fatal)."""
+    return (isinstance(row, dict) and isinstance(row.get("objects"), list)
+            and all(isinstance(o, dict) and {"id", "kind", "state"} <= o.keys() for o in row["objects"]))
+
+
 def read(folder, live=False):
     """The patrols recorded in `folder`, oldest first; with `live`, also the one still running
     (history-live.json, marked "live": true) as the latest."""
@@ -44,14 +50,18 @@ def read(folder, live=False):
     rows = []
     for line in (path.read_text().splitlines() if path.is_file() else []):
         try:
-            rows.append(json.loads(line))
+            row = json.loads(line)
         except ValueError:
             continue  # a line cut short by a crash
+        if valid(row):
+            rows.append(row)
     running = Path(folder) / "history-live.json"
     if live and running.is_file():
         try:
             record = json.loads(running.read_text())
         except ValueError:
+            return rows
+        if not valid(record):
             return rows
         if rows and rows[-1].get("patrol") == record.get("patrol"):
             record = merge(rows.pop(), record)  # a restarted process of a patrol already recorded
@@ -74,7 +84,10 @@ class PatrolHistory:
         self.path, self.frames, self.events = [], 0, []
         self.closed = False
         self._written = 0.0
-        recover(self.folder)
+        try:
+            recover(self.folder)
+        except Exception:
+            pass  # an unreadable leftover must not keep the patrol from starting
         store.subscribe(self.on_event)
 
     def _keyframes(self):
@@ -82,6 +95,12 @@ class PatrolHistory:
             return list(self.keyframes._frames)
 
     def on_event(self, event):
+        try:
+            self._on_event(event)
+        except Exception:
+            pass  # the record is for questions afterwards: it must never stop the patrol
+
+    def _on_event(self, event):
         kind = event.get("kind")
         if kind == "look":
             self.frames += 1
@@ -102,7 +121,7 @@ class PatrolHistory:
             temporary = self.folder / "history-live.tmp"
             temporary.write_text(json.dumps(self.record(), ensure_ascii=False))
             temporary.replace(self.folder / "history-live.json")
-        except (OSError, RuntimeError, ValueError):
+        except Exception:
             pass  # a record for questions must never stop the patrol
 
     def record(self):
@@ -142,6 +161,17 @@ class PatrolHistory:
                 "events": self.events}
 
     def close(self):
+        """Append this patrol to history.jsonl; never raises (the patrol's own end comes after it)."""
+        try:
+            return self._close()
+        except Exception as error:
+            try:
+                self.store.emit("error", stage="history", message=str(error)[:300])
+            except Exception:
+                pass
+            return None
+
+    def _close(self):
         """Append this patrol to `history.jsonl` (once). A patrol run as two processes (survey, then
         inspect with the same mission) stays one line: the second adds to the first."""
         if self.closed:
@@ -170,6 +200,8 @@ def recover(folder):
     try:
         record = json.loads(running.read_text())
     except ValueError:
+        record = None
+    if not valid(record):
         running.unlink(missing_ok=True)
         return None
     rows = read(folder)
@@ -194,12 +226,14 @@ def merge(first, second):
         old = before.get(entry["id"])
         if old and (old["state"] == "new" or entry["state"] == "not_seen"):
             entry["state"] = old["state"]
-            entry["seen"] = old["seen"] + entry["seen"]
+            entry["seen"] = old.get("seen", 0) + entry.get("seen", 0)
         if old:
-            entry["keyframes"] = old["keyframes"] + [k for k in entry["keyframes"] if k not in old["keyframes"]]
+            had = old.get("keyframes", [])
+            entry["keyframes"] = had + [k for k in entry.get("keyframes", []) if k not in had]
             if "checklist" in old and "checklist" not in entry:
                 entry["checklist"] = old["checklist"]
             if "moved_to" in old and "moved_to" not in entry:
                 entry["moved_to"] = old["moved_to"]
-    return {**second, "seq": first["seq"], "started": first["started"], "frames": first["frames"] + second["frames"],
-            "path": first["path"] + second["path"], "events": first["events"] + second["events"]}
+    return {**second, "seq": first.get("seq", second.get("seq")), "started": first.get("started", second.get("started")),
+            "frames": first.get("frames", 0) + second.get("frames", 0), "path": first.get("path", []) + second.get("path", []),
+            "events": first.get("events", []) + second.get("events", [])}

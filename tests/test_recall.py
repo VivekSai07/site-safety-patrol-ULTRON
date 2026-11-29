@@ -138,6 +138,29 @@ class OpenRowTest(unittest.TestCase):
         self.assertEqual("BS-2: Sticker unreadable", recall._open_row("BS-2", {"remark": "Sticker unreadable."}, de=False))
 
 
+class DamagedFilesTest(Patrols):
+    def test_garbage_history_files_never_stop_a_patrol_or_an_answer(self):
+        with open(self.root / "history.jsonl", "a") as log:
+            log.write('{"patrol": "X"}\n[1, 2]\nnot json\n')
+        (self.root / "history-live.json").write_text('{"patrol": "P9", "objects": [{"id": 1}]}')
+        store = Store(self.root)
+        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
+        for side in (0, 1, 2, 3):
+            survey.feed(frame(f"fire_hydrant-P3-{side}", facing((4.0, 4.0), side, 2.0), side, depth=2.0))
+        record.close()
+        self.assertEqual(["P1", "P2", "P3"], [r["patrol"] for r in history.read(self.root)])
+        self.assertTrue(recall.ask(recall.Memory([self.root]), FIRE)["evidence"])
+
+    def test_a_failing_record_does_not_reach_the_survey(self):
+        store = Store(self.root)
+        survey = Survey(SeesEverything(), ObjectMap(self.root), KeyframeStore(self.root), store, CALIBRATION, interval=0)
+        record = PatrolHistory(store, survey.objects, survey.keyframes, "P3", site="yard", survey=survey)
+        record.record = lambda: 1 / 0
+        survey.feed(frame("fire_hydrant-x", facing((4.0, 4.0), 0, 2.0), 0, depth=2.0))   # no exception
+        self.assertIsNone(record.close())
+
+
 class RecallTest(Patrols):
     def test_questions_pick_their_kinds(self):
         self.assertEqual(["fire_extinguisher", "fire_hydrant", "fire_alarm"], recall.plan(FIRE).kinds)
@@ -229,8 +252,15 @@ class RecallTest(Patrols):
 
             def ask(self, *args, **kwargs):
                 raise AssertionError("change questions are answered without the model")
-        answer = recall.ask(self.memory, "What changed since the last patrol?", vlm=Never())
+        calls = []
+
+        class Counting(Never):
+            def ask(self, *args, **kwargs):
+                calls.append(args)
+                raise AssertionError("change questions are answered without the model")
+        answer = recall.ask(self.memory, "What changed since the last patrol?", vlm=Counting())
         self.assertEqual("template", answer["by"])
+        self.assertEqual([], calls)
         self.assertIn("P2", answer["answer"])
         texts = [p["text"] for p in answer["points"]]
         self.assertTrue(any("AID-001" in t and "new" in t for t in texts), texts)
